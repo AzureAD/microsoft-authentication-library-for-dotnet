@@ -4,8 +4,9 @@
 
 Local experimental implementation of feature [3782588](https://dev.azure.com/IdentityDivision/Engineering/_workitems/edit/3782588).
 The public API remains subject to review. This is the extension of existing user grants,
-not an implementation of RFC 8693 token exchange. No live ESTS readiness or interoperability
-has been verified. In particular, authorization-code availability must be confirmed with the service owner.
+not an implementation of RFC 8693 token exchange. Live lab provisioning and normal authorization-code
+session bootstrap were verified on 2026-11-18, but ID-JAG issuance has not passed live validation.
+In particular, ID-JAG authorization-code availability must be confirmed with the service owner.
 
 Supported entry points:
 
@@ -105,6 +106,165 @@ of discarding refresh tokens returned by the service.
 Extra query parameters may not duplicate ID-JAG fields. Token-request callbacks cannot change
 or remove the ID-JAG fields or change the underlying grant type. Extra-body APIs use their existing
 duplicate-key rejection; callers should supply ID-JAG fields only through `WithIdJag`.
+
+## Live ESTS test
+
+An opt-in test is available in
+[IdJagLiveTests.cs](../tests/Microsoft.Identity.Test.Integration.netcore/SeleniumTests/IdJagLiveTests.cs).
+It uses the locally built SDK and real HTTPS requests, not HTTP mocks. Use the ESTS-provided
+notebook for provisioning only; the test uses the grant-extension protocol described above,
+not the notebook's RFC 8693 token-exchange examples.
+
+### Endpoint and safety
+
+The notebook uses the public-cloud Microsoft Entra hostname with explicit deployment routing:
+
+```text
+https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token?dc=<approved-test-deployment>
+```
+
+This is not a local emulator or a separate staging hostname. The notebook describes `dc` as
+FIRST/TEST slice routing; confirm the current deployment value with ESTS. The hostname alone
+does not establish which deployment handled a request. Directory objects and authentication
+requests are real: use an approved test tenant, not a production workload tenant.
+
+The test requires an explicit tenant confirmation and a nonempty `dc` in the registry. It
+does not silently fall back to normal routing. Routing is applied to browser authorization,
+discovery and token HTTP requests. It is not added to the certificate assertion's audience.
+The test never provisions or deletes applications, grants consent, or invokes a RAS endpoint.
+
+### Prerequisites
+
+1. Run the provisioning notebook through Section 7 in the approved tenant. Preserve its registry
+   and certificate, and do not run the cleanup section while testing. The consent grant belongs
+   to a specific user; that same user must complete the test's browser sign-in.
+2. Keep the notebook's confidential-client redirect registration `http://localhost/web`.
+   The test uses that path with an available loopback port, PKCE, state validation, and
+   `response_mode=form_post`. No Selenium driver or username/password automation is used.
+3. Import the notebook's encrypted PFX, including its private key, into the current user's
+   Personal certificate store (`CurrentUser/My`). Obtain the PFX passphrase locally from the
+   notebook's OS credential vault; do not paste it, keys, or tokens into chat or source files.
+   The certificate must match the key registered on the notebook client. Record its thumbprint.
+4. Install a .NET 8 runtime and use a local browser on the same machine as the test runner.
+   The test allows ten minutes for sign-in and token operations.
+
+The registry is read-only input. Required properties are `tenant_id`, `client_app_id`,
+`principal_id`, `audience`, `resource`, `ras_scope`, and `dc`. Tenant and application IDs are
+not embedded in the test. An unprovisioned or mismatched registry fails before sign-in.
+
+### Run
+
+From the MSAL.NET repository root, set these nonsecret values in the current terminal:
+
+```powershell
+$env:MSAL_IDJAG_REGISTRY_PATH = '<absolute-path-to-notebook-registry>'
+$env:MSAL_IDJAG_OBO_REGISTRY_PATH = '<absolute-path-to-obo-registry>'
+$env:MSAL_IDJAG_EXPECTED_TENANT_ID = '<approved-test-tenant-guid>'
+$env:MSAL_IDJAG_CERT_THUMBPRINT = '<imported-certificate-thumbprint>'
+$env:MSAL_IDJAG_LIVE = '1'
+try {
+    dotnet test tests/Microsoft.Identity.Test.Integration.netcore/Microsoft.Identity.Test.Integration.netcore.csproj --filter TestCategory=IdJagLive --logger 'console;verbosity=detailed'
+}
+finally {
+    Remove-Item Env:MSAL_IDJAG_LIVE -ErrorAction SilentlyContinue
+}
+```
+
+All live scenarios skip unless `MSAL_IDJAG_LIVE=1`. Select `TestCategory=IdJagLive` to run
+all three, or use one of the following categories with the same test command:
+
+| Category | Scenario |
+| --- | --- |
+| `IdJagAuthorizationCode` | Fresh browser sign-in with PKCE; redeem the authorization code directly using `AcquireTokenByAuthorizationCode(...).WithIdJag(...)`; verify grant metadata and persistence. |
+| `IdJagRefreshToken` | Normal authorization-code session bootstrap, then `AcquireTokenSilent(...).WithIdJag(...)`; verify persistence, restart, force-refresh and ordinary-token isolation. |
+| `IdJagObo` | Upstream sign-in for a middle-tier access token; validate the token before calling `AcquireTokenOnBehalfOf(...).WithIdJag(...)`; verify grant persistence, restart and force-refresh. |
+
+The authorization-code ID-JAG test uses normal OIDC sign-in scopes for `/authorize` and the
+configured RAS scopes for the ID-JAG code-redemption request. The refresh-token and OBO paths
+retain their original grant types; none of these tests switches to RFC 8693 token exchange.
+
+Cache serialization stays in memory; no token cache file is written. Token contents are not
+printed in test assertions. Issued ID-JAG claim inspection is diagnostic, not signature validation
+or proof that a downstream RAS accepts the grant. In contrast, the incoming OBO access token is
+cryptographically validated against the configured tenant's public signing keys before use.
+
+For transport-level diagnostics, set `MSAL_IDJAG_HTTP_CAPTURE_DIR` to a private local directory
+before running a live test, then unset it afterward. The test writes one JSON file per ID-JAG
+token request, containing the endpoint, decoded form fields, HTTP status, selected diagnostic
+response headers and parsed response body. Ordinary bootstrap requests are not captured.
+Only allowlisted protocol fields are retained; credentials, tokens and unknown fields are
+redacted. Non-JSON response bodies are omitted. Do not commit these diagnostic captures.
+
+A cache-hit assertion runs only when the returned grant has more than six minutes remaining,
+leaving room for MSAL's normal expiry buffer. With shorter grants, the test explicitly reports
+that cache-hit coverage was not exercised; persistence, refresh and isolation checks still run.
+Do not treat that run as proof of live cache-hit behavior. The offline tests cover cache hits
+with controlled lifetimes.
+
+### OBO provisioning
+
+The base notebook client also acts as the middle-tier API. Its existing ID-JAG configuration,
+certificate and RAS consent are retained. The local provisioning extension adds:
+
+- An `api://<middle-tier-client-id>` identifier with delegated scope `access_as_user` and v2 access tokens.
+- A distinct, single-tenant upstream client with the `http://localhost/web` web redirect.
+- The notebook certificate on the upstream app, reused only for this test setup.
+- A delegated permission request and consent for the selected test user, not tenant-wide consent.
+
+The extension uses the notebook's Graph and registry helpers and keeps a separate
+`.id-jag-obo-registry.json` beside the base registry. In that secondary registry,
+`client_app_id` identifies the upstream app, `ras_app_id` identifies the middle-tier app,
+`audience` is its `api://` URI, and `entra_permission` is `access_as_user`. Other required
+fields are `tenant_id`, `principal_id`, `dc`, and the provisioned `grant_id`.
+Set `MSAL_IDJAG_OBO_REGISTRY_PATH` to this secondary registry when selecting OBO or all flows.
+The other two categories do not require it. The setup runner's `--obo` mode is restartable
+and verifies the recorded app identities before changing them.
+
+The OBO test obtains its incoming access token through the upstream app's ordinary
+authorization-code flow for `api://<middle-tier-client-id>/access_as_user`. IdentityModel
+validates its signature, issuer, audience and lifetime; the test additionally checks tenant,
+user object ID, upstream client ID and delegated scope. A Graph access token or an ID token
+cannot substitute for this assertion. No middle-tier web server needs to be deployed.
+
+Full end-to-end RAS/API validation still requires a real RAS and resource server, which the
+notebook does not supply. None of these live tests redeems an ID-JAG at an external RAS.
+
+Offline checks for the live fixture do not need credentials or contact ESTS:
+
+```powershell
+dotnet test tests/Microsoft.Identity.Test.Integration.netcore/Microsoft.Identity.Test.Integration.netcore.csproj --filter TestCategory=IdJagLiveConfiguration
+```
+
+### Latest live result (2026-11-18)
+
+Notebook provisioning completed, including the ID-JAG client, RAS audience and scope mapping,
+service-principal client mapping, and current-user consent. The live SDK test successfully
+completed normal authorization-code session bootstrap with certificate authentication.
+
+The OBO upstream application, middle-tier scope and current-user consent were also provisioned
+and verified. Its normal upstream token acquisition and incoming-token validation passed.
+
+All three ID-JAG grant requests (authorization code, refresh token and OBO) failed with HTTP
+400, `invalid_request`, and ESTS error `901002`. Fresh transport captures of all three
+responses identify `audience` as the unsupported request parameter. The
+earlier `resource` diagnosis was inferred from the numeric code, not the actual response text.
+Each failed at initial ID-JAG issuance, before grant validation or live ID-JAG
+cache assertions. The agreed grant-extension protocol has not been changed to work around
+this response; the request/endpoint contract needs confirmation with ESTS. No live ID-JAG
+issuance, cache-hit or RAS-redemption success is claimed.
+
+The subsequent OBO transport-capture rerun completed interactive upstream sign-in and
+incoming-token validation. Its actual ID-JAG request and error response were captured with
+credentials redacted. The response timestamp was `2026-11-18 21:14:37Z`, with correlation ID
+`90b3ec9c-647f-4ddb-a0cf-4827d396c84c`. The earlier browser-sign-in blocker no longer leaves
+a gap in the captured diagnostics.
+
+By default, the live fixture reports only the failing stage, HTTP status, OAuth error code,
+numeric ESTS error codes and correlation ID. Opt-in transport capture preserves redacted
+request/response pairs for ESTS investigation. Twenty-one offline configuration/diagnostic cases pass,
+including negative OBO token-validation checks and checks that raw exception messages and
+token-bearing response fields are excluded, plus HTTP capture redaction checks.
+The tests targeted .NET 8 and used .NET 10 ARM64 runtime roll-forward.
 
 ## Mock-Test Plan
 
