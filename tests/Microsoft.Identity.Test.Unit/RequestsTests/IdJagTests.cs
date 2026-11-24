@@ -77,6 +77,39 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         [TestMethod]
+        [DataRow("agent.read")]
+        [DataRow("")]
+        public async Task GrantedDownstreamScopesControlCacheMatchingAsync(string grantedScope)
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            string[] grantedScopes = string.IsNullOrEmpty(grantedScope) ? Array.Empty<string>() : new[] { grantedScope };
+            AddTokenResponse(httpManager, CreateResponse("limited-grant", "initial-rt", scopes: grantedScopes),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" });
+
+            var grant = await app.AcquireTokenByAuthorizationCode(s_scopes, "code")
+                .WithIdJag(Audience).ExecuteAsync().ConfigureAwait(false);
+
+            CollectionAssert.AreEquivalent(grantedScopes, grant.Scopes.ToArray());
+            if (grantedScopes.Length > 0)
+            {
+                var cached = await app.AcquireTokenSilent(grantedScopes, grant.Account)
+                    .WithIdJag(Audience).ExecuteAsync().ConfigureAwait(false);
+                Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual("limited-grant", cached.AccessToken);
+            }
+
+            AddTokenResponse(httpManager, CreateResponse("full-grant", null, includeIdToken: false),
+                new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = "initial-rt" });
+            var expanded = await app.AcquireTokenSilent(s_scopes, grant.Account)
+                .WithIdJag(Audience).ExecuteAsync().ConfigureAwait(false);
+
+            Assert.AreEqual(TokenSource.IdentityProvider, expanded.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual("full-grant", expanded.AccessToken);
+            CollectionAssert.AreEquivalent(s_scopes, expanded.Scopes.ToArray());
+        }
+
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task SilentCachesGrantAndPreservesOrdinaryTokenAsync(bool forceRefresh)
@@ -201,6 +234,9 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         [DataRow("resource")]
         [DataRow("requested_token_type")]
         [DataRow("grant_type")]
+        [DataRow("scope")]
+        [DataRow("idjag_scope")]
+        [DataRow("idjag_resource")]
         public async Task CallbackCannotChangeGrantParametersAsync(string parameter)
         {
             // Arrange
@@ -785,26 +821,44 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         {
             expectedPostData["client_id"] = TestConstants.ClientId;
             expectedPostData["client_secret"] = TestConstants.ClientSecret;
-            expectedPostData["scope"] = string.Join(" ", scopes ?? s_scopes) + " openid profile offline_access";
+            expectedPostData["scope"] = (idJag ? audience + "/.default" : string.Join(" ", scopes ?? s_scopes))
+                + " openid profile offline_access";
             if (idJag)
             {
                 expectedPostData["requested_token_type"] = IdJagTokenType;
-                expectedPostData["audience"] = audience;
+                expectedPostData["idjag_scope"] = string.Join(" ", scopes ?? s_scopes);
                 if (resource is not null)
                 {
-                    expectedPostData["resource"] = resource;
+                    expectedPostData["idjag_resource"] = resource;
+                }
+
+                if (response.IsSuccessStatusCode)
+                {
+                    var body = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+                        response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+                    body["idjag_scope"] = body["scope"];
+                    body["scope"] = JsonSerializer.SerializeToElement(expectedPostData["scope"]);
+                    response.Content.Dispose();
+                    response.Content = new StringContent(JsonSerializer.Serialize(body));
                 }
             }
 
-            var unexpected = new Dictionary<string, string> { ["subject_token"] = null, ["subject_token_type"] = null };
+            var unexpected = new Dictionary<string, string>
+            {
+                ["subject_token"] = null,
+                ["subject_token_type"] = null,
+                ["audience"] = null,
+                ["resource"] = null
+            };
             if (!idJag)
             {
                 unexpected["requested_token_type"] = null;
-                unexpected["audience"] = null;
+                unexpected["idjag_scope"] = null;
+                unexpected["idjag_resource"] = null;
             }
             if (resource is null)
             {
-                unexpected["resource"] = null;
+                unexpected["idjag_resource"] = null;
             }
 
             httpManager.AddMockHandler(new MockHttpMessageHandler

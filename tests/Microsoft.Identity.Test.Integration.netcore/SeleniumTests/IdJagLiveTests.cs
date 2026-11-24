@@ -41,7 +41,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             // Arrange
             var settings = ReadSettings();
             using var certificate = LoadCertificate();
-            using var factory = new RoutedHttpClientFactory(settings.Deployment);
+            using var factory = new RoutedHttpClientFactory(settings.Deployment, settings.UseTestSlice);
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
             var app = BuildApp(settings, certificate, factory, redirectUri);
@@ -85,7 +85,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             // Arrange
             var settings = ReadSettings();
             using var certificate = LoadCertificate();
-            using var factory = new RoutedHttpClientFactory(settings.Deployment);
+            using var factory = new RoutedHttpClientFactory(settings.Deployment, settings.UseTestSlice);
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
             var app = BuildApp(settings, certificate, factory, redirectUri);
@@ -164,7 +164,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                     "An ordinary request must return the original access token, not an ID-JAG.");
 
                 stage = "ordinary-token refresh";
-                var ordinaryRefresh = await restarted.AcquireTokenSilent(s_signInScopes, account)
+                var ordinaryRefresh = await restarted.AcquireTokenSilent(new[] { "https://graph.microsoft.com/openid" }, account)
                     .WithForceRefresh(true).ExecuteAsync(cancellation.Token).ConfigureAwait(false);
                 Assert.AreEqual(TokenSource.IdentityProvider, ordinaryRefresh.AuthenticationResultMetadata.TokenSource);
                 AssertCachedTokens(serializedCache, ordinaryRefresh.AccessToken, refreshed.AccessToken);
@@ -192,7 +192,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             var settings = ReadSettings();
             var obo = ParseOboSettings(File.ReadAllText(RequiredEnvironmentVariable("MSAL_IDJAG_OBO_REGISTRY_PATH")), settings);
             using var certificate = LoadCertificate();
-            using var factory = new RoutedHttpClientFactory(settings.Deployment);
+            using var factory = new RoutedHttpClientFactory(settings.Deployment, settings.UseTestSlice);
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
             var upstream = BuildApp(settings, certificate, factory, redirectUri, obo.ClientId);
@@ -297,7 +297,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             try
             {
                 TestContext.WriteLine("Complete browser sign-in as the notebook user who received consent. No credentials or tokens need to be pasted into the test runner.");
-                using var browser = Process.Start(new ProcessStartInfo(RouteRequest(authorizationUri.Uri, settings.Deployment).AbsoluteUri)
+                using var browser = Process.Start(new ProcessStartInfo(RouteRequest(authorizationUri.Uri, settings.Deployment, settings.UseTestSlice).AbsoluteUri)
                 {
                     UseShellExecute = true
                 });
@@ -306,7 +306,26 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 Assert.IsTrue(string.IsNullOrEmpty(response.RequestUri.Query), "Authorization data must be in the POST body.");
                 var parameters = HttpUtility.ParseQueryString(Encoding.UTF8.GetString(response.PostData));
                 Assert.IsTrue(string.Equals(state, parameters["state"], StringComparison.Ordinal), "Authorization state did not match.");
-                Assert.IsTrue(string.IsNullOrEmpty(parameters["error"]), "Browser sign-in failed; check Entra sign-in logs.");
+                if (!string.IsNullOrEmpty(parameters["error"]))
+                {
+                    string errorBody = JsonSerializer.Serialize(new
+                    {
+                        error = parameters["error"],
+                        error_description = parameters["error_description"]
+                    });
+                    var secrets = new[] { state, verifier, parameters["code"], parameters["access_token"], parameters["id_token"] }
+                        .Where(value => !string.IsNullOrEmpty(value));
+                    string diagnostic = JsonSerializer.Serialize(RedactResponseBody(errorBody, secrets),
+                        new JsonSerializerOptions { WriteIndented = true });
+                    string directory = Environment.GetEnvironmentVariable("MSAL_IDJAG_HTTP_CAPTURE_DIR");
+                    if (!string.IsNullOrWhiteSpace(directory))
+                    {
+                        Directory.CreateDirectory(directory);
+                        await File.WriteAllTextAsync(Path.Combine(directory, $"authorization-error-{Guid.NewGuid():N}.json"),
+                            diagnostic, cancellationToken).ConfigureAwait(false);
+                    }
+                    Assert.Fail("Browser authorization failed: " + diagnostic);
+                }
                 Assert.IsFalse(string.IsNullOrWhiteSpace(parameters["code"]), "No authorization code was returned.");
                 var redemption = app.AcquireTokenByAuthorizationCode(requestIdJag ? settings.Scopes : signInScopes, parameters["code"])
                     .WithPkceCodeVerifier(verifier);
@@ -632,7 +651,12 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             }
 
             string registryPath = RequiredEnvironmentVariable("MSAL_IDJAG_REGISTRY_PATH");
-            return ParseSettings(File.ReadAllText(registryPath), RequiredEnvironmentVariable("MSAL_IDJAG_EXPECTED_TENANT_ID"));
+            var settings = ParseSettings(File.ReadAllText(registryPath), RequiredEnvironmentVariable("MSAL_IDJAG_EXPECTED_TENANT_ID"));
+            string slice = Environment.GetEnvironmentVariable("MSAL_IDJAG_SLICE");
+            Assert.IsTrue(string.IsNullOrEmpty(slice) || string.Equals(slice, "TestSlice", StringComparison.Ordinal),
+                "MSAL_IDJAG_SLICE must be TestSlice or unset; other values must not silently fall back to dc routing.");
+            settings.UseTestSlice = string.Equals(slice, "TestSlice", StringComparison.Ordinal);
+            return settings;
         }
 
         private static Settings ParseSettings(string registryJson, string expectedTenantId)
@@ -659,7 +683,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             return settings;
         }
 
-        private static Uri RouteRequest(Uri requestUri, string deployment)
+        private static Uri RouteRequest(Uri requestUri, string deployment, bool useTestSlice = false)
         {
             if (requestUri.Scheme != Uri.UriSchemeHttps ||
                 !string.Equals(requestUri.Host, "login.microsoftonline.com", StringComparison.OrdinalIgnoreCase))
@@ -669,7 +693,16 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
 
             var uri = new UriBuilder(requestUri);
             var parameters = HttpUtility.ParseQueryString(uri.Query);
-            parameters["dc"] = deployment;
+            parameters.Remove("Slice");
+            if (useTestSlice)
+            {
+                parameters.Remove("dc");
+                parameters["Slice"] = "TestSlice";
+            }
+            else
+            {
+                parameters["dc"] = deployment;
+            }
             uri.Query = parameters.ToString();
             return uri.Uri;
         }
@@ -678,6 +711,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         [TestCategory("IdJagLiveConfiguration")]
         [DataRow("https://login.microsoftonline.com/tenant/v2.0/.well-known/openid-configuration")]
         [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?dc=old&other=keep")]
+        [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?Slice=TestSlice&other=keep")]
         public void DeploymentRoutingPreservesEndpoint(string endpoint)
         {
             // Arrange
@@ -691,6 +725,28 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             Assert.AreEqual(original.GetLeftPart(UriPartial.Path), routed.GetLeftPart(UriPartial.Path));
             Assert.AreEqual("test-deployment", parameters["dc"]);
             Assert.HasCount(1, parameters.GetValues("dc"));
+            Assert.IsNull(parameters["Slice"]);
+            Assert.AreEqual(HttpUtility.ParseQueryString(original.Query)["other"], parameters["other"]);
+        }
+
+        [TestMethod]
+        [TestCategory("IdJagLiveConfiguration")]
+        [DataRow("https://login.microsoftonline.com/tenant/v2.0/.well-known/openid-configuration")]
+        [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize?response_type=code&state=keep")]
+        [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?dc=old&other=keep")]
+        [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?DC=old&dc=duplicate&slice=old&Slice=duplicate&other=keep")]
+        public void TestSliceRoutingReplacesDeploymentRouting(string endpoint)
+        {
+            var original = new Uri(endpoint);
+
+            Uri routed = RouteRequest(original, "test-deployment", useTestSlice: true);
+            var parameters = HttpUtility.ParseQueryString(routed.Query);
+
+            Assert.AreEqual(original.GetLeftPart(UriPartial.Path), routed.GetLeftPart(UriPartial.Path));
+            Assert.AreEqual("TestSlice", parameters["Slice"]);
+            Assert.HasCount(1, parameters.GetValues("Slice"));
+            Assert.IsNull(parameters["dc"]);
+            Assert.AreEqual(HttpUtility.ParseQueryString(original.Query)["state"], parameters["state"]);
             Assert.AreEqual(HttpUtility.ParseQueryString(original.Query)["other"], parameters["other"]);
         }
 
@@ -705,6 +761,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
 
             // Act / Assert
             Assert.Throws<InvalidOperationException>(() => RouteRequest(uri, "test-deployment"));
+            Assert.Throws<InvalidOperationException>(() => RouteRequest(uri, "test-deployment", useTestSlice: true));
         }
 
         [TestMethod]
@@ -762,7 +819,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             var safeRequestFields = new HashSet<string>(StringComparer.Ordinal)
             {
                 "client_id", "client_info", "grant_type", "requested_token_type", "audience", "resource", "scope",
-                "redirect_uri", "client_assertion_type", "requested_token_use"
+                "redirect_uri", "client_assertion_type", "requested_token_use", "idjag_scope", "idjag_resource"
             };
             var form = HttpUtility.ParseQueryString(requestBody);
             var request = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -779,10 +836,29 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 }
             }
 
+            var body = RedactResponseBody(responseBody, secrets);
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in new[] { "Date", "request-id", "client-request-id", "x-ms-request-id", "x-ms-ests-server", "x-ms-clitelem" })
+            {
+                if (response.Headers.TryGetValues(name, out var values))
+                {
+                    headers[name] = string.Join(", ", values);
+                }
+            }
+
+            return JsonSerializer.Serialize(new
+            {
+                request = new { method = "POST", url = uri.AbsoluteUri, content_type = "application/x-www-form-urlencoded", body = request },
+                response = new { status = (int)response.StatusCode, headers, body }
+            }, new JsonSerializerOptions { WriteIndented = true });
+        }
+
+        private static Dictionary<string, object> RedactResponseBody(string responseBody, IEnumerable<string> secrets)
+        {
             var safeResponseFields = new HashSet<string>(StringComparer.Ordinal)
             {
                 "error", "error_description", "timestamp", "trace_id", "correlation_id", "error_uri", "suberror",
-                "token_type", "issued_token_type", "scope", "expires_in", "ext_expires_in"
+                "token_type", "issued_token_type", "scope", "idjag_scope", "expires_in", "ext_expires_in"
             };
             var body = new Dictionary<string, object>(StringComparer.Ordinal);
             try
@@ -829,20 +905,26 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 body["omitted"] = "Non-JSON response body";
             }
 
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string name in new[] { "Date", "request-id", "client-request-id", "x-ms-request-id", "x-ms-ests-server", "x-ms-clitelem" })
-            {
-                if (response.Headers.TryGetValues(name, out var values))
-                {
-                    headers[name] = string.Join(", ", values);
-                }
-            }
+            return body;
+        }
 
-            return JsonSerializer.Serialize(new
+        [TestMethod]
+        [TestCategory("IdJagLiveConfiguration")]
+        public void AuthorizationFailureDiagnosticsExcludeCallbackSecrets()
+        {
+            string response = JsonSerializer.Serialize(new
             {
-                request = new { method = "POST", url = uri.AbsoluteUri, content_type = "application/x-www-form-urlencoded", body = request },
-                response = new { status = (int)response.StatusCode, headers, body }
-            }, new JsonSerializerOptions { WriteIndented = true });
+                error = "access_denied",
+                error_description = "Rejected private-state private-code user@example.test eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcml2YXRlIn0.c2ln"
+            });
+
+            var body = RedactResponseBody(response, new[] { "private-state", "private-code" });
+            string diagnostic = JsonSerializer.Serialize(body);
+
+            Assert.AreEqual("access_denied", body["error"]);
+            Assert.DoesNotContain("private-", diagnostic);
+            Assert.DoesNotContain("user@example.test", diagnostic);
+            Assert.DoesNotContain("eyJ", diagnostic);
         }
 
         [TestMethod]
@@ -854,8 +936,9 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             {
                 ["grant_type"] = "refresh_token",
                 ["requested_token_type"] = "urn:ietf:params:oauth:token-type:id-jag",
-                ["scope"] = "files.read openid profile offline_access",
-                ["resource"] = "https://resource.example.test/api",
+                ["scope"] = "https://ras.example.test/.default openid profile offline_access",
+                ["idjag_scope"] = "files.read",
+                ["idjag_resource"] = "https://resource.example.test/api",
                 ["client_assertion"] = "private-client-assertion",
                 ["refresh_token"] = "private-refresh-token",
                 ["code"] = "private-code",
@@ -886,7 +969,9 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             Assert.DoesNotContain("Set-Cookie", capture);
             using var document = JsonDocument.Parse(capture);
             Assert.AreEqual("refresh_token", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("grant_type").GetString());
-            Assert.AreEqual("files.read openid profile offline_access", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("scope").GetString());
+            Assert.AreEqual("https://ras.example.test/.default openid profile offline_access", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("scope").GetString());
+            Assert.AreEqual("files.read", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("idjag_scope").GetString());
+            Assert.AreEqual("https://resource.example.test/api", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("idjag_resource").GetString());
             Assert.AreEqual("<redacted>", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("refresh_token").GetString());
             Assert.AreEqual(901002, document.RootElement.GetProperty("response").GetProperty("body").GetProperty("error_codes")[0].GetInt32());
         }
@@ -917,6 +1002,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             public string Resource { get; set; }
             public string[] Scopes { get; set; }
             public string Deployment { get; set; }
+            public bool UseTestSlice { get; set; }
         }
 
         private sealed class RoutedHttpClientFactory : IMsalHttpClientFactory, IDisposable
@@ -924,9 +1010,9 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             private readonly RoutingHandler _handler;
             private readonly HttpClient _client;
 
-            public RoutedHttpClientFactory(string deployment)
+            public RoutedHttpClientFactory(string deployment, bool useTestSlice)
             {
-                _handler = new RoutingHandler(deployment);
+                _handler = new RoutingHandler(deployment, useTestSlice);
                 _client = new HttpClient(_handler);
             }
 
@@ -938,18 +1024,20 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         private sealed class RoutingHandler : DelegatingHandler
         {
             private readonly string _deployment;
+            private readonly bool _useTestSlice;
             private int _tokenRequests;
 
-            public RoutingHandler(string deployment) : base(new HttpClientHandler { AllowAutoRedirect = false })
+            public RoutingHandler(string deployment, bool useTestSlice) : base(new HttpClientHandler { AllowAutoRedirect = false })
             {
                 _deployment = deployment;
+                _useTestSlice = useTestSlice;
             }
 
             public int TokenRequests => Volatile.Read(ref _tokenRequests);
 
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                request.RequestUri = RouteRequest(request.RequestUri, _deployment);
+                request.RequestUri = RouteRequest(request.RequestUri, _deployment, _useTestSlice);
                 bool tokenRequest = request.RequestUri.AbsolutePath.EndsWith("/token", StringComparison.Ordinal);
                 if (tokenRequest)
                 {
@@ -958,18 +1046,16 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
 
                 string directory = Environment.GetEnvironmentVariable("MSAL_IDJAG_HTTP_CAPTURE_DIR");
                 string requestBody = null;
+                bool isIdJagRequest = false;
                 if (tokenRequest && !string.IsNullOrWhiteSpace(directory) && request.Content is not null)
                 {
-                    string candidate = await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    var form = HttpUtility.ParseQueryString(candidate);
-                    if (string.Equals(form["requested_token_type"], "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal))
-                    {
-                        requestBody = candidate;
-                    }
+                    requestBody = await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    var form = HttpUtility.ParseQueryString(requestBody);
+                    isIdJagRequest = string.Equals(form["requested_token_type"], "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal);
                 }
 
                 var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-                if (requestBody is not null)
+                if (requestBody is not null && (isIdJagRequest || !response.IsSuccessStatusCode))
                 {
                     string responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     string capture = RedactHttpExchange(request.RequestUri, requestBody, response, responseBody);

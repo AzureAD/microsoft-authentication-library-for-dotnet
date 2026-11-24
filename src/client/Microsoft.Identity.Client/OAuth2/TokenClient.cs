@@ -62,7 +62,9 @@ namespace Microsoft.Identity.Client.OAuth2
                 Debug.Assert(_requestParams.RequestContext.ApiEvent != null, "The Token Client must only be called by requests.");
                 _requestParams.RequestContext.ApiEvent.TokenEndpoint = tokenEndpoint;
 
-                string scopes = !string.IsNullOrEmpty(scopeOverride) ? scopeOverride : GetDefaultScopes(_requestParams.Scope);
+                string scopes = _requestParams.IsIdJagRequest
+                    ? GetDefaultScopes(new HashSet<string> { _requestParams.IdJagAudience + "/.default" })
+                    : !string.IsNullOrEmpty(scopeOverride) ? scopeOverride : GetDefaultScopes(_requestParams.Scope);
 
                 if (_requestParams.SendOfflineAccessScope is false)
                 {
@@ -88,7 +90,11 @@ namespace Microsoft.Identity.Client.OAuth2
                     throw;
                 }
 
-                if (string.IsNullOrEmpty(response.Scope))
+                if (_requestParams.IsIdJagRequest)
+                {
+                    response.Scope = response.IdJagScope ?? _requestParams.Scope.AsSingleString();
+                }
+                else if (string.IsNullOrEmpty(response.Scope))
                 {
                     response.Scope = _requestParams.Scope.AsSingleString();
                     _requestParams.RequestContext.Logger.Info(
@@ -182,6 +188,9 @@ namespace Microsoft.Identity.Client.OAuth2
             {
                 if (_requestParams.ExtraQueryParameters.Keys.Any(key =>
                     string.Equals(key, "requested_token_type", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, OAuth2Parameter.Scope, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, "idjag_scope", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, "idjag_resource", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(key, "audience", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(key, "resource", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -189,8 +198,8 @@ namespace Microsoft.Identity.Client.OAuth2
                 }
 
                 _oAuth2Client.AddBodyParameter("requested_token_type", "urn:ietf:params:oauth:token-type:id-jag");
-                _oAuth2Client.AddBodyParameter("audience", _requestParams.IdJagAudience);
-                _oAuth2Client.AddBodyParameter("resource", _requestParams.IdJagResource);
+                _oAuth2Client.AddBodyParameter("idjag_scope", _requestParams.Scope.AsSingleString());
+                _oAuth2Client.AddBodyParameter("idjag_resource", _requestParams.IdJagResource);
             }
 
             if (!string.IsNullOrEmpty(_requestParams.FmiPathSuffix))
@@ -242,6 +251,7 @@ namespace Microsoft.Identity.Client.OAuth2
             if (_requestParams.IsIdJagRequest)
             {
                 string grantType = _oAuth2Client.GetBodyParameters()[OAuth2Parameter.GrantType];
+                string scopes = _oAuth2Client.GetBodyParameters()[OAuth2Parameter.Scope];
                 handlers = handlers is null
                     ? new List<Func<OnBeforeTokenRequestData, Task>>()
                     : new List<Func<OnBeforeTokenRequestData, Task>>(handlers);
@@ -249,9 +259,13 @@ namespace Microsoft.Identity.Client.OAuth2
                 {
                     if (!data.BodyParameters.TryGetValue("requested_token_type", out string tokenType) ||
                         !string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal) ||
-                        !data.BodyParameters.TryGetValue("audience", out string audience) ||
-                        !string.Equals(audience, _requestParams.IdJagAudience, StringComparison.Ordinal) ||
-                        !string.Equals(data.BodyParameters.TryGetValue("resource", out string resource) ? resource : null,
+                        data.BodyParameters.ContainsKey("audience") ||
+                        data.BodyParameters.ContainsKey("resource") ||
+                        !data.BodyParameters.TryGetValue(OAuth2Parameter.Scope, out string actualScopes) ||
+                        !string.Equals(actualScopes, scopes, StringComparison.Ordinal) ||
+                        !data.BodyParameters.TryGetValue("idjag_scope", out string idJagScope) ||
+                        !string.Equals(idJagScope, _requestParams.Scope.AsSingleString(), StringComparison.Ordinal) ||
+                        !string.Equals(data.BodyParameters.TryGetValue("idjag_resource", out string resource) ? resource : null,
                             _requestParams.IdJagResource, StringComparison.Ordinal) ||
                         !data.BodyParameters.TryGetValue(OAuth2Parameter.GrantType, out string actualGrantType) ||
                         !string.Equals(actualGrantType, grantType, StringComparison.Ordinal))

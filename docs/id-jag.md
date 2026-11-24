@@ -4,9 +4,9 @@
 
 Local experimental implementation of feature [3782588](https://dev.azure.com/IdentityDivision/Engineering/_workitems/edit/3782588).
 The public API remains subject to review. This is the extension of existing user grants,
-not an implementation of RFC 8693 token exchange. Live lab provisioning and normal authorization-code
-session bootstrap were verified on 2026-11-18, but ID-JAG issuance has not passed live validation.
-In particular, ID-JAG authorization-code availability must be confirmed with the service owner.
+not an implementation of RFC 8693 token exchange. Live authorization-code, refresh-token and
+OBO ID-JAG issuance passed on 2026-11-23 using the original lab's FirstSlice route after
+correcting the request format. External RAS redemption and live grant cache hits remain unverified.
 
 Supported entry points:
 
@@ -18,6 +18,8 @@ Enable the API with `WithExperimentalFeatures()` on the application builder. A n
 audience is required; resource is optional but must be nonempty when supplied. Audience is
 the external authorization server; resource is the external API. Scopes are the external
 permissions supplied to the acquisition method. They are not inferred from audience or resource.
+The SDK sends those permissions as `idjag_scope`, the optional resource as `idjag_resource`,
+and the audience plus `/.default` as the resource-qualified OAuth `scope`.
 
 Public clients, brokers, PoP token options, long-running OBO, and app-only acquisition are
 not supported by this API. Existing client authentication, PKCE, correlation, claims handling,
@@ -65,22 +67,35 @@ access token or use `CreateAuthorizationHeader()` for that purpose. SaaS redempt
 
 ## Protocol and cache decisions
 
-The existing grant type and inputs are retained. The token request adds:
+The existing grant type, input credential and client authentication are retained. The token
+request uses two distinct scope layers:
 
 ```text
 requested_token_type=urn:ietf:params:oauth:token-type:id-jag
-audience=<external authorization server>
-resource=<optional external API>
+scope=<external authorization server>/.default offline_access openid profile
+idjag_scope=<space-separated downstream permissions>
+idjag_resource=<optional external API>
 ```
 
-The expected compatibility response has the grant in `access_token` and `token_type=Bearer`.
+Do not send `audience` or `resource` form parameters for these existing-grant extensions:
+ESTS explicitly rejects them. They belong to the separate RFC 8693 token-exchange request
+shape. The RAS audience is resolved from the single resource-qualified `/.default` scope.
+The audience string is preserved exactly when appending `/.default`, including a trailing
+slash if one is part of the registered identifier.
+
+Verified ESTS responses have the grant in `access_token` and `token_type=Bearer`.
 There is no requirement for RFC-style `token_type=N_A` or `issued_token_type`; if supplied,
 scalar extension metadata is retained through the existing result handling. The SDK treats the
 grant as opaque and does not add JWT parsing or signature validation.
 
-This implementation preserves the existing scope pipeline, including its reserved scopes
-(`openid`, `profile`, `offline_access`). Whether the extension needs different scope behavior
-is a service-contract question to settle before release, not established by these mock fixtures.
+The OAuth request scope retains the normal reserved scopes (`openid`, `profile`,
+`offline_access`) and existing offline-access filtering. The downstream request scopes are
+sent separately, without adding OIDC scopes to `idjag_scope`.
+
+ESTS returns OAuth acquisition scopes in `scope` and granted downstream permissions in
+`idjag_scope`. For ID-JAG requests, the SDK uses the latter for `AuthenticationResult.Scopes`
+and grant-cache matching. A missing `idjag_scope` falls back to the requested downstream
+scopes; explicitly empty or narrowed granted scopes are not expanded to the requested set.
 
 ID-JAGs are persisted in the MSAL cache and reused by silent and ordinary OBO acquisition.
 Their access-token entries include reserved additional key components for the ID-JAG token kind,
@@ -103,9 +118,15 @@ partitioning, account/ID-token processing, and RT rotation are retained. Silent 
 the old refresh token when no replacement is returned. Ordinary OBO retains its existing policy
 of discarding refresh tokens returned by the service.
 
+After an ID-JAG refresh, an ordinary-token refresh must select its ordinary resource through
+resource-qualified scopes. A request containing only resourceless OIDC scopes can otherwise
+inherit the refresh token's RAS context and fail because that audience cannot issue ordinary
+access tokens. The live fixture uses `https://graph.microsoft.com/openid` for that control request.
+
 Extra query parameters may not duplicate ID-JAG fields. Token-request callbacks cannot change
-or remove the ID-JAG fields or change the underlying grant type. Extra-body APIs use their existing
-duplicate-key rejection; callers should supply ID-JAG fields only through `WithIdJag`.
+or remove either scope layer, the ID-JAG fields or the underlying grant type, and cannot add
+the unsupported `audience`/`resource` fields. Extra-body APIs use their existing duplicate-key
+rejection. Supply downstream scopes through the acquisition API and audience/resource through `WithIdJag`.
 
 ## Live ESTS test
 
@@ -132,6 +153,14 @@ The test requires an explicit tenant confirmation and a nonempty `dc` in the reg
 does not silently fall back to normal routing. Routing is applied to browser authorization,
 discovery and token HTTP requests. It is not added to the certificate assertion's audience.
 The test never provisions or deletes applications, grants consent, or invokes a RAS endpoint.
+
+To probe the engineer-provided TestSlice route, set `MSAL_IDJAG_SLICE=TestSlice` before
+running a live scenario and unset it afterward. The browser authorization, discovery and
+token requests then use `Slice=TestSlice` instead of `dc`; the two routing hints are never
+sent together. The registry and its original deployment value are not changed. Unset the
+variable to return to registry-based `dc` routing. Other nonempty values are rejected.
+This routing hint does not grant tenant access or prove that the request reached TestSlice;
+tenant eligibility and feature enablement must be confirmed from service evidence.
 
 ### Prerequisites
 
@@ -190,8 +219,10 @@ cryptographically validated against the configured tenant's public signing keys 
 
 For transport-level diagnostics, set `MSAL_IDJAG_HTTP_CAPTURE_DIR` to a private local directory
 before running a live test, then unset it afterward. The test writes one JSON file per ID-JAG
-token request, containing the endpoint, decoded form fields, HTTP status, selected diagnostic
-response headers and parsed response body. Ordinary bootstrap requests are not captured.
+token request or failed bootstrap token request, containing the endpoint, decoded form fields,
+HTTP status, selected diagnostic response headers and parsed response body. Successful ordinary
+bootstrap responses are not captured. Browser authorization errors are reported after callback
+state validation, and their redacted error fields are also saved when capture is enabled.
 Only allowlisted protocol fields are retained; credentials, tokens and unknown fields are
 redacted. Non-JSON response bodies are omitted. Do not commit these diagnostic captures.
 
@@ -235,7 +266,52 @@ Offline checks for the live fixture do not need credentials or contact ESTS:
 dotnet test tests/Microsoft.Identity.Test.Integration.netcore/Microsoft.Identity.Test.Integration.netcore.csproj --filter TestCategory=IdJagLiveConfiguration
 ```
 
-### Latest live result (2026-11-18)
+The current offline suite includes 27 cases, including exclusive TestSlice/DC routing and
+browser authorization-error redaction. These passed using runtime roll-forward with the
+.NET 11 SDK; this is not a native .NET 8 runtime verification.
+
+### Corrected grant-extension result (2026-11-23)
+
+All three live scenarios passed after correcting the request and response scope handling.
+The existing tenant, client registrations, certificate and `dc=ESTS-PUB-WUS3-FD345-100`
+route were retained, with the TestSlice override disabled. Successful responses reported
+`2.1.25764.0 - WUS3 FirstSlice`, `token_type=Bearer`,
+`issued_token_type=urn:ietf:params:oauth:token-type:id-jag`, and `idjag_scope=files.read`.
+
+| Initial grant | Response time (UTC) | Request / trace ID | Correlation ID |
+| --- | --- | --- | --- |
+| Authorization code | 2026-11-23 22:43:23Z | `df3c4c8f-3094-40d5-b25a-eed4f5197000` | `6a8b9795-2109-4de1-8f96-9163914ccb5c` |
+| Refresh token | 2026-11-23 22:46:39Z | `fb24b4ec-ef32-4942-a86f-21af14c98500` | `f6e7ea9b-e2f6-47af-acbc-6af7ef863d98` |
+| OBO | 2026-11-23 22:47:01Z | `64f66d02-f97d-4849-9fb8-3c98538c8c00` | `bc5be1cc-c473-43a2-aa16-69953914027d` |
+
+Persistence, session restoration, forced ID-JAG refresh, ordinary-token isolation and the
+ordinary-token control refresh passed. Incoming OBO access-token validation also passed.
+The grants had approximately 299 seconds remaining, inside the test's six-minute cache-hit
+threshold, so live ID-JAG cache-hit assertions were explicitly not exercised. HTTP-only
+tests cover grant cache hits with longer lifetimes and realistic `scope`/`idjag_scope` responses.
+External RAS redemption was not tested.
+
+### TestSlice probe (2026-11-23)
+
+The existing personal-tenant lab was probed with `MSAL_IDJAG_SLICE=TestSlice`, removing
+the previous `dc` hint from requests without changing tenant provisioning. A completed
+browser-assisted retry returned `invalid_request` in the authorization callback:
+
+```text
+AADSTS500026: Request for this tenant is not allowed on this environment
+```
+
+The captured response timestamp was `2026-11-23 21:07:15Z`, with trace ID
+`11604aa6-b512-4337-84be-9a8c3fa40000` and correlation ID
+`09ab92b5-08db-41c0-8dd0-b2780d996b4f`.
+
+This explicitly rejects the current lab tenant on the requested TestSlice environment,
+superseding the earlier inconclusive attempts. The rejection occurred before authorization-code
+redemption; no ID-JAG token request was sent. It does not establish an ID-JAG protocol defect
+or support on an eligible tenant. An approved test tenant or service-owner confirmation
+is required to use that TestSlice route; this does not block the original FirstSlice lab.
+
+### Live result (2026-11-18)
 
 Notebook provisioning completed, including the ID-JAG client, RAS audience and scope mapping,
 service-principal client mapping, and current-user consent. The live SDK test successfully
@@ -248,10 +324,11 @@ All three ID-JAG grant requests (authorization code, refresh token and OBO) fail
 400, `invalid_request`, and ESTS error `901002`. Fresh transport captures of all three
 responses identify `audience` as the unsupported request parameter. The
 earlier `resource` diagnosis was inferred from the numeric code, not the actual response text.
-Each failed at initial ID-JAG issuance, before grant validation or live ID-JAG
-cache assertions. The agreed grant-extension protocol has not been changed to work around
-this response; the request/endpoint contract needs confirmation with ESTS. No live ID-JAG
-issuance, cache-hit or RAS-redemption success is claimed.
+Each failed at initial ID-JAG issuance, before grant validation or live ID-JAG cache assertions.
+The 2026-11-23 investigation confirmed that these requests incorrectly used token-exchange
+parameter names for the existing-grant extension. These failures are historical evidence of
+that format error, not proof that the feature was absent. The corrected live results above
+supersede the earlier issuance-readiness conclusion.
 
 The subsequent OBO transport-capture rerun completed interactive upstream sign-in and
 incoming-token validation. Its actual ID-JAG request and error response were captured with
@@ -283,7 +360,8 @@ implementation or seeding internal entries. Fresh client instances model session
 | OBO | Existing JWT-bearer grant, assertion and requested-token-use retained; ordinary AT bypassed; existing ordinary AT survives; ordinary OBO still discards RTs. |
 | Reverse isolation | Ordinary silent and OBO calls return their ordinary AT, never a cached ID-JAG; forcing ordinary-token refresh does not evict the cached grant. |
 | Validation | Invalid audience on all builders; whitespace resource; experimental opt-in; public client; long-running OBO; SHR PoP rejected in either builder call order. |
-| Extensibility | Callback mutations of audience, resource, requested token type, and grant type rejected before token HTTP or cache writes. |
+| Extensibility | Callback mutations of OAuth scope, downstream scope/resource, requested token type and grant type, plus insertion of unsupported audience/resource fields, are rejected before token HTTP or cache writes. |
+| Granted scopes | Realistic two-scope responses drive cache/result scopes from `idjag_scope`; narrowed and empty granted scopes cannot satisfy broader requests. |
 | Failure paths | Missing RT cannot fall back to ordinary AT; invalid-grant error and pre-cancelled request do not create token entries. |
 | Serialized session | Auth-code ID-JAG persists alongside account/ID-token/RT state; fresh clients return the cached grant without HTTP or cache writes; forced refresh rotates the RT and replaces only the matching grant. Ordinary acquisition coexists with the serialized grant. |
 | Repeated grants | Both silent and OBO paths survive cache round-trips; identical requests hit cache; changed audience, resource (including omission), or unrelated scopes reach HTTP. Ordinary AT entries remain intact and ordinary acquisitions still hit their cache. OBO still discards returned RTs. |
@@ -300,13 +378,13 @@ dotnet test tests/Microsoft.Identity.Test.Unit/Microsoft.Identity.Test.Unit.cspr
 dotnet test tests/Microsoft.Identity.Test.Unit/Microsoft.Identity.Test.Unit.csproj -f net8.0 --filter 'FullyQualifiedName~RequestsTests|FullyQualifiedName~TokenResponseTests'
 ```
 
-Local evidence: all 31 ID-JAG cases pass with the isolated grant cache, including HTTP-only
+Local evidence: all 36 ID-JAG cases pass with the isolated grant cache, including HTTP-only
 functional checks and internal cache-key-hook tests. The broader request/response/cache selection
-passed 409 cases with one skipped and no failures (410 total, including the ID-JAG cases).
+passed 414 cases with one skipped and no failures (415 total, including the ID-JAG cases).
 Product builds passed for .NET Framework 4.6.2 and 4.7.2, .NET Standard 2.0, and .NET 8.
-Tests compiled for .NET 8 but executed on the installed .NET 10 ARM64 runtime with a temporary
-`DOTNET_ROLL_FORWARD=Major` process setting because .NET 8 was absent. This is not a native
-.NET 8 runtime pass. The environment setting was restored afterward. An existing analyzer-version
+The current checks used the .NET 11 SDK and a temporary `DOTNET_ROLL_FORWARD=Major` process
+setting for .NET 8 test targets. This is not a native .NET 8 runtime verification.
+The environment setting was restored afterward. An existing analyzer-version
 warning remains; no SDK, dependency, or build configuration was changed to suppress it.
 
 ### Follow-Up Coverage Before Release
@@ -319,9 +397,9 @@ warning remains; no SDK, dependency, or build configuration was changed to suppr
    and ensure ordinary requests cannot return persisted grants and no token values enter diagnostics.
 3. Run native .NET 8 and supported .NET Framework tests and the normal release/CI gates. Mobile
    public-API baselines are updated for the existing builder types, but mobile builds were not run.
-4. Confirm the final request/response contract and scope rules with the service owner. Then use an
-   approved ESTS test application to verify OBO and RT grants, auth-code grants when available,
-   credential handling, actual expiry, claims challenges, and external redemption separately.
+4. Confirm release-contract details with the service owner, including credential combinations,
+   short grant lifetimes and claims challenges. Extend the successful auth-code/OBO/RT lab
+   coverage to external RAS redemption and any remaining release scenarios separately.
 
 Mocks prove the SDK behavior against these fixtures. They do not prove Entra issues a valid
 ID-JAG, validates its audience/policies correctly, or that an external authorization server accepts it.
