@@ -229,20 +229,22 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                 AccessGroup = _keychainGroup
             };
 
-            SecRecord[] records = SecKeyChain.QueryAsRecord(queryRecord, int.MaxValue, out SecStatusCode resultCode);
-
-            ICollection<string> res = new List<string>();
-
-            if (resultCode == SecStatusCode.Success)
+            // Do not enumerate while migration temporarily has both legacy and exact-case records.
+            lock (s_cacheLock)
             {
-                foreach (var record in records)
-                {
-                    string str = record.ValueData.ToString(NSStringEncoding.UTF8);
-                    res.Add(str);
-                }
-            }
+                SecRecord[] records = SecKeyChain.QueryAsRecord(queryRecord, int.MaxValue, out SecStatusCode resultCode);
+                ICollection<string> res = new List<string>();
 
-            return res;
+                if (resultCode == SecStatusCode.Success)
+                {
+                    foreach (var record in records)
+                    {
+                        res.Add(record.ValueData.ToString(NSStringEncoding.UTF8));
+                    }
+                }
+
+                return res;
+            }
         }
 
         private T ReadLegacy<T>(T query, IiOSKey key, Func<string, T> deserialize, out IiOSKey legacyKey)

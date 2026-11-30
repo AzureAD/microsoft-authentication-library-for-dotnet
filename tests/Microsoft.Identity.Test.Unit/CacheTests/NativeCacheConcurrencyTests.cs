@@ -146,6 +146,36 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.IsNull(store.Read(lower));
         }
 
+        [TestMethod]
+        public async Task IosAccessTokenSnapshot_WaitsForInFlightLegacyPreservation()
+        {
+            // Arrange
+            var store = CreateStore(true, "accessToken");
+            var writer = store.CreateAccessor();
+            var reader = store.CreateAccessor();
+            var upper = CreateItem("accessToken", "HighClient", "old", true);
+            var lower = CreateItem("accessToken", "highclient", "lower", true);
+            store.SeedLegacy(upper);
+            List<MsalAccessTokenCacheItem> snapshot = null;
+            SecKeyChain.AfterAdd = record => store.AfterRead?.Invoke(record.Service);
+
+            // Act
+            try
+            {
+                await RunInterleavedAsync(store, store.Key(upper),
+                    () => Save(writer, lower), () => snapshot = reader.GetAllAccessTokens()).ConfigureAwait(false);
+            }
+            finally
+            {
+                SecKeyChain.AfterAdd = null;
+            }
+
+            // Assert
+            Assert.HasCount(2, snapshot);
+            Assert.AreEqual("old", snapshot.Single(item => item.ClientId == "HighClient").Secret);
+            Assert.AreEqual("lower", snapshot.Single(item => item.ClientId == "highclient").Secret);
+        }
+
         private static async Task RunInterleavedAsync(CacheStore store, string pauseKey, Action first, Action second)
         {
             using var paused = new ManualResetEventSlim();

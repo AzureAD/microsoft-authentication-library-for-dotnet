@@ -47,6 +47,7 @@ namespace Security
         private static readonly object s_lock = new object();
         private static readonly List<SecRecord> s_records = new List<SecRecord>();
         internal static Action<SecRecord> AfterQuery { get; set; }
+        internal static Action<SecRecord> AfterAdd { get; set; }
 
         internal static void Reset()
         {
@@ -54,6 +55,7 @@ namespace Security
             {
                 s_records.Clear();
                 AfterQuery = null;
+                AfterAdd = null;
             }
         }
 
@@ -87,8 +89,9 @@ namespace Security
                     return SecStatusCode.DuplicateItem;
                 }
                 s_records.Add(stored);
-                return SecStatusCode.Success;
             }
+            AfterAdd?.Invoke(record);
+            return SecStatusCode.Success;
         }
 
         internal static SecStatusCode Update(SecRecord query, SecRecord attributes)
