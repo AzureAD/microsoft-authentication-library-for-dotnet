@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -18,7 +17,10 @@ using Microsoft.Identity.Client.Internal.Logger;
 using Microsoft.Identity.Client.Platforms.Shared.DefaultOSBrowser;
 using Microsoft.Identity.Client.Platforms.Shared.Desktop.OsBrowser;
 using Microsoft.Identity.Client.Utils;
+using Microsoft.Identity.Test.Common;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Integration.Infrastructure;
+using Microsoft.Identity.Test.LabInfrastructure;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -30,18 +32,53 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
     public class IdJagLiveTests
     {
         private static readonly string[] s_signInScopes = { "openid", "profile", "offline_access" };
+        private const string AutomatedTenantId = "10c419d4-4a50-45b2-aa4e-919fb84df24f";
+        private const string AutomatedClientId = "74d23e75-cd50-48d0-8da8-5cc19ed5bb89";
+        private const string AutomatedUpstreamClientId = "54a2d933-8bf8-483b-a8f8-0a31924f3c1f";
+        private const string AutomatedRasAudience = "https://id4slab1.onmicrosoft.com/msal-id-jag/bd882607-9f3a-47e2-8517-4188efba08ca";
+        private const string AutomatedResource = "https://resource.example.test/api";
+        private const string AutomatedScope = "files.read";
+        private const string AutomatedDeployment = "ESTS-PUB-WUS3-FD345-100";
+        private const string AutomatedCertificateName = "LabAuth";
 
         public TestContext TestContext { get; set; }
 
-        [TestMethod]
-        [TestCategory("IdJagLive")]
-        [TestCategory("IdJagAuthorizationCode")]
-        public async Task AuthorizationCodeIssuesIdJagAsync()
+        [TestInitialize]
+        public void TestInitialize()
+        {
+            ApplicationBase.ResetStateForTest();
+        }
+
+        [RunOn(SkipConditions.OneBranchBuild)]
+        [TestCategory("IdJagAutomatedPrerequisites")]
+        public async Task AutomatedLabPrerequisitesAreAvailableAsync()
         {
             // Arrange
-            var settings = ReadSettings();
-            using var certificate = LoadCertificate();
-            using var factory = new RoutedHttpClientFactory(settings.Deployment, settings.UseTestSlice);
+            var settings = await ReadScenarioSettingsAsync().ConfigureAwait(false);
+
+            // Act
+            using var certificate = await LoadScenarioCertificateAsync().ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(AutomatedTenantId, settings.TenantId);
+            Assert.AreEqual(AutomatedClientId, settings.ClientId);
+            Assert.AreEqual(settings.AutomatedUser.ObjectId.ToString(), settings.PrincipalId);
+            Assert.AreNotEqual(AutomatedUpstreamClientId, settings.ClientId);
+            Assert.IsTrue(certificate.HasPrivateKey, "The application certificate must have an accessible private key.");
+            Assert.IsTrue(certificate.NotBefore.ToUniversalTime() <= DateTime.UtcNow &&
+                certificate.NotAfter.ToUniversalTime() > DateTime.UtcNow, "The application certificate must be currently valid.");
+        }
+
+        [RunOn(SkipConditions.OneBranchBuild)]
+        [TestCategory(TestCategories.Selenium)]
+        [TestCategory("IdJagAutomated")]
+        [TestCategory("IdJagAutomatedAuthorizationCode")]
+        public async Task AutomatedAuthorizationCodeIssuesIdJagAsync()
+        {
+            // Arrange
+            var settings = await ReadScenarioSettingsAsync().ConfigureAwait(false);
+            using var certificate = await LoadScenarioCertificateAsync().ConfigureAwait(false);
+            using var factory = new RoutedHttpClientFactory(settings.Deployment);
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
             var app = BuildApp(settings, certificate, factory, redirectUri);
@@ -56,6 +93,9 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
 
                 // Assert
                 AssertGrant(grant, settings);
+                var identity = ReadJwt(grant.IdToken);
+                Assert.IsTrue(string.Equals(identity.GetPayloadValue<string>("oid"), settings.PrincipalId,
+                    StringComparison.OrdinalIgnoreCase), "The signed-in user must match the configured consent principal.");
                 Assert.AreEqual(TokenSource.IdentityProvider, grant.AuthenticationResultMetadata.TokenSource);
                 Assert.IsGreaterThan(0, factory.TokenRequests, "The authorization code must be redeemed at ESTS.");
                 Assert.IsNotNull(serializedCache, "The authorization-code ID-JAG must be persisted.");
@@ -77,15 +117,16 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             }
         }
 
-        [TestMethod]
-        [TestCategory("IdJagLive")]
-        [TestCategory("IdJagRefreshToken")]
-        public async Task RefreshTokenGrantPreservesCacheIsolationAsync()
+        [RunOn(SkipConditions.OneBranchBuild)]
+        [TestCategory(TestCategories.Selenium)]
+        [TestCategory("IdJagAutomated")]
+        [TestCategory("IdJagAutomatedRefreshToken")]
+        public async Task AutomatedRefreshTokenGrantPreservesCacheIsolationAsync()
         {
             // Arrange
-            var settings = ReadSettings();
-            using var certificate = LoadCertificate();
-            using var factory = new RoutedHttpClientFactory(settings.Deployment, settings.UseTestSlice);
+            var settings = await ReadScenarioSettingsAsync().ConfigureAwait(false);
+            using var certificate = await LoadScenarioCertificateAsync().ConfigureAwait(false);
+            using var factory = new RoutedHttpClientFactory(settings.Deployment);
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
             var app = BuildApp(settings, certificate, factory, redirectUri);
@@ -107,7 +148,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 Assert.IsNotNull(session.Account, "Normal sign-in must establish an account and refresh-token session.");
                 var identity = ReadJwt(session.IdToken);
                 Assert.IsTrue(string.Equals(identity.GetPayloadValue<string>("oid"), settings.PrincipalId,
-                    StringComparison.OrdinalIgnoreCase), "Sign in as the notebook user who received consent.");
+                    StringComparison.OrdinalIgnoreCase), "The signed-in user must match the configured lab user.");
 
                 // Act
                 stage = "initial ID-JAG refresh-token grant";
@@ -183,18 +224,19 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             }
         }
 
-        [TestMethod]
-        [TestCategory("IdJagLive")]
-        [TestCategory("IdJagObo")]
-        public async Task OnBehalfOfIssuesIdJagWithValidatedAssertionAsync()
+        [RunOn(SkipConditions.OneBranchBuild)]
+        [TestCategory(TestCategories.Selenium)]
+        [TestCategory("IdJagAutomated")]
+        [TestCategory("IdJagAutomatedObo")]
+        public async Task AutomatedOnBehalfOfIssuesIdJagWithValidatedAssertionAsync()
         {
             // Arrange
-            var settings = ReadSettings();
-            var obo = ParseOboSettings(File.ReadAllText(RequiredEnvironmentVariable("MSAL_IDJAG_OBO_REGISTRY_PATH")), settings);
-            using var certificate = LoadCertificate();
-            using var factory = new RoutedHttpClientFactory(settings.Deployment, settings.UseTestSlice);
+            var settings = await ReadScenarioSettingsAsync().ConfigureAwait(false);
+            var obo = (ClientId: AutomatedUpstreamClientId, Scope: $"api://{settings.ClientId}/access_as_user");
+            using var certificate = await LoadScenarioCertificateAsync().ConfigureAwait(false);
+            using var factory = new RoutedHttpClientFactory(settings.Deployment);
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
+            string redirectUri = GetOboRedirectUri(SeleniumWebUI.FindFreeLocalhostRedirectUri());
             var upstream = BuildApp(settings, certificate, factory, redirectUri, obo.ClientId);
             var middleTier = BuildApp(settings, certificate, factory, redirectUri);
             byte[] serializedCache = null;
@@ -273,16 +315,65 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             }
         }
 
+        private static string GetOboRedirectUri(string localhostRedirectUri)
+        {
+            var redirectUri = new UriBuilder(localhostRedirectUri)
+            {
+            Path = "/"
+            };
+            return redirectUri.Uri.AbsoluteUri;
+        }
+
+        [TestMethod]
+        [TestCategory("IdJagLiveConfiguration")]
+        public void OboRedirectMatchesRegisteredApplication()
+        {
+            // Arrange
+            const string localhostRedirectUri = "http://localhost:12345";
+
+            // Act
+            var redirectUri = new Uri(GetOboRedirectUri(localhostRedirectUri));
+
+            // Assert
+            Assert.AreEqual(Uri.UriSchemeHttp, redirectUri.Scheme);
+            Assert.AreEqual("localhost", redirectUri.Host);
+            Assert.AreEqual(12345, redirectUri.Port);
+            Assert.AreEqual("/", redirectUri.AbsolutePath);
+        }
+
+        private static Prompt GetSignInPrompt(string clientId)
+        {
+            return string.Equals(clientId, AutomatedClientId, StringComparison.OrdinalIgnoreCase)
+                ? Prompt.Consent
+                : Prompt.SelectAccount;
+        }
+
+        [TestMethod]
+        [TestCategory("IdJagLiveConfiguration")]
+        [DataRow(AutomatedClientId, true)]
+        [DataRow("74D23E75-CD50-48D0-8DA8-5CC19ED5BB89", true)]
+        [DataRow(AutomatedUpstreamClientId, false)]
+        [DataRow("11111111-1111-1111-1111-111111111111", false)]
+        public void AutomatedConsentIsLimitedToDedicatedClient(string clientId, bool expectConsent)
+        {
+            // Act
+            Prompt prompt = GetSignInPrompt(clientId);
+
+            // Assert
+            Assert.AreEqual(expectConsent ? Prompt.Consent : Prompt.SelectAccount, prompt);
+        }
+
         private async Task<AuthenticationResult> SignInAsync(
             IConfidentialClientApplication app, Settings settings, string redirectUri, CancellationToken cancellationToken,
             bool requestIdJag = false, string[] scopes = null)
         {
             var signInScopes = scopes ?? s_signInScopes;
+            Prompt prompt = GetSignInPrompt(app.AppConfig.ClientId);
             var authorization = app.GetAuthorizationRequestUrl(signInScopes).WithPkce(out string verifier);
             var authorizationUri = new UriBuilder(await authorization.ExecuteAsync(cancellationToken).ConfigureAwait(false));
             string state = Guid.NewGuid().ToString("N");
             authorizationUri.AppendOrReplaceQueryParameter("state", state);
-            authorizationUri.AppendOrReplaceQueryParameter("prompt", "select_account");
+            authorizationUri.AppendOrReplaceQueryParameter("prompt", prompt == Prompt.Consent ? "consent" : "select_account");
             authorizationUri.AppendOrReplaceQueryParameter("response_mode", "form_post");
 
             using var listenerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -296,12 +387,12 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
 
             try
             {
-                TestContext.WriteLine("Complete browser sign-in as the notebook user who received consent. No credentials or tokens need to be pasted into the test runner.");
-                using var browser = Process.Start(new ProcessStartInfo(RouteRequest(authorizationUri.Uri, settings.Deployment, settings.UseTestSlice).AbsoluteUri)
-                {
-                    UseShellExecute = true
-                });
-                var response = await responseTask.ConfigureAwait(false);
+                using var driver = SeleniumExtensions.CreateDefaultWebDriver();
+                string authorizationUrl = RouteRequest(authorizationUri.Uri, settings.Deployment).AbsoluteUri;
+                Assert.IsNotNull(driver, "Automated sign-in requires a Selenium browser.");
+                driver.Navigate().GoToUrl(authorizationUrl);
+                driver.PerformLogin(settings.AutomatedUser, prompt, false, false);
+                var response = await responseTask.WaitAsync(TimeSpan.FromMinutes(1), cancellationToken).ConfigureAwait(false);
                 Assert.IsTrue(response.IsFormPost, "The authorization endpoint must honor response_mode=form_post.");
                 Assert.IsTrue(string.IsNullOrEmpty(response.RequestUri.Query), "Authorization data must be in the POST body.");
                 var parameters = HttpUtility.ParseQueryString(Encoding.UTF8.GetString(response.PostData));
@@ -585,105 +676,94 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 "The issued grant must be present in the serialized cache.");
         }
 
-        private static (string ClientId, string Scope) ParseOboSettings(string registryJson, Settings settings)
+        private static async Task<Settings> ReadScenarioSettingsAsync()
         {
-            using var document = JsonDocument.Parse(registryJson);
-            var registry = document.RootElement;
-            string clientId = Guid.Parse(registry.GetProperty("client_app_id").GetString()).ToString();
-            Assert.IsTrue(string.Equals(Guid.Parse(registry.GetProperty("tenant_id").GetString()).ToString(), settings.TenantId, StringComparison.Ordinal),
-                "The OBO registry must use the same test tenant.");
-            Assert.IsTrue(string.Equals(Guid.Parse(registry.GetProperty("ras_app_id").GetString()).ToString(), settings.ClientId, StringComparison.Ordinal),
-                "The OBO registry must target the existing ID-JAG client as middle tier.");
-            Assert.IsTrue(string.Equals(Guid.Parse(registry.GetProperty("principal_id").GetString()).ToString(), settings.PrincipalId, StringComparison.Ordinal),
-                "The OBO registry must authorize the same test user.");
-            Assert.IsTrue(string.Equals(registry.GetProperty("dc").GetString(), settings.Deployment, StringComparison.Ordinal),
-                "The OBO registry must use the same deployment.");
-            Assert.AreNotEqual(settings.ClientId, clientId, "OBO must use a distinct upstream client.");
-            string audience = $"api://{settings.ClientId}";
-            Assert.AreEqual(audience, registry.GetProperty("audience").GetString());
-            Assert.AreEqual("access_as_user", registry.GetProperty("entra_permission").GetString());
-            Assert.IsFalse(string.IsNullOrWhiteSpace(registry.GetProperty("grant_id").GetString()), "OBO user consent must be provisioned.");
-            return (clientId, audience + "/access_as_user");
+            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            return CreateAutomatedSettings(user);
+        }
+
+        private static Settings CreateAutomatedSettings(UserConfig user)
+        {
+            Assert.IsNotNull(user, "The existing lab-user configuration is required for automated ID-JAG tests.");
+            Assert.IsTrue(string.Equals(user.TenantId, AutomatedTenantId, StringComparison.OrdinalIgnoreCase),
+                "The automated user must belong to ID4SLAB1.");
+            Assert.AreNotEqual(Guid.Empty, user.ObjectId, "The lab-user configuration must contain a valid object ID.");
+
+            return new Settings
+            {
+                TenantId = AutomatedTenantId,
+                ClientId = AutomatedClientId,
+                PrincipalId = user.ObjectId.ToString(),
+                Audience = AutomatedRasAudience,
+                Resource = AutomatedResource,
+                Scopes = new[] { AutomatedScope },
+                Deployment = AutomatedDeployment,
+                AutomatedUser = user
+            };
         }
 
         [TestMethod]
         [TestCategory("IdJagLiveConfiguration")]
-        public void OboRegistryMustMatchMiddleTierAndUser()
+        public void AutomatedSettingsUseCheckedInLabConfiguration()
         {
             // Arrange
-            var settings = new Settings
+            var user = new UserConfig
             {
-                TenantId = "11111111-1111-1111-1111-111111111111",
-                ClientId = "22222222-2222-2222-2222-222222222222",
-                PrincipalId = "33333333-3333-3333-3333-333333333333",
-                Deployment = "test-deployment"
-            };
-            var registry = new Dictionary<string, string>
-            {
-                ["tenant_id"] = settings.TenantId,
-                ["client_app_id"] = "44444444-4444-4444-4444-444444444444",
-                ["ras_app_id"] = settings.ClientId,
-                ["principal_id"] = settings.PrincipalId,
-                ["dc"] = settings.Deployment,
-                ["audience"] = $"api://{settings.ClientId}",
-                ["entra_permission"] = "access_as_user",
-                ["grant_id"] = "test-consent"
+                TenantId = AutomatedTenantId,
+                ObjectId = Guid.Parse("33333333-3333-3333-3333-333333333333")
             };
 
             // Act
-            var obo = ParseOboSettings(JsonSerializer.Serialize(registry), settings);
+            var settings = CreateAutomatedSettings(user);
 
             // Assert
-            Assert.AreEqual(registry["client_app_id"], obo.ClientId);
-            Assert.AreEqual($"api://{settings.ClientId}/access_as_user", obo.Scope);
-            registry["principal_id"] = Guid.Empty.ToString();
-            Assert.Throws<AssertFailedException>(() => ParseOboSettings(JsonSerializer.Serialize(registry), settings));
-            registry["principal_id"] = settings.PrincipalId;
-            registry["ras_app_id"] = Guid.Empty.ToString();
-            Assert.Throws<AssertFailedException>(() => ParseOboSettings(JsonSerializer.Serialize(registry), settings));
+            Assert.AreEqual(AutomatedTenantId, settings.TenantId);
+            Assert.AreEqual(AutomatedClientId, settings.ClientId);
+            Assert.AreEqual(user.ObjectId.ToString(), settings.PrincipalId);
+            Assert.AreEqual(AutomatedRasAudience, settings.Audience);
+            Assert.AreEqual(AutomatedResource, settings.Resource);
+            Assert.AreEqual(AutomatedScope, settings.Scopes.Single());
+            Assert.AreEqual(AutomatedDeployment, settings.Deployment);
+            Assert.AreSame(user, settings.AutomatedUser);
         }
 
-        private static Settings ReadSettings()
+        [TestMethod]
+        [TestCategory("IdJagLiveConfiguration")]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("11111111-1111-1111-1111-111111111111")]
+        public void AutomatedSettingsRejectUnexpectedUserTenant(string tenantId)
         {
-            if (!string.Equals(Environment.GetEnvironmentVariable("MSAL_IDJAG_LIVE"), "1", StringComparison.Ordinal))
+            // Arrange
+            var user = new UserConfig
             {
-                Assert.Inconclusive("Live ID-JAG tests are disabled. Set MSAL_IDJAG_LIVE=1 only for an approved test tenant.");
-            }
-
-            string registryPath = RequiredEnvironmentVariable("MSAL_IDJAG_REGISTRY_PATH");
-            var settings = ParseSettings(File.ReadAllText(registryPath), RequiredEnvironmentVariable("MSAL_IDJAG_EXPECTED_TENANT_ID"));
-            string slice = Environment.GetEnvironmentVariable("MSAL_IDJAG_SLICE");
-            Assert.IsTrue(string.IsNullOrEmpty(slice) || string.Equals(slice, "TestSlice", StringComparison.Ordinal),
-                "MSAL_IDJAG_SLICE must be TestSlice or unset; other values must not silently fall back to dc routing.");
-            settings.UseTestSlice = string.Equals(slice, "TestSlice", StringComparison.Ordinal);
-            return settings;
-        }
-
-        private static Settings ParseSettings(string registryJson, string expectedTenantId)
-        {
-            using var registry = JsonDocument.Parse(registryJson);
-            var root = registry.RootElement;
-            var settings = new Settings
-            {
-                TenantId = Guid.Parse(root.GetProperty("tenant_id").GetString()).ToString(),
-                ClientId = Guid.Parse(root.GetProperty("client_app_id").GetString()).ToString(),
-                PrincipalId = Guid.Parse(root.GetProperty("principal_id").GetString()).ToString(),
-                Audience = root.GetProperty("audience").GetString(),
-                Resource = root.GetProperty("resource").GetString(),
-                Scopes = new[] { root.GetProperty("ras_scope").GetString() },
-                Deployment = root.GetProperty("dc").GetString()
+                TenantId = tenantId,
+                ObjectId = Guid.Parse("33333333-3333-3333-3333-333333333333")
             };
-            Assert.IsTrue(string.Equals(settings.TenantId, Guid.Parse(expectedTenantId).ToString(),
-                StringComparison.Ordinal), "The registry tenant must match the explicitly approved test tenant.");
-            Assert.IsTrue(Uri.TryCreate(settings.Audience, UriKind.Absolute, out var audience) && audience.Scheme == Uri.UriSchemeHttps,
-                "Provision a valid HTTPS RAS audience first.");
-            Assert.IsTrue(Uri.TryCreate(settings.Resource, UriKind.Absolute, out _), "Provision a resource first.");
-            Assert.IsFalse(string.IsNullOrWhiteSpace(settings.Scopes[0]), "Provision and consent to a RAS scope first.");
-            Assert.IsFalse(string.IsNullOrWhiteSpace(settings.Deployment), "Explicit ESTS deployment routing is required; normal routing is not enabled by this test.");
-            return settings;
+
+            // Act / Assert
+            Assert.Throws<AssertFailedException>(() => CreateAutomatedSettings(user));
         }
 
-        private static Uri RouteRequest(Uri requestUri, string deployment, bool useTestSlice = false)
+        [TestMethod]
+        [TestCategory("IdJagLiveConfiguration")]
+        public void AutomatedSettingsRequireValidLabUser()
+        {
+            // Arrange
+            var user = new UserConfig { TenantId = AutomatedTenantId, ObjectId = Guid.Empty };
+
+            // Act / Assert
+            Assert.Throws<AssertFailedException>(() => CreateAutomatedSettings(null));
+            Assert.Throws<AssertFailedException>(() => CreateAutomatedSettings(user));
+        }
+
+        private static async Task<X509Certificate2> LoadScenarioCertificateAsync()
+        {
+            return await LabResponseHelper.KeyVaultSecretsProviderMsid
+                .GetCertificateWithPrivateMaterialAsync(AutomatedCertificateName).ConfigureAwait(false);
+        }
+
+        private static Uri RouteRequest(Uri requestUri, string deployment)
         {
             if (requestUri.Scheme != Uri.UriSchemeHttps ||
                 !string.Equals(requestUri.Host, "login.microsoftonline.com", StringComparison.OrdinalIgnoreCase))
@@ -694,15 +774,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             var uri = new UriBuilder(requestUri);
             var parameters = HttpUtility.ParseQueryString(uri.Query);
             parameters.Remove("Slice");
-            if (useTestSlice)
-            {
-                parameters.Remove("dc");
-                parameters["Slice"] = "TestSlice";
-            }
-            else
-            {
-                parameters["dc"] = deployment;
-            }
+            parameters["dc"] = deployment;
             uri.Query = parameters.ToString();
             return uri.Uri;
         }
@@ -712,6 +784,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         [DataRow("https://login.microsoftonline.com/tenant/v2.0/.well-known/openid-configuration")]
         [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?dc=old&other=keep")]
         [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?Slice=TestSlice&other=keep")]
+        [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?DC=old&dc=duplicate&slice=old&Slice=duplicate&other=keep")]
         public void DeploymentRoutingPreservesEndpoint(string endpoint)
         {
             // Arrange
@@ -731,27 +804,6 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
 
         [TestMethod]
         [TestCategory("IdJagLiveConfiguration")]
-        [DataRow("https://login.microsoftonline.com/tenant/v2.0/.well-known/openid-configuration")]
-        [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize?response_type=code&state=keep")]
-        [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?dc=old&other=keep")]
-        [DataRow("https://login.microsoftonline.com/tenant/oauth2/v2.0/token?DC=old&dc=duplicate&slice=old&Slice=duplicate&other=keep")]
-        public void TestSliceRoutingReplacesDeploymentRouting(string endpoint)
-        {
-            var original = new Uri(endpoint);
-
-            Uri routed = RouteRequest(original, "test-deployment", useTestSlice: true);
-            var parameters = HttpUtility.ParseQueryString(routed.Query);
-
-            Assert.AreEqual(original.GetLeftPart(UriPartial.Path), routed.GetLeftPart(UriPartial.Path));
-            Assert.AreEqual("TestSlice", parameters["Slice"]);
-            Assert.HasCount(1, parameters.GetValues("Slice"));
-            Assert.IsNull(parameters["dc"]);
-            Assert.AreEqual(HttpUtility.ParseQueryString(original.Query)["state"], parameters["state"]);
-            Assert.AreEqual(HttpUtility.ParseQueryString(original.Query)["other"], parameters["other"]);
-        }
-
-        [TestMethod]
-        [TestCategory("IdJagLiveConfiguration")]
         [DataRow("http://login.microsoftonline.com/tenant/oauth2/v2.0/token")]
         [DataRow("https://other.example.test/tenant/oauth2/v2.0/token")]
         public void DeploymentRoutingRejectsUnexpectedDestinations(string endpoint)
@@ -761,57 +813,6 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
 
             // Act / Assert
             Assert.Throws<InvalidOperationException>(() => RouteRequest(uri, "test-deployment"));
-            Assert.Throws<InvalidOperationException>(() => RouteRequest(uri, "test-deployment", useTestSlice: true));
-        }
-
-        [TestMethod]
-        [TestCategory("IdJagLiveConfiguration")]
-        public void NotebookSettingsRequireApprovedTenantAndDeployment()
-        {
-            // Arrange
-            const string tenant = "11111111-1111-1111-1111-111111111111";
-            var registry = new Dictionary<string, string>
-            {
-                ["tenant_id"] = tenant,
-                ["client_app_id"] = "22222222-2222-2222-2222-222222222222",
-                ["principal_id"] = "33333333-3333-3333-3333-333333333333",
-                ["audience"] = "https://ras.example.test/",
-                ["resource"] = "https://resource.example.test/api",
-                ["ras_scope"] = "files.read",
-                ["dc"] = "test-deployment"
-            };
-
-            // Act
-            var settings = ParseSettings(JsonSerializer.Serialize(registry), tenant);
-
-            // Assert
-            Assert.AreEqual(tenant, settings.TenantId);
-            Assert.AreEqual(registry["client_app_id"], settings.ClientId);
-            Assert.AreEqual(registry["audience"], settings.Audience);
-            Assert.AreEqual(registry["ras_scope"], settings.Scopes.Single());
-            Assert.Throws<AssertFailedException>(() => ParseSettings(JsonSerializer.Serialize(registry), Guid.Empty.ToString()));
-            registry["dc"] = null;
-            Assert.Throws<AssertFailedException>(() => ParseSettings(JsonSerializer.Serialize(registry), tenant));
-        }
-
-        private static X509Certificate2 LoadCertificate()
-        {
-            string thumbprint = RequiredEnvironmentVariable("MSAL_IDJAG_CERT_THUMBPRINT");
-            using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
-            store.Open(OpenFlags.ReadOnly);
-            var matches = store.Certificates.Find(X509FindType.FindByThumbprint, thumbprint, validOnly: false)
-                .OfType<X509Certificate2>()
-                .Where(certificate => certificate.HasPrivateKey && certificate.NotBefore.ToUniversalTime() <= DateTime.UtcNow &&
-                    certificate.NotAfter.ToUniversalTime() > DateTime.UtcNow).ToArray();
-            Assert.HasCount(1, matches, "Import the notebook certificate and private key into CurrentUser/My before enabling this test.");
-            return matches[0];
-        }
-
-        private static string RequiredEnvironmentVariable(string name)
-        {
-            string value = Environment.GetEnvironmentVariable(name);
-            Assert.IsFalse(string.IsNullOrWhiteSpace(value), $"Set {name} before enabling live ID-JAG tests.");
-            return value;
         }
 
         private static string RedactHttpExchange(Uri uri, string requestBody, HttpResponseMessage response, string responseBody)
@@ -1002,7 +1003,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             public string Resource { get; set; }
             public string[] Scopes { get; set; }
             public string Deployment { get; set; }
-            public bool UseTestSlice { get; set; }
+            public UserConfig AutomatedUser { get; set; }
         }
 
         private sealed class RoutedHttpClientFactory : IMsalHttpClientFactory, IDisposable
@@ -1010,9 +1011,9 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             private readonly RoutingHandler _handler;
             private readonly HttpClient _client;
 
-            public RoutedHttpClientFactory(string deployment, bool useTestSlice)
+            public RoutedHttpClientFactory(string deployment)
             {
-                _handler = new RoutingHandler(deployment, useTestSlice);
+                _handler = new RoutingHandler(deployment);
                 _client = new HttpClient(_handler);
             }
 
@@ -1024,20 +1025,18 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         private sealed class RoutingHandler : DelegatingHandler
         {
             private readonly string _deployment;
-            private readonly bool _useTestSlice;
             private int _tokenRequests;
 
-            public RoutingHandler(string deployment, bool useTestSlice) : base(new HttpClientHandler { AllowAutoRedirect = false })
+            public RoutingHandler(string deployment) : base(new HttpClientHandler { AllowAutoRedirect = false })
             {
                 _deployment = deployment;
-                _useTestSlice = useTestSlice;
             }
 
             public int TokenRequests => Volatile.Read(ref _tokenRequests);
 
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                request.RequestUri = RouteRequest(request.RequestUri, _deployment, _useTestSlice);
+                request.RequestUri = RouteRequest(request.RequestUri, _deployment);
                 bool tokenRequest = request.RequestUri.AbsolutePath.EndsWith("/token", StringComparison.Ordinal);
                 if (tokenRequest)
                 {
