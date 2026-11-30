@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
@@ -111,6 +112,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             // Assert
             Assert.AreEqual("id-jag", result.AccessToken);
             Assert.AreEqual("Bearer", result.TokenType);
+            Assert.AreEqual(TelemetryTokenTypeConstants.IdJag, result.AuthenticationResultMetadata.TelemetryTokenType);
             Assert.AreEqual(correlationId, result.CorrelationId);
             Assert.IsTrue(result.ExpiresOn >= before.AddSeconds(lifetime));
             Assert.IsTrue(result.ExpiresOn <= DateTimeOffset.UtcNow.AddSeconds(lifetime));
@@ -130,6 +132,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var refreshed = await app.AcquireTokenSilent(s_scopes, result.Account)
                 .WithIdJag(Audience).WithForceRefresh(true).ExecuteAsync().ConfigureAwait(false);
             Assert.AreEqual("second-id-jag", refreshed.AccessToken);
+            Assert.AreEqual(TelemetryTokenTypeConstants.IdJag, refreshed.AuthenticationResultMetadata.TelemetryTokenType);
             Assert.AreEqual("initial-rt", app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().Secret);
             CollectionAssert.AreEquivalent(resource is null ? new[] { "second-id-jag" } : new[] { "id-jag", "second-id-jag" },
                 app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Select(item => item.Secret).ToArray());
@@ -325,8 +328,9 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var session = await app.AcquireTokenByAuthorizationCode(s_scopes, "code").ExecuteAsync().ConfigureAwait(false);
 
             // Act / Assert
-            await Assert.ThrowsAsync<MsalUiRequiredException>(() => app.AcquireTokenSilent(s_scopes, session.Account)
+            var error = await Assert.ThrowsAsync<MsalUiRequiredException>(() => app.AcquireTokenSilent(s_scopes, session.Account)
                 .WithIdJag(Audience).ExecuteAsync()).ConfigureAwait(false);
+            Assert.AreEqual(TelemetryTokenTypeConstants.IdJag, error.AuthenticationResultMetadata.TelemetryTokenType);
             Assert.AreEqual("ordinary-at", app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Single().Secret);
         }
 
@@ -343,6 +347,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var error = await Assert.ThrowsAsync<MsalServiceException>(() => app.AcquireTokenByAuthorizationCode(s_scopes, "code")
                 .WithIdJag(Audience).ExecuteAsync()).ConfigureAwait(false);
             Assert.AreEqual("invalid_grant", error.ErrorCode);
+            Assert.AreEqual(TelemetryTokenTypeConstants.IdJag, error.AuthenticationResultMetadata.TelemetryTokenType);
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => app.AcquireTokenByAuthorizationCode(s_scopes, "code")
@@ -446,6 +451,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var ordinary = useObo
                 ? await app.AcquireTokenOnBehalfOf(s_scopes, assertion).ExecuteAsync().ConfigureAwait(false)
                 : await app.AcquireTokenByAuthorizationCode(s_scopes, "code").ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TelemetryTokenTypeConstants.Bearer, ordinary.AuthenticationResultMetadata.TelemetryTokenType);
             CollectionAssert.AreEquivalent(new[] { "ordinary-at" }, ReadCacheSecrets(serializedCache, "AccessToken"));
             CollectionAssert.AreEquivalent(useObo ? Array.Empty<string>() : new[] { "initial-rt" },
                 ReadCacheSecrets(serializedCache, "RefreshToken"));
@@ -502,6 +508,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                         .WithIdJag(request.Audience, request.Resource).ExecuteAsync().ConfigureAwait(false);
                 Assert.AreEqual(grantToken, grant.AccessToken);
                 Assert.AreEqual(cacheHit ? TokenSource.Cache : TokenSource.IdentityProvider, grant.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TelemetryTokenTypeConstants.IdJag, grant.AuthenticationResultMetadata.TelemetryTokenType);
                 CollectionAssert.AreEquivalent(expectedTokens, ReadCacheSecrets(serializedCache, "AccessToken"));
                 CollectionAssert.AreEquivalent(useObo ? Array.Empty<string>() : new[] { nextRefreshToken },
                     ReadCacheSecrets(serializedCache, "RefreshToken"));
@@ -511,6 +518,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                     : await restarted.AcquireTokenSilent(s_scopes, account).ExecuteAsync().ConfigureAwait(false);
                 Assert.AreEqual("ordinary-at", cached.AccessToken);
                 Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TelemetryTokenTypeConstants.Bearer, cached.AuthenticationResultMetadata.TelemetryTokenType);
                 CollectionAssert.AreEquivalent(expectedTokens, ReadCacheSecrets(serializedCache, "AccessToken"));
                 refreshToken = nextRefreshToken;
             }
@@ -926,6 +934,15 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 ExpectedMethod = HttpMethod.Post,
                 ExpectedPostData = expectedPostData,
                 UnExpectedPostData = unexpected,
+                AdditionalRequestValidation = request =>
+                {
+                    string[] telemetry = request.Headers.GetValues("x-client-current-telemetry").Single().Split('|');
+                    Assert.HasCount(3, telemetry);
+                    string[] platformConfiguration = telemetry[2].Split(',');
+                    Assert.AreEqual(
+                        idJag ? TelemetryTokenTypeConstants.IdJag : TelemetryTokenTypeConstants.Bearer,
+                        int.Parse(platformConfiguration[2], CultureInfo.InvariantCulture));
+                },
                 ResponseMessage = response
             });
         }
