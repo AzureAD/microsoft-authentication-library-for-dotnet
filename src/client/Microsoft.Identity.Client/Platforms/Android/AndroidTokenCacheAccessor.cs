@@ -72,17 +72,20 @@ namespace Microsoft.Identity.Client.Platforms.Android
         #region SaveItem
         public void SaveAccessToken(MsalAccessTokenCacheItem item)
         {
-            Save(item, cached => cached.CacheKey, _accessTokenSharedPreference, MsalAccessTokenCacheItem.FromJsonString);
+            Save(item, cached => cached.CacheKey, _accessTokenSharedPreference, MsalAccessTokenCacheItem.FromJsonString,
+                json => MsalAccessTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void SaveRefreshToken(MsalRefreshTokenCacheItem item)
         {
-            Save(item, cached => cached.CacheKey, _refreshTokenSharedPreference, MsalRefreshTokenCacheItem.FromJsonString);
+            Save(item, cached => cached.CacheKey, _refreshTokenSharedPreference, MsalRefreshTokenCacheItem.FromJsonString,
+                json => MsalRefreshTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void SaveIdToken(MsalIdTokenCacheItem item)
         {
-            Save(item, cached => cached.CacheKey, _idTokenSharedPreference, MsalIdTokenCacheItem.FromJsonString);
+            Save(item, cached => cached.CacheKey, _idTokenSharedPreference, MsalIdTokenCacheItem.FromJsonString,
+                json => MsalIdTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void SaveAccount(MsalAccountCacheItem item)
@@ -101,7 +104,8 @@ namespace Microsoft.Identity.Client.Platforms.Android
         }
 
         private static void Save<T>(T item, Func<T, string> getCacheKey,
-            (ISharedPreferences Legacy, ISharedPreferences Subject) store, Func<string, T> deserialize) where T : MsalCacheItemBase
+            (ISharedPreferences Legacy, ISharedPreferences Subject) store, Func<string, T> deserialize,
+            Func<string, T> deserializeExact = null) where T : MsalCacheItemBase
         {
             lock (s_cacheLock)
             {
@@ -117,8 +121,10 @@ namespace Microsoft.Identity.Client.Platforms.Android
 
                 var legacy = ReadLegacy(item, cacheKey, store, deserialize, out string legacyKey);
                 var editor = storage.Preferences.Edit();
-                if (existing is not null && existing.MatchesAccountIdentity(item.HomeAccountId, item.RawClientInfo))
+                if (item is MsalCredentialCacheItemBase { IsClientIdCaseSensitive: true } &&
+                    existing is not null && existing.MatchesAccountIdentity(item.HomeAccountId, item.RawClientInfo))
                 {
+                    existing = Read(existingPayload, deserializeExact);
                     string existingKey = getCacheKey(existing);
                     var destination = GetStorage(existing, existingKey, store);
                     if (!string.Equals(destination.Key, storage.Key, StringComparison.Ordinal) &&
@@ -126,7 +132,7 @@ namespace Microsoft.Identity.Client.Platforms.Android
                         destination.Preferences.GetString(destination.Key, null) is null)
                     {
                         // Preserve the collided legacy entry without replacing an already-upgraded credential.
-                        editor.PutString(destination.Key, existingPayload);
+                        editor.PutString(destination.Key, existing.ToJObject().ToString());
                     }
                 }
                 editor.PutString(storage.Key, item.ToJObject().ToString());
@@ -201,9 +207,9 @@ namespace Microsoft.Identity.Client.Platforms.Android
         #endregion
 
         #region GetItem
-        public MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem)
+        public MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem, bool isClientIdCaseSensitive = false)
         {
-            var item = accessTokenCacheItem.GetIdTokenItem();
+            var item = accessTokenCacheItem.GetIdTokenItem(isClientIdCaseSensitive);
             return GetItem(item, item.CacheKey, _idTokenSharedPreference, MsalIdTokenCacheItem.FromJsonString);
         }
         #endregion
@@ -354,17 +360,20 @@ namespace Microsoft.Identity.Client.Platforms.Android
         private T GetItem<T>(MsalCacheItemBase query, string cacheKey,
             (ISharedPreferences Legacy, ISharedPreferences Subject) store, Func<string, T> deserialize) where T : MsalCacheItemBase
         {
-            var storage = GetStorage(query, cacheKey, store);
-            var item = Read(storage.Preferences.GetString(storage.Key, null), deserialize);
-            item ??= ReadLegacy(query, cacheKey, store, deserialize, out _);
-            if (item is not null && (!MatchesIdentity(item, query) ||
-                GetAmbiguousIdentities().Contains(GetIdentityKey(item))))
+            lock (s_cacheLock)
             {
-                _requestContext?.Logger.Warning("Ignoring an Android cache record with a different or ambiguous identity.");
-                return null;
+                var storage = GetStorage(query, cacheKey, store);
+                var item = Read(storage.Preferences.GetString(storage.Key, null), deserialize)
+                   ?? ReadLegacy(query, cacheKey, store, deserialize, out _);
+                if (item is null || (MatchesIdentity(item, query) &&
+                   !GetAmbiguousIdentities().Contains(GetIdentityKey(item))))
+                {
+                   return item;
+                }
             }
 
-            return item;
+            _requestContext?.Logger.Warning("Ignoring an Android cache record with a different or ambiguous identity.");
+            return null;
         }
 
         private static T ReadLegacy<T>(MsalCacheItemBase query, string cacheKey,
@@ -373,7 +382,8 @@ namespace Microsoft.Identity.Client.Platforms.Android
         {
             var storage = GetStorage(query, cacheKey.ToLowerInvariant(), store);
             legacyKey = storage.Key;
-            if (string.Equals(cacheKey, cacheKey.ToLowerInvariant(), StringComparison.Ordinal))
+            if (query is not MsalCredentialCacheItemBase { IsClientIdCaseSensitive: true } ||
+                string.Equals(cacheKey, cacheKey.ToLowerInvariant(), StringComparison.Ordinal))
             {
                 return null;
             }
@@ -385,7 +395,9 @@ namespace Microsoft.Identity.Client.Platforms.Android
             item.MatchesAccountIdentity(query.HomeAccountId, query.RawClientInfo) &&
             (query is not MsalCredentialCacheItemBase credential ||
                 item is MsalCredentialCacheItemBase cached &&
-                string.Equals(cached.ClientId, credential.ClientId, StringComparison.Ordinal)) &&
+                string.Equals(cached.ClientId, credential.ClientId,
+                    credential.IsClientIdCaseSensitive || cached.IsClientIdCaseSensitive
+                        ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)) &&
             (query is not MsalRefreshTokenCacheItem refreshToken ||
                 item is MsalRefreshTokenCacheItem cachedRefreshToken &&
                 string.Equals(cachedRefreshToken.OboCacheKey ?? "", refreshToken.OboCacheKey ?? "", StringComparison.Ordinal));

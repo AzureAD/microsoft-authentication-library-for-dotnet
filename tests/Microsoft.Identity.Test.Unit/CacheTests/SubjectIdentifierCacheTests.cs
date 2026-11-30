@@ -37,7 +37,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [DataRow(false, true, false)]
         [DataRow(true, false, true)]
         [DataRow(true, true, true)]
-        public async Task AndroidLowercaseClientSave_PreservesLegacyUppercaseClientTokensAsync(
+        public async Task AndroidLowercaseClientSave_UsesAuthorityClientIdCasingAsync(
             bool genericAuthority, bool withClientInfo, bool alreadyUpgraded)
         {
             // Arrange
@@ -72,6 +72,18 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var lower = await lowerApp.AcquireTokenInteractive(s_scopes).ExecuteAsync().ConfigureAwait(false);
 
             // Assert
+            upperCache.Accessor = CreateAccessor(stores);
+            var cachedUpper = await upperApp.AcquireTokenSilent(s_scopes, originalUpper.Account)
+                .ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, cachedUpper.AuthenticationResultMetadata.TokenSource);
+            if (!genericAuthority)
+            {
+                Assert.AreEqual(lower.AccessToken, cachedUpper.AccessToken);
+                Assert.AreEqual(lower.IdToken, cachedUpper.IdToken);
+                Assert.HasCount(1, lowerCache.Accessor.GetAllRefreshTokens());
+                return;
+            }
+
             CollectionAssert.AreEquivalent(new[] { originalUpper.AccessToken, lower.AccessToken },
                 lowerCache.Accessor.GetAllAccessTokens().Select(item => item.Secret).ToArray());
             CollectionAssert.AreEquivalent(new[] { "HighClient", "highclient" },
@@ -80,10 +92,6 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 lowerCache.Accessor.GetAllRefreshTokens().Single(item => item.ClientId == "HighClient").Secret);
             CollectionAssert.AreEquivalent(new[] { originalUpper.IdToken, lower.IdToken },
                 lowerCache.Accessor.GetAllIdTokens().Select(item => item.Secret).ToArray());
-            upperCache.Accessor = CreateAccessor(stores);
-            var cachedUpper = await upperApp.AcquireTokenSilent(s_scopes, originalUpper.Account)
-                .ExecuteAsync().ConfigureAwait(false);
-            Assert.AreEqual(TokenSource.Cache, cachedUpper.AuthenticationResultMetadata.TokenSource);
             Assert.AreEqual(originalUpper.AccessToken, cachedUpper.AccessToken);
             Assert.AreEqual(originalUpper.IdToken, cachedUpper.IdToken);
             Assert.AreEqual("Member", cachedUpper.ClaimsPrincipal.FindFirst("sub").Value);
@@ -117,7 +125,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [DataRow(true, "highclient", "highclient", true)]
         [DataRow(true, "highclient", "HighClient", false)]
         [DataRow(false, "HighClient", "HighClient", true)]
-        [DataRow(false, "HighClient", "highclient", false)]
+        [DataRow(false, "HighClient", "highclient", true)]
         public async Task AndroidLegacyRefresh_PreservesOnlyMatchingIdTokenAsync(
             bool genericAuthority, string clientId, string idTokenClientId, bool expectedIdToken)
         {
@@ -878,7 +886,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                     store += ".subject.v1";
                     key = item.HomeAccountId.Length + ":" + item.HomeAccountId + ":" + key;
                 }
-                stores[store][key] = item.ToJObject().ToString();
+                var json = item.ToJObject();
+                json.Remove(StorageJsonKeys.ClientIdCaseSensitive);
+                stores[store][key] = json.ToString();
             }
         }
 

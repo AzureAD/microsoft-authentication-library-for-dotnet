@@ -52,11 +52,14 @@ namespace Microsoft.Identity.Client
 
         internal string ClientId => ServiceBundle.Config.ClientId;
 
-        private bool IsGenericAuthority => ServiceBundle.Config.Authority?.AuthorityInfo.AuthorityType == AuthorityType.Generic;
+        private bool IsClientIdCaseSensitive => ServiceBundle.Config.Authority?.AuthorityInfo.AuthorityType == AuthorityType.Generic;
 
         private bool MatchesClientId(MsalCredentialCacheItemBase item)
         {
-            return string.Equals(item.ClientId, ClientId, StringComparison.Ordinal);
+            return string.Equals(item.ClientId, ClientId,
+                IsClientIdCaseSensitive || item.IsClientIdCaseSensitive
+                    ? StringComparison.Ordinal
+                    : StringComparison.OrdinalIgnoreCase);
         }
 
         ITokenCacheAccessor ITokenCacheInternal.Accessor => Accessor;
@@ -131,7 +134,7 @@ namespace Microsoft.Identity.Client
         {
             if (_featureFlags.IsFociEnabled)
             {
-                var metadataCacheItem = new MsalAppMetadataCacheItem(clientId, environment, familyId);
+                var metadataCacheItem = new MsalAppMetadataCacheItem(clientId, environment, familyId, IsClientIdCaseSensitive);
                 Accessor.SaveAppMetadata(metadataCacheItem);
             }
         }
@@ -240,7 +243,7 @@ namespace Microsoft.Identity.Client
             bool homeAccIdMatch = rtItem.MatchesAccountIdentity(account.HomeAccountId, account.RawClientInfo) &&
                 account.MatchesAccountIdentity(rtItem.HomeAccountId, rtItem.RawClientInfo);
             bool clientIdMatch =
-                (!IsGenericAuthority && rtItem.IsFRT) || // Entra family tokens are shared across clients.
+                (!IsClientIdCaseSensitive && rtItem.IsFRT) || // Entra family tokens are shared across clients.
                 MatchesClientId(rtItem);
 
             return homeAccIdMatch && clientIdMatch;

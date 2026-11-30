@@ -23,10 +23,10 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var cache = new CacheSerializationContract(null);
             foreach (string clientId in new[] { "HighClient", "highclient" })
             {
-                var access = new MsalAccessTokenCacheItem("issuer", clientId, response, "tenant", "user");
-                var refresh = new MsalRefreshTokenCacheItem("issuer", clientId, "refresh-token", null, null, "user");
-                var id = new MsalIdTokenCacheItem("issuer", clientId, "id-token", null, "user", "tenant");
-                var metadata = new MsalAppMetadataCacheItem(clientId, "issuer", null);
+                var access = new MsalAccessTokenCacheItem("issuer", clientId, response, "tenant", "user", isClientIdCaseSensitive: true);
+                var refresh = new MsalRefreshTokenCacheItem("issuer", clientId, "refresh-token", null, null, "user", isClientIdCaseSensitive: true);
+                var id = new MsalIdTokenCacheItem("issuer", clientId, "id-token", null, "user", "tenant", isClientIdCaseSensitive: true);
+                var metadata = new MsalAppMetadataCacheItem(clientId, "issuer", null, isClientIdCaseSensitive: true);
                 cache.AccessTokens.Add(access.CacheKey, access);
                 cache.RefreshTokens.Add(refresh.CacheKey, refresh);
                 cache.IdTokens.Add(id.CacheKey, id);
@@ -54,7 +54,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             tokenResponse.Scope = "user.read user.write";
             tokenResponse.TokenType = "bearer";
 
-            var item = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse, "contoso.com", "uid.utid");
+            var item = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse, "contoso.com", "uid.utid",
+                isClientIdCaseSensitive: true);
             var iOSKey = item.iOSCacheKey;
             Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken-clientId-contoso.com-user.read user.write", item.CacheKey);
 
@@ -71,7 +72,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             tokenResponse.Scope = "user.read user.write";
             tokenResponse.TokenType = "pop";
 
-            var item = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse, "contoso.com", "uid.utid");
+            var item = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse, "contoso.com", "uid.utid",
+                isClientIdCaseSensitive: true);
             var iOSKey = item.iOSCacheKey;
 
             Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken_with_authscheme-clientId-contoso.com-user.read user.write-pop", item.CacheKey);

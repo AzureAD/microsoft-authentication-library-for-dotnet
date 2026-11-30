@@ -48,7 +48,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [TestMethod]
         [DataRow(true, "HighClient", true)]
         [DataRow(true, "highclient", false)]
-        [DataRow(false, "highclient", false)]
+        [DataRow(false, "highclient", true)]
         [DataRow(false, "HighClient", true)]
         [DataRow(true, null, false)]
         public void GetIdTokenCacheItem_ValidatesClientIdentity(
@@ -69,7 +69,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 ? null
                 : new MsalIdTokenCacheItem("oidc.example", idTokenClientId, "id-token", null, _homeAccountId,
                     "tenant");
-            accessor.GetIdToken(accessToken).Returns(idToken);
+            accessor.GetIdToken(accessToken, genericAuthority).Returns(idToken);
 
             // Act
             var result = cache.GetIdTokenCacheItem(accessToken);
@@ -82,7 +82,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [DataRow("https://login.microsoftonline.com/contoso.com", false)]
         [DataRow("https://fs.contoso.com/adfs", false)]
         [DataRow("https://oidc.example", true)]
-        public async Task CaseDistinctClientIds_SelectOnlyTheirOwnRefreshTokenAsync(string authorityUrl, bool genericAuthority)
+        public async Task RefreshTokenCache_UsesAuthorityClientIdCasingAsync(string authorityUrl, bool genericAuthority)
         {
             // Arrange
             const string upperClientId = "ABCDEF12-1234-1234-1234-ABCDEF123456";
@@ -99,9 +99,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             ITokenCacheInternal upperCache = new TokenCache(upperBundle, false);
             ITokenCacheInternal lowerCache = new TokenCache(lowerBundle, false) { Accessor = upperCache.Accessor };
             var upperToken = new MsalRefreshTokenCacheItem(
-                authority.AuthorityInfo.Host, upperClientId, "upper-token", _clientInfo, null, _homeAccountId);
+                authority.AuthorityInfo.Host, upperClientId, "upper-token", _clientInfo, null, _homeAccountId,
+                isClientIdCaseSensitive: genericAuthority);
             var lowerToken = new MsalRefreshTokenCacheItem(
-                authority.AuthorityInfo.Host, lowerClientId, "lower-token", _clientInfo, null, _homeAccountId);
+                authority.AuthorityInfo.Host, lowerClientId, "lower-token", _clientInfo, null, _homeAccountId,
+                isClientIdCaseSensitive: genericAuthority);
             upperCache.Accessor.SaveRefreshToken(upperToken);
             upperCache.Accessor.SaveRefreshToken(lowerToken);
             var upperRequest = TestCommon.CreateAuthenticationRequestParameters(
@@ -116,9 +118,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var lowerResult = await lowerCache.FindRefreshTokenAsync(lowerRequest).ConfigureAwait(false);
 
             // Assert
-            Assert.AreNotEqual(upperToken.CacheKey, lowerToken.CacheKey);
-            Assert.HasCount(2, upperCache.Accessor.GetAllRefreshTokens());
-            Assert.AreEqual("upper-token", upperResult.Secret);
+            Assert.AreEqual(!genericAuthority, upperToken.CacheKey == lowerToken.CacheKey);
+            Assert.HasCount(genericAuthority ? 2 : 1, upperCache.Accessor.GetAllRefreshTokens());
+            Assert.AreEqual(genericAuthority ? "upper-token" : "lower-token", upperResult.Secret);
             Assert.AreEqual("lower-token", lowerResult.Secret);
         }
 

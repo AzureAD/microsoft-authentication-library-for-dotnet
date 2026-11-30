@@ -11,6 +11,7 @@ using Microsoft.Identity.Client.Cache.Items;
 using Microsoft.Identity.Client.Cache.Keys;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
+using Microsoft.Identity.Client.Utils;
 using Security;
 
 namespace Microsoft.Identity.Client.Platforms.iOS
@@ -86,17 +87,20 @@ namespace Microsoft.Identity.Client.Platforms.iOS
 #region SaveItem
         public void SaveAccessToken(MsalAccessTokenCacheItem item)
         {
-            SaveCredential(item, cached => cached.iOSCacheKey, MsalAccessTokenCacheItem.FromJsonString);
+            SaveCredential(item, cached => cached.iOSCacheKey, MsalAccessTokenCacheItem.FromJsonString,
+                json => MsalAccessTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void SaveRefreshToken(MsalRefreshTokenCacheItem item)
         {
-            SaveCredential(item, cached => cached.iOSCacheKey, MsalRefreshTokenCacheItem.FromJsonString);
+            SaveCredential(item, cached => cached.iOSCacheKey, MsalRefreshTokenCacheItem.FromJsonString,
+                json => MsalRefreshTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void SaveIdToken(MsalIdTokenCacheItem item)
         {
-            SaveCredential(item, cached => cached.iOSCacheKey, MsalIdTokenCacheItem.FromJsonString);
+            SaveCredential(item, cached => cached.iOSCacheKey, MsalIdTokenCacheItem.FromJsonString,
+                json => MsalIdTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void SaveAccount(MsalAccountCacheItem item)
@@ -109,13 +113,19 @@ namespace Microsoft.Identity.Client.Platforms.iOS
 #endregion
 
 #region GetItem
-        public MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem)
+        public MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem, bool isClientIdCaseSensitive = false)
         {
-            var idTokenItem = accessTokenCacheItem.GetIdTokenItem();
-            var cached = MsalIdTokenCacheItem.FromJsonString(GetPayload(idTokenItem.iOSCacheKey)) ??
-                ReadLegacy(idTokenItem, idTokenItem.iOSCacheKey, MsalIdTokenCacheItem.FromJsonString, out _);
-            return cached is not null && string.Equals(cached.ClientId, idTokenItem.ClientId, StringComparison.Ordinal)
-                ? cached : null;
+            var idTokenItem = accessTokenCacheItem.GetIdTokenItem(isClientIdCaseSensitive);
+            var key = idTokenItem.iOSCacheKey;
+            lock (s_cacheLock)
+            {
+                var cached = MsalIdTokenCacheItem.FromJsonString(GetPayload(key))
+                    ?? ReadLegacy(idTokenItem, key, MsalIdTokenCacheItem.FromJsonString, out _);
+                return cached is not null && string.Equals(cached.ClientId, idTokenItem.ClientId,
+                    idTokenItem.IsClientIdCaseSensitive || cached.IsClientIdCaseSensitive
+                        ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)
+                    ? cached : null;
+            }
         }
 
         public MsalAccountCacheItem GetAccount(MsalAccountCacheItem accountCacheItem)
@@ -252,7 +262,8 @@ namespace Microsoft.Identity.Client.Platforms.iOS
         {
             legacyKey = new IosKey(key.iOSAccount, key.iOSService.ToLowerInvariant(),
                 key.iOSGeneric.ToLowerInvariant(), key.iOSType);
-            if (string.Equals(key.iOSService, legacyKey.iOSService, StringComparison.Ordinal))
+            if (!query.IsClientIdCaseSensitive ||
+                string.Equals(key.iOSService, legacyKey.iOSService, StringComparison.Ordinal))
             {
                 return null;
             }
@@ -266,14 +277,15 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                 ? item : null;
         }
 
-        private void SaveCredential<T>(T item, Func<T, IiOSKey> getCacheKey, Func<string, T> deserialize)
+        private void SaveCredential<T>(T item, Func<T, IiOSKey> getCacheKey, Func<string, T> deserialize,
+            Func<string, T> deserializeExact)
             where T : MsalCredentialCacheItemBase
         {
             lock (s_cacheLock)
             {
                 IiOSKey key = getCacheKey(item);
-                string existingPayload = GetPayload(key);
-                var existing = deserialize(existingPayload);
+                string existingPayload = item.IsClientIdCaseSensitive ? GetPayload(key) : null;
+                var existing = string.IsNullOrWhiteSpace(existingPayload) ? null : deserializeExact(existingPayload);
                 if (existing is not null && existing.MatchesAccountIdentity(item.HomeAccountId, item.RawClientInfo))
                 {
                     IiOSKey destination = getCacheKey(existing);
@@ -282,7 +294,7 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                         string.Equals(destination.iOSAccount, key.iOSAccount, StringComparison.Ordinal))
                     {
                         // Add-only must succeed before overwriting the legacy key; duplicates retain the newer entry.
-                        var status = Save(destination, existingPayload, onlyIfMissing: true);
+                        var status = Save(destination, existing.ToJObject().ToString(), onlyIfMissing: true);
                         if (status != SecStatusCode.Success && status != SecStatusCode.DuplicateItem)
                         {
                             throw new InvalidOperationException(

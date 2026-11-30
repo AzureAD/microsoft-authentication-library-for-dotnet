@@ -129,12 +129,14 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
         #region Get
 
-        public MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem)
+        public MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem, bool isClientIdCaseSensitive = false)
         {
             string partitionKey = CacheKeyFactory.GetIdTokenKeyFromCachedItem(accessTokenCacheItem);
 
             IdTokenCacheDictionary.TryGetValue(partitionKey, out var partition);
-            if (partition != null && partition.TryGetValue(accessTokenCacheItem.GetIdTokenItem().CacheKey, out var idToken))
+            if (partition != null &&
+                (partition.TryGetValue(accessTokenCacheItem.GetIdTokenItem(isClientIdCaseSensitive).CacheKey, out var idToken) ||
+                 (isClientIdCaseSensitive && partition.TryGetValue(accessTokenCacheItem.GetIdTokenItem().CacheKey, out idToken))))
             {
                 return idToken;
             }

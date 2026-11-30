@@ -107,12 +107,18 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     {
                         foreach (var entry in items.ToArray())
                         {
+                            entry.Value?.AsObject().Remove(StorageJsonKeys.ClientIdCaseSensitive);
                             items.Remove(entry.Key);
                             items[entry.Key.ToLowerInvariant()] = entry.Value;
                         }
                     }
                 }
                 sharedCache = Encoding.UTF8.GetBytes(json.ToJsonString());
+
+                var legacyHit = await firstApp.AcquireTokenSilent(scopes, firstResult.Account).ExecuteAsync().ConfigureAwait(false);
+                Assert.AreEqual(TokenSource.Cache, legacyHit.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(firstResult.AccessToken, legacyHit.AccessToken);
+                Assert.AreEqual(firstResult.IdToken, legacyHit.IdToken);
             }
 
             await Assert.ThrowsAsync<MsalUiRequiredException>(

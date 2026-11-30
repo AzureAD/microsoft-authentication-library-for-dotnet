@@ -176,6 +176,32 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.AreEqual("lower", snapshot.Single(item => item.ClientId == "highclient").Secret);
         }
 
+        [TestMethod]
+        [DataRow(false, DisplayName = "Android")]
+        [DataRow(true, DisplayName = "iOS")]
+        public async Task IdTokenLookup_ReturnsCachedTokenDuringLegacyMigration(bool ios)
+        {
+            // Arrange
+            var store = CreateStore(ios, "idToken");
+            var reader = store.CreateAccessor();
+            var writer = store.CreateAccessor();
+            var accessToken = (MsalAccessTokenCacheItem)CreateItem("accessToken", "HighClient", "access", true);
+            var idToken = accessToken.GetIdTokenItem();
+            idToken.Secret = "old";
+            store.SeedLegacy(idToken);
+            MsalIdTokenCacheItem result = null;
+
+            // Act
+            await RunInterleavedAsync(store, store.Key(idToken),
+                () => result = reader.GetIdToken(accessToken), () => writer.SaveIdToken(idToken)).ConfigureAwait(false);
+
+            // Assert
+            Assert.IsNotNull(result);
+            Assert.AreEqual(idToken.Secret, result.Secret);
+            Assert.AreEqual(idToken.ClientId, result.ClientId);
+            Assert.AreEqual(idToken.Secret, Secret(store.Read(idToken)));
+        }
+
         private static async Task RunInterleavedAsync(CacheStore store, string pauseKey, Action first, Action second)
         {
             using var paused = new ManualResetEventSlim();
@@ -251,9 +277,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             return type switch
             {
                 "accessToken" => new MsalAccessTokenCacheItem("localhost", clientId, "scope", "tenant", secret,
-                    date, date.AddHours(1), date.AddHours(1), clientInfo, "Member"),
-                "refreshToken" => new MsalRefreshTokenCacheItem("localhost", clientId, secret, clientInfo, null, "Member"),
-                "idToken" => new MsalIdTokenCacheItem("localhost", clientId, secret, clientInfo, "Member", "tenant"),
+                    date, date.AddHours(1), date.AddHours(1), clientInfo, "Member", isClientIdCaseSensitive: true),
+                "refreshToken" => new MsalRefreshTokenCacheItem("localhost", clientId, secret, clientInfo, null, "Member",
+                    isClientIdCaseSensitive: true),
+                "idToken" => new MsalIdTokenCacheItem("localhost", clientId, secret, clientInfo, "Member", "tenant",
+                    isClientIdCaseSensitive: true),
                 _ => throw new ArgumentOutOfRangeException(nameof(type))
             };
         }
@@ -374,7 +402,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             internal override void SeedLegacy(MsalCredentialCacheItemBase item)
             {
                 string key = Key(item, legacy: true);
-                Store(item)[key] = item.ToJObject().ToString();
+                var json = item.ToJObject();
+                json.Remove(StorageJsonKeys.ClientIdCaseSensitive);
+                Store(item)[key] = json.ToString();
             }
 
             internal override string Read(MsalCredentialCacheItemBase item)
@@ -408,7 +438,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             {
                 var record = Query(item);
                 record.Service = Key(item, legacy: true);
-                record.ValueData = NSData.FromString(item.ToJObject().ToString(), NSStringEncoding.UTF8);
+                var json = item.ToJObject();
+                json.Remove(StorageJsonKeys.ClientIdCaseSensitive);
+                record.ValueData = NSData.FromString(json.ToString(), NSStringEncoding.UTF8);
                 Assert.AreEqual(SecStatusCode.Success, SecKeyChain.Add(record));
             }
 

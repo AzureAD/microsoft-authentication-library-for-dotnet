@@ -117,7 +117,7 @@ namespace Microsoft.Identity.Client.Cache
 
         private bool ClientIdEquals(string otherClientId)
         {
-            return string.Equals(otherClientId, ClientId, StringComparison.Ordinal);
+            return string.Equals(otherClientId, ClientId, StringComparison.OrdinalIgnoreCase);
         }
 
         private bool DisplayableIdEquals(string otherDisplayableId)
