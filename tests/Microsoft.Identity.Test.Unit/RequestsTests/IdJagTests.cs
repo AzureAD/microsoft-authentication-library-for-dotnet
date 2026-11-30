@@ -6,9 +6,13 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Client.ApiConfig.Parameters;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Http;
+using Microsoft.Identity.Client.Instance;
+using Microsoft.Identity.Client.Internal;
+using Microsoft.Identity.Client.Internal.Requests;
 using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -22,6 +26,61 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         private const string Resource = "https://api.example/";
         private const string IdJagTokenType = "urn:ietf:params:oauth:token-type:id-jag";
         private static readonly string[] s_scopes = { "agent.read", "agent.write" };
+
+        [TestMethod]
+        [DataRow(false, false)]
+        [DataRow(false, true)]
+        [DataRow(true, false)]
+        [DataRow(true, true)]
+        public async Task CertificateAssociationPreservesAccessTokenCacheComponentsAsync(bool idJag, bool hasCallerComponents)
+        {
+            // Arrange
+            using var harness = new MockHttpAndServiceBundle();
+            using var certificate = CertHelper.CreateTestCert();
+            using var rotatedCertificate = CertHelper.CreateTestCert();
+            var commonParameters = new AcquireTokenCommonParameters { Scopes = s_scopes };
+            if (idJag)
+            {
+                commonParameters.SetIdJag(Audience, Resource);
+            }
+            var context = new RequestContext(harness.ServiceBundle, Guid.NewGuid(), null);
+            var authority = await Authority.CreateAuthorityForRequestAsync(context, commonParameters.AuthorityOverride).ConfigureAwait(false);
+            var callerComponents = hasCallerComponents
+                ? new SortedList<string, string>(StringComparer.Ordinal) { ["caller"] = "value" }
+                : null;
+            var parameters = new AuthenticationRequestParameters(
+                harness.ServiceBundle, new TokenCache(harness.ServiceBundle, false), commonParameters,
+                context, authority, cacheKeyComponents: callerComponents);
+
+            // Act
+            parameters.AssociateTokenWithCertificate(certificate);
+
+            // Assert
+            Assert.AreEqual(certificate.SerialNumber, parameters.CacheKeyComponents[Constants.CertSerialNumber]);
+            Assert.AreEqual(certificate.SerialNumber, parameters.AccessTokenCacheKeyComponents[Constants.CertSerialNumber]);
+            Assert.AreSame(certificate, parameters.CertificateForCacheAssociation);
+            Assert.HasCount(hasCallerComponents ? 2 : 1, parameters.CacheKeyComponents);
+            Assert.IsFalse(parameters.CacheKeyComponents.ContainsKey("msal.id_jag.audience"));
+            if (idJag)
+            {
+                Assert.AreEqual(IdJagTokenType, parameters.AccessTokenCacheKeyComponents["msal.id_jag.token_type"]);
+                Assert.AreEqual(Audience, parameters.AccessTokenCacheKeyComponents["msal.id_jag.audience"]);
+                Assert.AreEqual(Resource, parameters.AccessTokenCacheKeyComponents["msal.id_jag.resource"]);
+            }
+            if (hasCallerComponents)
+            {
+                Assert.AreEqual("value", parameters.AccessTokenCacheKeyComponents["caller"]);
+            }
+
+            // Act
+            parameters.AssociateTokenWithCertificate(rotatedCertificate);
+
+            // Assert
+            Assert.AreEqual(rotatedCertificate.SerialNumber, parameters.CacheKeyComponents[Constants.CertSerialNumber]);
+            Assert.AreEqual(rotatedCertificate.SerialNumber, parameters.AccessTokenCacheKeyComponents[Constants.CertSerialNumber]);
+            Assert.AreSame(rotatedCertificate, parameters.CertificateForCacheAssociation);
+            Assert.HasCount((hasCallerComponents ? 2 : 1) + (idJag ? 3 : 0), parameters.AccessTokenCacheKeyComponents);
+        }
 
         [TestMethod]
         [DataRow(null, 300)]

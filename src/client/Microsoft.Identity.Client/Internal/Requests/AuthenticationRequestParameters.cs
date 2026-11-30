@@ -132,6 +132,8 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         public IDictionary<string, string> ExtraQueryParameters { get; }
 
+        public IDictionary<string, string> ExtraBodyParametersSync => _commonParameters.ExtraBodyParametersSync;
+
         public string ClaimsAndClientCapabilities => _claimsAndClientCapabilities.Value;
 
         public Guid CorrelationId => _commonParameters.CorrelationId;
@@ -184,7 +186,18 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         public SortedList<string, string> CacheKeyComponents {get; private set; }
 
-        public SortedList<string, string> AccessTokenCacheKeyComponents { get; }
+        public SortedList<string, string> AccessTokenCacheKeyComponents { get; private set; }
+
+        internal X509Certificate2 CertificateForCacheAssociation { get; private set; }
+
+        internal void AssociateTokenWithCertificate(X509Certificate2 certificate)
+        {
+            CertificateForCacheAssociation = certificate;
+            CacheKeyComponents ??= new SortedList<string, string>(StringComparer.Ordinal);
+            CacheKeyComponents[Constants.CertSerialNumber] = certificate.SerialNumber;
+                AccessTokenCacheKeyComponents ??= CacheKeyComponents;
+                AccessTokenCacheKeyComponents[Constants.CertSerialNumber] = certificate.SerialNumber;
+        }
 
         public bool PartitionRefreshToken { get; private set; }
 

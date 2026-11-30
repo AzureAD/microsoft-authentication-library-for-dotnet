@@ -1,8 +1,7 @@
 Microsoft.Identity.Client.AcquireTokenByAuthorizationCodeParameterBuilder.WithIdJag(string audience, string resource = null) -> Microsoft.Identity.Client.AcquireTokenByAuthorizationCodeParameterBuilder
 Microsoft.Identity.Client.AcquireTokenOnBehalfOfParameterBuilder.WithIdJag(string audience, string resource = null) -> Microsoft.Identity.Client.AcquireTokenOnBehalfOfParameterBuilder
 Microsoft.Identity.Client.AcquireTokenSilentParameterBuilder.WithIdJag(string audience, string resource = null) -> Microsoft.Identity.Client.AcquireTokenSilentParameterBuilder
-Microsoft.Identity.Client.ITokenCacheSnapshotProvider
-Microsoft.Identity.Client.ITokenCacheSnapshotProvider.CreateSnapshot() -> Microsoft.Identity.Client.TokenCacheSnapshot
-Microsoft.Identity.Client.ITokenCacheSnapshotProvider.RestoreSnapshot(Microsoft.Identity.Client.TokenCacheSnapshot snapshot) -> void
-Microsoft.Identity.Client.TokenCacheSnapshot
-Microsoft.Identity.Client.TokenCacheSnapshot.SerializeMsalV3() -> byte[]
+static Microsoft.Identity.Client.Extensibility.AbstractConfidentialClientAcquireTokenParameterBuilderExtension.WithExtraBodyParameters<T>(this Microsoft.Identity.Client.AbstractConfidentialClientAcquireTokenParameterBuilder<T> builder, System.Collections.Generic.Dictionary<string, string> extraBodyParams) -> T
+Microsoft.Identity.Client.AuthenticationResult.CertificateThumbprint256.get -> string
+Microsoft.Identity.Client.AuthenticationResult.CertificateThumbprint256.set -> void
+Microsoft.Identity.Client.TokenCacheSnapshot.EstimateSizeInBytes() -> long
