@@ -1,3 +1,28 @@
+4.93.0
+======
+
+### New Features
+
+- Added a synchronous `WithExtraBodyParameters` overload and removed experimental opt-in requirements for extra body parameters, `WithAttributes`, and `WithAttributeTokens`. [#6205](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6205) [#6276](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6276)
+- Added `AuthenticationResult.CertificateThumbprint256` for certificate-use diagnostics; returns `null` on cache hits. [#6253](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6253)
+- Added `TokenCacheSnapshot.EstimateSizeInBytes()` for approximate retained-memory accounting without serialization. [#6296](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6296)
+
+### Bug Fixes
+
+- Fixed concurrent reads of externally serialized user caches. Eligible async serialization callbacks can now run concurrently and must fully hydrate the supplied cache; see [provider requirements and the opt-out switch](docs/token-cache-read-isolation.md). [#6252](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6252)
+- Fixed token-cache association with dynamic certificate providers during rotation and retries. [#6275](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6275)
+- Fixed `OnCompletion` notification when a foreground client-credential token HTTP request is canceled. [#6255](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6255)
+- Preserved case-sensitive Android subject identities and rejected ambiguous legacy cache matches. Legacy subject entries require fresh sign-in after upgrade; caches with mixed-identity collisions require clearing stored authentication data and signing in again. Writes that would overwrite a legacy subject now throw `user_mismatch`. [#6248](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6248)
+- Fixed system-browser callback state validation, error-page encoding, and Android activity lifecycle handling. [#6294](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6294) [#6266](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6266)
+- Fixed HTTP response-header lookups to ignore casing. [#6289](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6289)
+- Fixed certificate client assertions to emit `nbf` and `exp` as JSON numbers. [#6288](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6288)
+- Fixed managed identity RSA key creation on non-Windows .NET 8 hosts while preserving persisted CNG keys on Windows. [#6285](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6285)
+
+### Changes
+
+- Updated Windows browser launching to use Edge's registered URI handler instead of a command-shell fallback. [#6273](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6273)
+- Changed caller-requested token-acquisition cancellation logging from Error to Information. [#6290](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6290)
+
 4.92.0
 ======
 
