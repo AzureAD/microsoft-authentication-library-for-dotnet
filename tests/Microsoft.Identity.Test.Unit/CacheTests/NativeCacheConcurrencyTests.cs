@@ -174,7 +174,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        public async Task IosAccessTokenSnapshot_WaitsForInFlightLegacyPreservation()
+        public async Task IosAccessTokenSnapshot_WaitsForInFlightVersionedSave()
         {
             // Arrange
             var store = CreateStore(true, "accessToken");
@@ -189,7 +189,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             // Act
             try
             {
-                await RunInterleavedAsync(store, store.Key(upper),
+                await RunInterleavedAsync(store, store.Key(lower),
                     () => Save(writer, lower), () => snapshot = reader.GetAllAccessTokens()).ConfigureAwait(false);
             }
             finally
@@ -201,6 +201,60 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.HasCount(2, snapshot);
             Assert.AreEqual("old", snapshot.Single(item => item.ClientId == "HighClient").Secret);
             Assert.AreEqual("lower", snapshot.Single(item => item.ClientId == "highclient").Secret);
+        }
+
+        [TestMethod]
+        public void IosSave_DoesNotRemoveConcurrentCredentialFromVersionedNamespace()
+        {
+            // Arrange
+            var store = (IosStore)CreateStore(true, "refreshToken");
+            var accessor = store.CreateAccessor();
+            var oldUpper = CreateItem("refreshToken", "HighClient", "old", true);
+            var newUpper = CreateItem("refreshToken", "HighClient", "upper", true);
+            var lower = CreateItem("refreshToken", "highclient", "lower", true);
+            store.SeedLegacy(oldUpper);
+            int writeLower = 1;
+            SecKeyChain.AfterQuery = record =>
+            {
+                if (string.Equals(record.Service, store.Key(oldUpper, legacy: true), StringComparison.Ordinal) &&
+                    Interlocked.Exchange(ref writeLower, 0) == 1)
+                {
+                    store.Write(lower);
+                }
+            };
+
+            // Act
+            try
+            {
+                Save(accessor, newUpper);
+            }
+            finally
+            {
+                SecKeyChain.AfterQuery = null;
+            }
+
+            // Assert
+            Assert.AreEqual("upper", Secret(store.Read(newUpper)));
+            Assert.AreEqual("lower", Secret(store.Read(lower)));
+        }
+
+        [TestMethod]
+        public void IosIdTokenLookup_ReadsUnversionedCaseSensitiveKey()
+        {
+            // Arrange
+            var store = (IosStore)CreateStore(true, "idToken");
+            var accessor = store.CreateAccessor();
+            var accessToken = (MsalAccessTokenCacheItem)CreateItem("accessToken", "HighClient", "access", true);
+            var idToken = accessToken.GetIdTokenItem();
+            idToken.Secret = "old";
+            store.SeedCurrent(idToken);
+
+            // Act
+            var result = accessor.GetIdToken(accessToken);
+
+            // Assert
+            Assert.IsNotNull(result);
+            Assert.AreEqual(idToken.Secret, result.Secret);
         }
 
         [TestMethod]
@@ -459,16 +513,25 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             }
 
             internal override ITokenCacheAccessor CreateAccessor() => new iOSTokenCacheAccessor();
-            internal override string Key(MsalCredentialCacheItemBase item, bool legacy = false) =>
-                legacy ? Keys(item).Ios.iOSService.ToLowerInvariant() : Keys(item).Ios.iOSService;
-
-            private static SecRecord Query(MsalCredentialCacheItemBase item) => new SecRecord(SecKind.GenericPassword)
+            internal override string Key(MsalCredentialCacheItemBase item, bool legacy = false)
             {
-                Account = Keys(item).Ios.iOSAccount,
-                Service = Keys(item).Ios.iOSService,
-                CreatorType = Keys(item).Ios.iOSType,
-                AccessGroup = "TEST.com.microsoft.adalcache"
-            };
+                IiOSKey key = Keys(item).Ios;
+                return legacy
+                    ? key.iOSService.ToLowerInvariant()
+                    : iOSTokenCacheAccessor.GetStorageKey(key, item.IsClientIdCaseSensitive).iOSService;
+            }
+
+            private static SecRecord Query(MsalCredentialCacheItemBase item)
+            {
+                IiOSKey key = iOSTokenCacheAccessor.GetStorageKey(Keys(item).Ios, item.IsClientIdCaseSensitive);
+                return new SecRecord(SecKind.GenericPassword)
+                {
+                    Account = key.iOSAccount,
+                    Service = key.iOSService,
+                    CreatorType = key.iOSType,
+                    AccessGroup = "TEST.com.microsoft.adalcache"
+                };
+            }
 
             internal override void SeedLegacy(MsalCredentialCacheItemBase item)
             {
@@ -477,6 +540,21 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 var json = item.ToJObject();
                 json.Remove(StorageJsonKeys.ClientIdCaseSensitive);
                 record.ValueData = NSData.FromString(json.ToString(), NSStringEncoding.UTF8);
+                Assert.AreEqual(SecStatusCode.Success, SecKeyChain.Add(record));
+            }
+
+            internal void Write(MsalCredentialCacheItemBase item)
+            {
+                var record = Query(item);
+                record.ValueData = NSData.FromString(item.ToJObject().ToString(), NSStringEncoding.UTF8);
+                Assert.AreEqual(SecStatusCode.Success, SecKeyChain.Add(record));
+            }
+
+            internal void SeedCurrent(MsalCredentialCacheItemBase item)
+            {
+                var record = Query(item);
+                record.Service = Keys(item).Ios.iOSService;
+                record.ValueData = NSData.FromString(item.ToJObject().ToString(), NSStringEncoding.UTF8);
                 Assert.AreEqual(SecStatusCode.Success, SecKeyChain.Add(record));
             }
 
