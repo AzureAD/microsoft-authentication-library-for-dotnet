@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Microsoft.Identity.Client.Cache;
 using Microsoft.Identity.Client.Cache.Items;
 using Microsoft.Identity.Client.Core;
+using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.OAuth2.Throttling;
 using Microsoft.Identity.Client.Utils;
 
@@ -202,6 +203,14 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 string.IsNullOrEmpty(ex.Claims) &&
                 !RetryAfterProvider.TryGetRetryAfterValue(ex.Headers, out _))
             {
+                // A 5xx response can replace the original OAuth error with service_not_available.
+                string oauthError = JsonHelper.TryToDeserializeFromJson<OAuth2ResponseBase>(ex.ResponseBody)?.Error;
+                if (string.Equals(oauthError, MsalError.InvalidClient, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(oauthError, MsalError.InvalidGrantError, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
                 // Followers can observe the failure before RequestBase assigns the owner's correlation ID.
                 if (string.IsNullOrWhiteSpace(ex.CorrelationId))
                 {

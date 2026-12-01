@@ -1288,26 +1288,38 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         [TestMethod]
-        [DataRow(400, "invalid_client", false)]
-        [DataRow(503, "invalid_client", false)]
-        [DataRow(400, "invalid_grant", false)]
-        [DataRow(503, "invalid_grant", false)]
-        [DataRow(429, "temporarily_unavailable", true)]
-        public async Task CredentialAndClaimsErrors_AreNotCachedAsync(int status, string error, bool claims)
+        [DataRow(400, "invalid_client", false, null)]
+        [DataRow(503, "invalid_client", false, null)]
+        [DataRow(400, "invalid_grant", false, null)]
+        [DataRow(503, "invalid_grant", false, null)]
+        [DataRow(400, "invalid_grant", false, "client_mismatch")]
+        [DataRow(503, "invalid_grant", false, "client_mismatch")]
+        [DataRow(400, "invalid_grant", false, "protection_policy_required")]
+        [DataRow(503, "invalid_grant", false, "protection_policy_required")]
+        [DataRow(429, "temporarily_unavailable", true, null)]
+        public async Task CredentialAndClaimsErrors_AreNotCachedAsync(int status, string error, bool claims, string subError)
         {
             // Arrange
-            using var http = new BlockingTokenEndpoint { ResponseFactory = () => CreateFailureResponse(status, error, claims) };
+            using var http = new BlockingTokenEndpoint { ResponseFactory = () => CreateFailureResponse(status, error, claims, subError: subError) };
             var app = CreateDirectApp(http);
+            var failureCache = TokenRequestCoalescer.GetFailureCache(app.ServiceBundle);
 
             // Act
             var first = await CaptureServiceFailureAsync(app.AcquireTokenForClient(TestConstants.s_scope).ExecuteAsync()).ConfigureAwait(false);
+            bool failureCachedAfterFirst = !failureCache.IsEmpty();
             var second = await CaptureServiceFailureAsync(app.AcquireTokenForClient(TestConstants.s_scope).ExecuteAsync()).ConfigureAwait(false);
 
             // Assert
+            if (subError is not null)
+            {
+                Assert.AreEqual(typeof(MsalServiceException), first.GetType());
+                Assert.AreEqual(status >= 500 ? MsalError.ServiceNotAvailable : error, first.ErrorCode);
+            }
             Assert.IsNotInstanceOfType<MsalThrottledServiceException>(first);
             Assert.IsNotInstanceOfType<MsalThrottledServiceException>(second);
             Assert.AreEqual(status >= 500 ? 4 : 2, http.Calls);
-            Assert.IsTrue(TokenRequestCoalescer.GetFailureCache(app.ServiceBundle).IsEmpty());
+            Assert.IsFalse(failureCachedAfterFirst);
+            Assert.IsTrue(failureCache.IsEmpty());
         }
 
         [TestMethod]
@@ -1746,12 +1758,14 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         private static HttpResponseMessage CreateFailureResponse(
-            int status, string error = "temporarily_unavailable", bool claims = false, bool includeErrorCodes = false)
+            int status, string error = "temporarily_unavailable", bool claims = false,
+            bool includeErrorCodes = false, string subError = null)
         {
             return new HttpResponseMessage((HttpStatusCode)status)
             {
                 Content = new StringContent("{\"error\":\"" + error + "\",\"error_description\":\"test failure\"" +
                     (includeErrorCodes ? ",\"error_codes\":[90033,90036]" : "") +
+                    (subError is not null ? ",\"suberror\":\"" + subError + "\"" : "") +
                     (claims ? ",\"claims\":\"challenge\"" : "") + "}")
             };
         }
