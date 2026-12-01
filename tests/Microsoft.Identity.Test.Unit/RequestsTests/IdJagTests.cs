@@ -445,15 +445,16 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             IConfidentialClientApplication app = BuildApp(httpManager);
             AttachSerializedCache(app, () => serializedCache, data => serializedCache = data);
             var assertion = new UserAssertion("validated-incoming-access-token");
+            string refreshToken = Guid.NewGuid().ToString("N");
             string grantType = useObo ? "urn:ietf:params:oauth:grant-type:jwt-bearer" : "authorization_code";
-            AddTokenResponse(httpManager, CreateResponse("ordinary-at", "initial-rt", 3600),
+            AddTokenResponse(httpManager, CreateResponse("ordinary-at", refreshToken, 3600),
                 new Dictionary<string, string> { ["grant_type"] = grantType }, idJag: false);
             var ordinary = useObo
                 ? await app.AcquireTokenOnBehalfOf(s_scopes, assertion).ExecuteAsync().ConfigureAwait(false)
                 : await app.AcquireTokenByAuthorizationCode(s_scopes, "code").ExecuteAsync().ConfigureAwait(false);
             Assert.AreEqual(TelemetryTokenTypeConstants.Bearer, ordinary.AuthenticationResultMetadata.TelemetryTokenType);
             CollectionAssert.AreEquivalent(new[] { "ordinary-at" }, ReadCacheSecrets(serializedCache, "AccessToken"));
-            CollectionAssert.AreEquivalent(useObo ? Array.Empty<string>() : new[] { "initial-rt" },
+            CollectionAssert.AreEquivalent(useObo ? Array.Empty<string>() : new[] { refreshToken },
                 ReadCacheSecrets(serializedCache, "RefreshToken"));
             var requests = new[]
             {
@@ -464,7 +465,6 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 (Audience, Resource, Scopes: new[] { "agent.admin" }),
                 (Audience, Resource: (string)null, Scopes: s_scopes)
             };
-            string refreshToken = "initial-rt";
             var expectedTokens = new List<string> { "ordinary-at" };
             int requestIndex = 0;
 
