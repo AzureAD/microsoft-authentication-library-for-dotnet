@@ -239,6 +239,43 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        [DataRow("accessToken")]
+        [DataRow("refreshToken")]
+        [DataRow("idToken")]
+        public void IosDelete_DoesNotRemoveConcurrentCredentialFromVersionedNamespace(string type)
+        {
+            // Arrange
+            var store = (IosStore)CreateStore(true, type);
+            var accessor = store.CreateAccessor();
+            var upper = CreateItem(type, "HighClient", "old", true);
+            var lower = CreateItem(type, "highclient", "lower", true);
+            store.SeedLegacy(upper);
+            int writeLower = 1;
+            SecKeyChain.AfterQuery = record =>
+            {
+                if (string.Equals(record.Service, store.Key(upper, legacy: true), StringComparison.Ordinal) &&
+                    Interlocked.Exchange(ref writeLower, 0) == 1)
+                {
+                    store.Write(lower);
+                }
+            };
+
+            // Act
+            try
+            {
+                Delete(accessor, upper);
+            }
+            finally
+            {
+                SecKeyChain.AfterQuery = null;
+            }
+
+            // Assert
+            Assert.AreEqual("lower", Secret(store.Read(lower)));
+            Assert.IsNull(store.Read(upper));
+        }
+
+        [TestMethod]
         public void IosIdTokenLookup_ReadsUnversionedCaseSensitiveKey()
         {
             // Arrange
