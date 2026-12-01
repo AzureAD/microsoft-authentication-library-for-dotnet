@@ -1019,7 +1019,7 @@ namespace Microsoft.Identity.Client
                     "Filtering RT by family id");
 
             // Entra family tokens are shared; generic OIDC credentials still require an exact client.
-            if (IsClientIdCaseSensitive || string.IsNullOrEmpty(familyId))
+            if (IsGenericAuthority || string.IsNullOrEmpty(familyId))
             {
                 cacheItems.FilterWithLogging(item => MatchesClientId(item),
                             requestParams.RequestContext.Logger,
@@ -1072,7 +1072,7 @@ namespace Microsoft.Identity.Client
             var environment = requestParameters.AuthorityInfo.Host;
 
             // Generic OIDC does not share Entra's family-based account enumeration.
-            bool filterByClientId = IsClientIdCaseSensitive ||
+            bool filterByClientId = IsGenericAuthority ||
                 !(requestParameters.AppConfig.IsPublicClient && _featureFlags.IsFociEnabled);
 
             // this will either be the home account ID or null, it can never be OBO assertion or tenant ID
@@ -1607,7 +1607,7 @@ namespace Microsoft.Identity.Client
         {
             // To maintain backward compatibility with other MSALs, filter all credentials by clientID if
             // FOCI is disabled or if an FRT is not present
-            filterByClientId = IsClientIdCaseSensitive || !_featureFlags.IsFociEnabled || !FrtExists(refreshTokens);
+            filterByClientId = IsGenericAuthority || !_featureFlags.IsFociEnabled || !FrtExists(refreshTokens);
 
             // Delete all credentials associated with this IAccount
             if (filterByClientId)

@@ -20,10 +20,12 @@ namespace Microsoft.Identity.Client.Cache
         private const string IdTokenKey = "id_tokens";
         private const string AccountKey = "accounts";
         private readonly ITokenCacheAccessor _accessor;
+        private readonly string _caseSensitiveClientId;
 
-        public TokenCacheDictionarySerializer(ITokenCacheAccessor accessor)
+        public TokenCacheDictionarySerializer(ITokenCacheAccessor accessor, string caseSensitiveClientId = null)
         {
             _accessor = accessor;
+            _caseSensitiveClientId = caseSensitiveClientId;
         }
 
         public byte[] Serialize(IDictionary<string, JToken> unknownNodes)
@@ -96,7 +98,9 @@ namespace Microsoft.Identity.Client.Cache
             {
                 foreach (var atItem in accessTokenKeys)
                 {
-                    _accessor.SaveAccessToken(MsalAccessTokenCacheItem.FromJsonString(atItem));
+                    var item = MsalAccessTokenCacheItem.FromJsonString(atItem);
+                    MarkClientIdCaseSensitive(item);
+                    _accessor.SaveAccessToken(item);
                 }
             }
 
@@ -104,7 +108,9 @@ namespace Microsoft.Identity.Client.Cache
             {
                 foreach (var rtItem in refreshTokenKeys)
                 {
-                    _accessor.SaveRefreshToken(MsalRefreshTokenCacheItem.FromJsonString(rtItem));
+                    var item = MsalRefreshTokenCacheItem.FromJsonString(rtItem);
+                    MarkClientIdCaseSensitive(item);
+                    _accessor.SaveRefreshToken(item);
                 }
             }
 
@@ -112,7 +118,9 @@ namespace Microsoft.Identity.Client.Cache
             {
                 foreach (var idItem in idTokenKeys)
                 {
-                    _accessor.SaveIdToken(MsalIdTokenCacheItem.FromJsonString(idItem));
+                    var item = MsalIdTokenCacheItem.FromJsonString(idItem);
+                    MarkClientIdCaseSensitive(item);
+                    _accessor.SaveIdToken(item);
                 }
             }
 
@@ -125,6 +133,27 @@ namespace Microsoft.Identity.Client.Cache
             }
 
             return null;
+        }
+
+        private void MarkClientIdCaseSensitive(MsalCredentialCacheItemBase item)
+        {
+            if (_caseSensitiveClientId is not null &&
+                string.Equals(item.ClientId, _caseSensitiveClientId, StringComparison.OrdinalIgnoreCase))
+            {
+                item.IsClientIdCaseSensitive = true;
+                switch (item)
+                {
+                    case MsalAccessTokenCacheItem accessToken:
+                        accessToken.InitCacheKey();
+                        break;
+                    case MsalRefreshTokenCacheItem refreshToken:
+                        refreshToken.InitCacheKey();
+                        break;
+                    case MsalIdTokenCacheItem idToken:
+                        idToken.InitCacheKey();
+                        break;
+                }
+            }
         }
     }
 }

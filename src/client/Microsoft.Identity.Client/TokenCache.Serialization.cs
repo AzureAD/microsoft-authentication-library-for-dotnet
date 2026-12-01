@@ -80,7 +80,7 @@ namespace Microsoft.Identity.Client
             ValidateLegacyDeserialization();
             lock (_publicationGate)
             {
-                _unknownNodes = new TokenCacheDictionarySerializer(Accessor).Deserialize(msalV2State, false);
+                _unknownNodes = new TokenCacheDictionarySerializer(Accessor, ClientId).Deserialize(msalV2State, false);
                 _unknownNodesSourceSizeInBytes = 0;
             }
         }
@@ -112,8 +112,7 @@ namespace Microsoft.Identity.Client
                     return;
                 }
                 _unknownNodes = new TokenCacheJsonSerializer(Accessor,
-                    IsClientIdCaseSensitive ? ClientId : null,
-                    IsClientIdCaseSensitive ? ServiceBundle.Config.Authority.AuthorityInfo.Host : null)
+                    IsClientIdCaseSensitive ? ClientId : null)
                     .Deserialize(msalV3State, shouldClearExistingCache);
                 _unknownNodesSourceSizeInBytes = msalV3State.Length;
                 RecordCompleteHydration(shouldClearExistingCache, replaceUnknown: true);

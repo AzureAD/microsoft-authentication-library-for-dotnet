@@ -93,6 +93,56 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        public void AdalFallback_IsScopedByExactClientId()
+        {
+            // Arrange
+            const string upperClientId = "ABCDEF12-1234-1234-1234-ABCDEF123456";
+            string lowerClientId = upperClientId.ToLowerInvariant();
+            string authority = "https://" + TestConstants.ProductionPrefNetworkEnvironment + "/" + TestConstants.Utid;
+            var userInfo = new AdalUserInfo
+            {
+                UniqueId = TestConstants.Uid,
+                DisplayableId = TestConstants.DisplayableId
+            };
+            var entries = new Dictionary<AdalTokenCacheKey, AdalResultWrapper>
+            {
+                [new AdalTokenCacheKey(authority, "scope", upperClientId, TokenSubjectType.User, userInfo)] =
+                    new AdalResultWrapper
+                    {
+                        Result = new AdalResult { UserInfo = userInfo },
+                        RefreshToken = "upper-token"
+                    },
+                [new AdalTokenCacheKey(authority, "scope", lowerClientId, TokenSubjectType.User, userInfo)] =
+                    new AdalResultWrapper
+                    {
+                        Result = new AdalResult { UserInfo = userInfo },
+                        RefreshToken = "lower-token"
+                    }
+            };
+            _legacyCachePersistence.WriteCache(AdalCacheOperations.Serialize(_logger, entries));
+
+            // Act
+            var refreshToken = CacheFallbackOperations.GetRefreshToken(
+                _logger,
+                _legacyCachePersistence,
+                new[] { TestConstants.ProductionPrefNetworkEnvironment },
+                upperClientId,
+                new Account(TestConstants.Uid + "." + TestConstants.Utid, TestConstants.DisplayableId, null));
+            CacheFallbackOperations.RemoveAdalUser(
+                _logger,
+                _legacyCachePersistence,
+                lowerClientId,
+                TestConstants.DisplayableId,
+                "");
+
+            // Assert
+            Assert.AreEqual("upper-token", refreshToken.Secret);
+            var remainingEntries = AdalCacheOperations.Deserialize(_logger, _legacyCachePersistence.LoadCache());
+            Assert.HasCount(1, remainingEntries);
+            Assert.AreEqual(upperClientId, remainingEntries.Single().Key.ClientId);
+        }
+
+        [TestMethod]
         public void GetAllAdalEntriesForMsal_FilterBy_Upn()
         {
             // Arrange

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Castle.Core.Internal;
 using Microsoft.Identity.Client;
@@ -16,6 +17,7 @@ using Microsoft.Identity.Client.Instance.Discovery;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.Internal.Requests;
 using Microsoft.Identity.Client.OAuth2;
+using Microsoft.Identity.Client.PlatformsCommon.Shared;
 using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
 using Microsoft.Identity.Client.TelemetryCore.Internal.Events;
 using Microsoft.Identity.Client.Utils;
@@ -48,7 +50,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [TestMethod]
         [DataRow(true, "HighClient", true)]
         [DataRow(true, "highclient", false)]
-        [DataRow(false, "highclient", true)]
+        [DataRow(false, "highclient", false)]
         [DataRow(false, "HighClient", true)]
         [DataRow(true, null, false)]
         public void GetIdTokenCacheItem_ValidatesClientIdentity(
@@ -69,7 +71,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 ? null
                 : new MsalIdTokenCacheItem("oidc.example", idTokenClientId, "id-token", null, _homeAccountId,
                     "tenant");
-            accessor.GetIdToken(accessToken, genericAuthority).Returns(idToken);
+            accessor.GetIdToken(accessToken, true).Returns(idToken);
 
             // Act
             var result = cache.GetIdTokenCacheItem(accessToken);
@@ -100,10 +102,10 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             ITokenCacheInternal lowerCache = new TokenCache(lowerBundle, false) { Accessor = upperCache.Accessor };
             var upperToken = new MsalRefreshTokenCacheItem(
                 authority.AuthorityInfo.Host, upperClientId, "upper-token", _clientInfo, null, _homeAccountId,
-                isClientIdCaseSensitive: genericAuthority);
+                isClientIdCaseSensitive: true);
             var lowerToken = new MsalRefreshTokenCacheItem(
                 authority.AuthorityInfo.Host, lowerClientId, "lower-token", _clientInfo, null, _homeAccountId,
-                isClientIdCaseSensitive: genericAuthority);
+                isClientIdCaseSensitive: true);
             upperCache.Accessor.SaveRefreshToken(upperToken);
             upperCache.Accessor.SaveRefreshToken(lowerToken);
             var upperRequest = TestCommon.CreateAuthenticationRequestParameters(
@@ -118,10 +120,79 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var lowerResult = await lowerCache.FindRefreshTokenAsync(lowerRequest).ConfigureAwait(false);
 
             // Assert
-            Assert.AreEqual(!genericAuthority, upperToken.CacheKey == lowerToken.CacheKey);
-            Assert.HasCount(genericAuthority ? 2 : 1, upperCache.Accessor.GetAllRefreshTokens());
-            Assert.AreEqual(genericAuthority ? "upper-token" : "lower-token", upperResult.Secret);
+            Assert.AreNotEqual(upperToken.CacheKey, lowerToken.CacheKey);
+            Assert.HasCount(2, upperCache.Accessor.GetAllRefreshTokens());
+            Assert.AreEqual("upper-token", upperResult.Secret);
             Assert.AreEqual("lower-token", lowerResult.Secret);
+        }
+
+        [TestMethod]
+        public void DeserializeLegacyCache_PreservesClientIdCasingAcrossAuthorities()
+        {
+            // Arrange
+            const string upperClientId = "ABCDEF12-1234-1234-1234-ABCDEF123456";
+            string lowerClientId = upperClientId.ToLowerInvariant();
+            var authority = Authority.CreateAuthority(TestConstants.AuthorityTestTenant);
+            var upperToken = new MsalRefreshTokenCacheItem(
+                authority.AuthorityInfo.Host, upperClientId, "upper-token", null, null, _homeAccountId);
+            var lowerToken = new MsalRefreshTokenCacheItem(
+                authority.AuthorityInfo.Host, lowerClientId, "lower-token", null, null, _homeAccountId);
+            var expectedUpperToken = new MsalRefreshTokenCacheItem(
+                authority.AuthorityInfo.Host, upperClientId, "upper-token", null, null, _homeAccountId,
+                isClientIdCaseSensitive: true);
+            var expectedLowerToken = new MsalRefreshTokenCacheItem(
+                authority.AuthorityInfo.Host, lowerClientId, "lower-token", null, null, _homeAccountId,
+                isClientIdCaseSensitive: true);
+            var legacyCache = new JsonObject
+            {
+                [StorageJsonValues.CredentialTypeRefreshToken] = new JsonObject
+                {
+                    ["upper"] = upperToken.ToJObject(),
+                    ["lower"] = lowerToken.ToJObject()
+                }
+            };
+            var serviceBundle = TestCommon.CreateServiceBundleWithCustomHttpManager(null, clientId: upperClientId);
+            serviceBundle.Config.Authority = authority;
+            ITokenCacheInternal cache = new TokenCache(serviceBundle, false);
+
+            // Act
+            ((ITokenCacheSerializer)cache).DeserializeMsalV3(legacyCache.ToJsonString().ToByteArray(), true);
+
+            // Assert
+            var refreshTokens = cache.Accessor.GetAllRefreshTokens();
+            Assert.HasCount(2, refreshTokens);
+            Assert.IsTrue(refreshTokens.All(token => token.IsClientIdCaseSensitive));
+            Assert.AreEqual(expectedUpperToken.CacheKey, refreshTokens.Single(token => token.ClientId == upperClientId).CacheKey);
+            Assert.AreEqual(expectedLowerToken.CacheKey, refreshTokens.Single(token => token.ClientId == lowerClientId).CacheKey);
+        }
+
+        [TestMethod]
+        public void DeserializeLegacyDictionaryCache_PreservesClientIdCasing()
+        {
+            // Arrange
+            const string clientId = "ABCDEF12-1234-1234-1234-ABCDEF123456";
+            var authority = Authority.CreateAuthority(TestConstants.AuthorityTestTenant);
+            var legacyToken = new MsalRefreshTokenCacheItem(
+                authority.AuthorityInfo.Host, clientId, "refresh-token", null, null, _homeAccountId);
+            var legacyAccessor = new InMemoryPartitionedUserTokenCacheAccessor(Substitute.For<ILoggerAdapter>(), null);
+            legacyAccessor.SaveRefreshToken(legacyToken);
+            byte[] legacyCache = new TokenCacheDictionarySerializer(legacyAccessor).Serialize(null);
+            var expectedToken = new MsalRefreshTokenCacheItem(
+                authority.AuthorityInfo.Host, clientId, "refresh-token", null, null, _homeAccountId,
+                isClientIdCaseSensitive: true);
+            var serviceBundle = TestCommon.CreateServiceBundleWithCustomHttpManager(null, clientId: clientId);
+            serviceBundle.Config.Authority = authority;
+            ITokenCacheInternal cache = new TokenCache(serviceBundle, false);
+
+            // Act
+#pragma warning disable CS0618 // Support for the MSAL v2 token cache format will be dropped in the next major version
+            ((ITokenCacheSerializer)cache).DeserializeMsalV2(legacyCache);
+#pragma warning restore CS0618
+
+            // Assert
+            var restoredToken = cache.Accessor.GetAllRefreshTokens().Single();
+            Assert.IsTrue(restoredToken.IsClientIdCaseSensitive);
+            Assert.AreEqual(expectedToken.CacheKey, restoredToken.CacheKey);
         }
 
         [TestMethod]

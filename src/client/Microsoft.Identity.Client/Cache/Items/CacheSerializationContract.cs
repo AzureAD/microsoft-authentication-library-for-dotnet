@@ -131,8 +131,9 @@ namespace Microsoft.Identity.Client.Cache.Items
                 return caseSensitiveClientId is not null &&
                     string.Equals(JsonHelper.GetExistingOrEmptyString(item, StorageJsonKeys.ClientId),
                         caseSensitiveClientId, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(JsonHelper.GetExistingOrEmptyString(item, StorageJsonKeys.Environment),
-                        caseSensitiveEnvironment, StringComparison.OrdinalIgnoreCase);
+                    (caseSensitiveEnvironment is null ||
+                     string.Equals(JsonHelper.GetExistingOrEmptyString(item, StorageJsonKeys.Environment),
+                        caseSensitiveEnvironment, StringComparison.OrdinalIgnoreCase));
             }
 
             // private method for enumerating collection
