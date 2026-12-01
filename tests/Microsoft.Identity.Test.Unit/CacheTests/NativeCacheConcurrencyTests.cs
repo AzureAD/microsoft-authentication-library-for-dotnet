@@ -96,6 +96,39 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        [DataRow(false, "accessToken")]
+        [DataRow(false, "refreshToken")]
+        [DataRow(false, "idToken")]
+        [DataRow(true, "accessToken")]
+        [DataRow(true, "refreshToken")]
+        [DataRow(true, "idToken")]
+        public void DeletingEnumeratedLegacyItem_PreservesCaseDistinctCredential(bool ios, string type)
+        {
+            // Arrange
+            var store = CreateStore(ios, type);
+            var reader = store.CreateAccessor();
+            var writer = store.CreateAccessor();
+            var upper = CreateItem(type, "HighClient", "upper", withClientInfo: true);
+            var lower = CreateItem(type, "highclient", "lower", withClientInfo: true);
+            store.SeedLegacy(upper);
+            MsalCredentialCacheItemBase enumeratedLegacyItem = type switch
+            {
+                "accessToken" => reader.GetAllAccessTokens().Single(),
+                "refreshToken" => reader.GetAllRefreshTokens().Single(),
+                "idToken" => reader.GetAllIdTokens().Single(),
+                _ => throw new ArgumentOutOfRangeException(nameof(type))
+            };
+
+            // Act
+            Save(writer, lower);
+            Delete(reader, enumeratedLegacyItem);
+
+            // Assert
+            Assert.IsNull(store.Read(upper));
+            Assert.AreEqual("lower", Secret(store.Read(lower)));
+        }
+
+        [TestMethod]
         [DataRow("accessToken", false)]
         [DataRow("refreshToken", false)]
         [DataRow("idToken", false)]
