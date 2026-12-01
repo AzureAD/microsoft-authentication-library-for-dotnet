@@ -73,10 +73,10 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 Assert.AreEqual(TokenSource.Cache, result.AuthenticationResultMetadata.TokenSource);
                 var cachedToken = ((ConfidentialClientApplication)app)
                     .AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single();
-                Assert.AreEqual("demo.duendesoftware.com", cachedToken.Environment);
+                Assert.AreEqual("https://demo.duendesoftware.com/", cachedToken.Environment);
                 Assert.AreEqual(string.Empty, cachedToken.TenantId);
                 Assert.AreEqual(
-                    $"-demo.duendesoftware.com-accesstoken-{TestConstants.ClientId}--api",
+                    $"-https://demo.duendesoftware.com/-accesstoken-{TestConstants.ClientId}--api",
                     cachedToken.CacheKey);
             }
         }
@@ -86,7 +86,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         [DataRow(false, "https://identity.example/realm-b")]
         [DataRow(true, "https://other-identity.example/realm-b")]
         [DataRow(false, "https://other-identity.example/realm-b")]
-        public async Task ClientCredential_DifferentOidcRealms_DoNotShareTokens_Async(
+        [DataRow(true, "https://identity.example/Realm-a")]
+        [DataRow(false, "https://identity.example/Realm-a")]
+        [DataRow(true, "https://identity.example:8443/realm-a")]
+        [DataRow(false, "https://identity.example:8443/realm-a")]
+        [DataRow(true, "https://identity.example/realm-a/nested")]
+        [DataRow(false, "https://identity.example/realm-a/nested")]
+        public async Task ClientCredential_DifferentOidcIssuers_DoNotShareTokens_Async(
             bool useSharedCache,
             string authorityB)
         {
@@ -99,7 +105,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 var scopes = new[] { "api" };
                 byte[] serializedCache = null;
 
-                ConfidentialClientApplication CreateApp(string authority, string clientSecret, string realm)
+                ConfidentialClientApplication CreateApp(string authority, string clientSecret)
                 {
                     var builder = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                         .WithHttpManager(httpManager)
@@ -116,7 +122,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     {
                         app.AppTokenCache.SetBeforeAccess(args =>
                         {
-                            Assert.AreEqual($"{TestConstants.ClientId}_{realm}_AppTokenCache", args.SuggestedCacheKey);
+                            Assert.AreEqual($"{TestConstants.ClientId}__AppTokenCache", args.SuggestedCacheKey);
                             args.TokenCache.DeserializeMsalV3(serializedCache, shouldClearExistingCache: true);
                         });
                         app.AppTokenCache.SetAfterAccess(args =>
@@ -150,8 +156,8 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     });
                 }
 
-                var appA = CreateApp(AuthorityA, "synthetic-secret-a", "realm-a");
-                var appB = CreateApp(authorityB, "synthetic-secret-b", "realm-b");
+                var appA = CreateApp(AuthorityA, "synthetic-secret-a");
+                var appB = CreateApp(authorityB, "synthetic-secret-b");
 
                 try
                 {
@@ -165,11 +171,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     Assert.HasCount(1, appA.AppTokenCacheInternal.Accessor.GetAllAccessTokens());
                     Assert.AreEqual(TokenA, appA.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single().Secret);
                     var entryA = appA.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single();
-                    Assert.AreEqual("identity.example", entryA.Environment);
-                    Assert.AreEqual("realm-a", entryA.TenantId);
-                    Assert.AreEqual("realm-a", resultA.TenantId);
+                    Assert.AreEqual(AuthorityA, entryA.Environment);
+                    Assert.AreEqual(string.Empty, entryA.TenantId);
+                    Assert.AreEqual(string.Empty, resultA.TenantId);
+                    Assert.IsNull(appA.AuthorityInfo.CreateAuthority().TenantId);
                     Assert.AreEqual(
-                        $"-identity.example-accesstoken-{TestConstants.ClientId}-realm-a-api",
+                        $"-{AuthorityA}-accesstoken-{TestConstants.ClientId}--api",
                         entryA.CacheKey);
                     Assert.AreEqual(0, httpManager.QueueSize);
 
@@ -185,15 +192,15 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     Assert.IsTrue(appB.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Any(item => item.Secret == TokenB));
                     Assert.HasCount(2, appB.AppTokenCacheInternal.Accessor.GetAllAccessTokens());
                     var entryB = appB.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single(item => item.Secret == TokenB);
-                    Assert.AreEqual(new Uri(authorityB).Host, entryB.Environment);
-                    Assert.AreEqual("realm-b", entryB.TenantId);
-                    Assert.AreEqual("realm-b", resultB.TenantId);
+                    Assert.AreEqual(authorityB, entryB.Environment);
+                    Assert.AreEqual(string.Empty, entryB.TenantId);
+                    Assert.AreEqual(string.Empty, resultB.TenantId);
                     Assert.AreEqual(
-                        $"-{new Uri(authorityB).Host}-accesstoken-{TestConstants.ClientId}-realm-b-api",
+                        $"-{authorityB}-accesstoken-{TestConstants.ClientId}--api",
                         entryB.CacheKey);
                     entryA = appB.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single(item => item.Secret == TokenA);
-                    Assert.AreEqual("identity.example", entryA.Environment);
-                    Assert.AreEqual("realm-a", entryA.TenantId);
+                    Assert.AreEqual(AuthorityA, entryA.Environment);
+                    Assert.AreEqual(string.Empty, entryA.TenantId);
 
                     // Act
                     var cachedA = await appA.AcquireTokenForClient(scopes).ExecuteAsync().ConfigureAwait(false);
@@ -224,10 +231,11 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
 
         [TestMethod]
         [DataRow("identity.example", null)]
-        [DataRow("identity.example", "realm-b")]
-        [DataRow("other-identity.example", "realm-a")]
-        [DataRow("https://identity.example/realm-a", null)]
-        public async Task ClientCredential_LegacyOrDifferentRealmToken_IsNotReused_Async(
+        [DataRow("identity.example", "realm-a")]
+        [DataRow("https://identity.example/realm-b", null)]
+        [DataRow("https://identity.example/Realm-a", null)]
+        [DataRow("https://identity.example:8443/realm-a", null)]
+        public async Task ClientCredential_LegacyOrDifferentAuthorityToken_IsNotReused_Async(
             string cachedEnvironment, string cachedRealm)
         {
             // Arrange
@@ -276,10 +284,10 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 Assert.AreEqual("synthetic-refreshed-token", refreshed.AccessToken);
                 var refreshedEntry = app.AppTokenCacheInternal.Accessor.GetAllAccessTokens()
                     .Single(item => item.Secret == refreshed.AccessToken);
-                Assert.AreEqual("identity.example", refreshedEntry.Environment);
-                Assert.AreEqual("realm-a", refreshedEntry.TenantId);
+                Assert.AreEqual(Authority, refreshedEntry.Environment);
+                Assert.AreEqual(string.Empty, refreshedEntry.TenantId);
                 Assert.AreEqual(
-                    $"-identity.example-accesstoken-{TestConstants.ClientId}-realm-a-api",
+                    $"-{Authority}-accesstoken-{TestConstants.ClientId}--api",
                     refreshedEntry.CacheKey);
 
                 // Act
@@ -294,10 +302,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         [TestMethod]
         [DataRow("https://IDENTITY.example:443/realm-a/")]
         [DataRow("https://identity.example/realm-a")]
-        [DataRow("https://identity.example/Realm-A")]
-        [DataRow("https://identity.example/realm-a/nested")]
-        [DataRow("https://identity.example:8443/realm-a")]
-        public async Task ClientCredential_SameOidcCacheIdentity_ReuseToken_Async(string equivalentAuthority)
+        public async Task ClientCredential_EquivalentOidcAuthorities_ReuseToken_Async(string equivalentAuthority)
         {
             // Arrange
             const string Authority = "https://identity.example/realm-a";
@@ -328,9 +333,9 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
                 Assert.AreEqual("identity.example", first.Account.Environment);
                 Assert.HasCount(1, app.AppTokenCacheInternal.Accessor.GetAllAccessTokens());
-                Assert.AreEqual("identity.example", app.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single().Environment);
-                Assert.AreEqual("realm-a", app.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single().TenantId);
-                Assert.AreEqual("realm-a", first.TenantId);
+                Assert.AreEqual(Authority, app.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single().Environment);
+                Assert.AreEqual(string.Empty, app.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single().TenantId);
+                Assert.AreEqual(string.Empty, first.TenantId);
 
                 // Act
                 var cached = await equivalentApp.AcquireTokenForClient(scopes).ExecuteAsync().ConfigureAwait(false);
@@ -339,7 +344,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
                 Assert.AreEqual(first.AccessToken, cached.AccessToken);
                 Assert.AreEqual("identity.example", cached.Account.Environment);
-                Assert.AreEqual("realm-a", cached.TenantId);
+                Assert.AreEqual(string.Empty, cached.TenantId);
                 Assert.HasCount(1, equivalentApp.AppTokenCacheInternal.Accessor.GetAllAccessTokens());
             }
         }
