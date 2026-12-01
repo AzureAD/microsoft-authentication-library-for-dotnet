@@ -96,6 +96,33 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        [DataRow(false, "accessToken")]
+        [DataRow(false, "refreshToken")]
+        [DataRow(false, "idToken")]
+        [DataRow(true, "accessToken")]
+        [DataRow(true, "refreshToken")]
+        [DataRow(true, "idToken")]
+        public void DeletingDeserializedLegacyItem_PreservesCaseVariantCredential(bool ios, string type)
+        {
+            // Arrange
+            var store = CreateStore(ios, type);
+            var reader = store.CreateAccessor();
+            var writer = store.CreateAccessor();
+            var oldUpper = CreateItem(type, "HighClient", "old", withClientInfo: true);
+            var lower = CreateItem(type, "highclient", "lower", withClientInfo: true);
+            store.SeedLegacy(oldUpper);
+            var staleUpper = GetOnlyCredential(reader, type);
+
+            // Act
+            Save(writer, lower);
+            Delete(reader, staleUpper);
+
+            // Assert
+            Assert.IsNull(store.Read(oldUpper));
+            Assert.AreEqual("lower", Secret(store.Read(lower)));
+        }
+
+        [TestMethod]
         [DataRow("accessToken", false)]
         [DataRow("refreshToken", false)]
         [DataRow("idToken", false)]
@@ -315,6 +342,15 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 default: throw new ArgumentOutOfRangeException(nameof(item));
             }
         }
+
+        private static MsalCredentialCacheItemBase GetOnlyCredential(ITokenCacheAccessor accessor, string type) =>
+            type switch
+            {
+                "accessToken" => accessor.GetAllAccessTokens().Single(),
+                "refreshToken" => accessor.GetAllRefreshTokens().Single(),
+                "idToken" => accessor.GetAllIdTokens().Single(),
+                _ => throw new ArgumentOutOfRangeException(nameof(type))
+            };
 
         private static string Secret(string payload) =>
             payload is null ? null : JsonNode.Parse(payload)["secret"].GetValue<string>();

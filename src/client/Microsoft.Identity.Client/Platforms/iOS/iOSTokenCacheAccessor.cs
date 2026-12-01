@@ -137,17 +137,20 @@ namespace Microsoft.Identity.Client.Platforms.iOS
 #region DeleteItem
         public void DeleteAccessToken(MsalAccessTokenCacheItem item)
         {
-            DeleteCredential(item, item.iOSCacheKey, MsalAccessTokenCacheItem.FromJsonString);
+            DeleteCredential(item, cached => cached.iOSCacheKey, MsalAccessTokenCacheItem.FromJsonString,
+                json => MsalAccessTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void DeleteRefreshToken(MsalRefreshTokenCacheItem item)
         {
-            DeleteCredential(item, item.iOSCacheKey, MsalRefreshTokenCacheItem.FromJsonString);
+            DeleteCredential(item, cached => cached.iOSCacheKey, MsalRefreshTokenCacheItem.FromJsonString,
+                json => MsalRefreshTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void DeleteIdToken(MsalIdTokenCacheItem item)
         {
-            DeleteCredential(item, item.iOSCacheKey, MsalIdTokenCacheItem.FromJsonString);
+            DeleteCredential(item, cached => cached.iOSCacheKey, MsalIdTokenCacheItem.FromJsonString,
+                json => MsalIdTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void DeleteAccount(MsalAccountCacheItem item)
@@ -310,18 +313,42 @@ namespace Microsoft.Identity.Client.Platforms.iOS
             }
         }
 
-        private void DeleteCredential<T>(T item, IiOSKey key, Func<string, T> deserialize)
+        private void DeleteCredential<T>(T item, Func<T, IiOSKey> getCacheKey, Func<string, T> deserialize,
+            Func<string, T> deserializeExact)
             where T : MsalCredentialCacheItemBase
         {
             lock (s_cacheLock)
             {
-                Remove(key);
+                IiOSKey key = getCacheKey(item);
+                var exactItem = deserializeExact(item.ToJObject().ToString());
+                IiOSKey exactKey = getCacheKey(exactItem);
+                var exactCached = deserialize(GetPayload(exactKey));
+                if (exactCached is not null && MatchesIdentity(exactCached, exactItem))
+                {
+                    Remove(exactKey);
+                }
+
+                var cached = deserialize(GetPayload(key));
+                if (cached is not null && MatchesIdentity(cached, item))
+                {
+                    Remove(key);
+                }
+
                 if (ReadLegacy(item, key, deserialize, out IiOSKey legacyKey) is not null)
                 {
                     Remove(legacyKey);
                 }
             }
         }
+
+        private static bool MatchesIdentity(MsalCredentialCacheItemBase item, MsalCredentialCacheItemBase query) =>
+            item.MatchesAccountIdentity(query.HomeAccountId, query.RawClientInfo) &&
+            string.Equals(item.ClientId, query.ClientId,
+                query.IsClientIdCaseSensitive || item.IsClientIdCaseSensitive
+                    ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) &&
+            (query is not MsalRefreshTokenCacheItem refreshToken ||
+                item is MsalRefreshTokenCacheItem cachedRefreshToken &&
+                string.Equals(cachedRefreshToken.OboCacheKey ?? "", refreshToken.OboCacheKey ?? "", StringComparison.Ordinal));
 
         private SecStatusCode Save(IiOSKey key, string payload, bool onlyIfMissing = false)
         {

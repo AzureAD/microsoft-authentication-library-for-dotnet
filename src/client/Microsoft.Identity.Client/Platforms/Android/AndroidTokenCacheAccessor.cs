@@ -148,33 +148,55 @@ namespace Microsoft.Identity.Client.Platforms.Android
         #region DeleteItem
         public void DeleteAccessToken(MsalAccessTokenCacheItem item)
         {
-            Delete(item, item.CacheKey, _accessTokenSharedPreference, MsalAccessTokenCacheItem.FromJsonString);
+            Delete(item, cached => cached.CacheKey, _accessTokenSharedPreference, MsalAccessTokenCacheItem.FromJsonString,
+                json => MsalAccessTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void DeleteRefreshToken(MsalRefreshTokenCacheItem item)
         {
-            Delete(item, item.CacheKey, _refreshTokenSharedPreference, MsalRefreshTokenCacheItem.FromJsonString);
+            Delete(item, cached => cached.CacheKey, _refreshTokenSharedPreference, MsalRefreshTokenCacheItem.FromJsonString,
+                json => MsalRefreshTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void DeleteIdToken(MsalIdTokenCacheItem item)
         {
-            Delete(item, item.CacheKey, _idTokenSharedPreference, MsalIdTokenCacheItem.FromJsonString);
+            Delete(item, cached => cached.CacheKey, _idTokenSharedPreference, MsalIdTokenCacheItem.FromJsonString,
+                json => MsalIdTokenCacheItem.FromJObject(JsonHelper.ParseIntoJsonObject(json), true));
         }
 
         public void DeleteAccount(MsalAccountCacheItem item)
         {
-            Delete(item, item.CacheKey, _accountSharedPreference, MsalAccountCacheItem.FromJsonString);
+            Delete(item, cached => cached.CacheKey, _accountSharedPreference, MsalAccountCacheItem.FromJsonString);
 
         }
 
-        private static void Delete<T>(T item, string cacheKey,
-            (ISharedPreferences Legacy, ISharedPreferences Subject) store, Func<string, T> deserialize) where T : MsalCacheItemBase
+        private static void Delete<T>(T item, Func<T, string> getCacheKey,
+            (ISharedPreferences Legacy, ISharedPreferences Subject) store, Func<string, T> deserialize,
+            Func<string, T> deserializeExact = null) where T : MsalCacheItemBase
         {
             lock (s_cacheLock)
             {
+                string cacheKey = getCacheKey(item);
                 var storage = GetStorage(item, cacheKey, store);
                 var editor = storage.Preferences.Edit();
-                editor.Remove(storage.Key);
+
+                if (deserializeExact is not null)
+                {
+                    var exactItem = Read(item.ToJObject().ToString(), deserializeExact);
+                    var exactStorage = GetStorage(exactItem, getCacheKey(exactItem), store);
+                    var exactCached = Read(exactStorage.Preferences.GetString(exactStorage.Key, null), deserialize);
+                    if (exactCached is not null && MatchesIdentity(exactCached, exactItem))
+                    {
+                        editor.Remove(exactStorage.Key);
+                    }
+                }
+
+                var cached = Read(storage.Preferences.GetString(storage.Key, null), deserialize);
+                if (cached is not null && MatchesIdentity(cached, item))
+                {
+                    editor.Remove(storage.Key);
+                }
+
                 if (ReadLegacy(item, cacheKey, store, deserialize, out string legacyKey) is not null)
                 {
                     editor.Remove(legacyKey);
