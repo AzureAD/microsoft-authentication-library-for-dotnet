@@ -1665,6 +1665,11 @@ namespace Microsoft.Identity.Client
         {
             if (account != null)
             {
+                if (IsClientIdCaseSensitive && HasCredentialsForOtherClient(account.HomeAccountId.Identifier))
+                {
+                    return;
+                }
+
                 var accounts = Accessor.GetAllAccounts(account.HomeAccountId.Identifier);
                 accounts.RemoveAll(item => !(item.MatchesHomeAccountId(account.HomeAccountId.Identifier) &&
                                    item.PreferredUsername.Equals(account.Username, StringComparison.OrdinalIgnoreCase)));
@@ -1674,6 +1679,16 @@ namespace Microsoft.Identity.Client
                     Accessor.DeleteAccount(accountCacheItem);
                 }
             }
+        }
+
+        private bool HasCredentialsForOtherClient(string homeAccountId)
+        {
+            return Accessor.GetAllRefreshTokens(homeAccountId).Any(item =>
+                       item.MatchesHomeAccountId(homeAccountId) && !MatchesClientId(item)) ||
+                   Accessor.GetAllAccessTokens(homeAccountId).Any(item =>
+                       item.MatchesHomeAccountId(homeAccountId) && !MatchesClientId(item)) ||
+                   Accessor.GetAllIdTokens(homeAccountId).Any(item =>
+                       item.MatchesHomeAccountId(homeAccountId) && !MatchesClientId(item));
         }
     }
 }

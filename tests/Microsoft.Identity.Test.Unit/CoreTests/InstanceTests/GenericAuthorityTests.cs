@@ -158,6 +158,8 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             sharedCache = Encoding.UTF8.GetBytes(beforeRemoval.ToJsonString());
             await secondApp.RemoveAsync(secondResult.Account).ConfigureAwait(false);
             AssertCache("first-token");
+            var remainingAccount = await firstApp.GetAccountAsync(firstResult.Account.HomeAccountId.Identifier).ConfigureAwait(false);
+            Assert.IsNotNull(remainingAccount);
             Assert.AreEqual("family-refresh", CacheSerializationContract.FromJsonString(Encoding.UTF8.GetString(sharedCache))
                 .RefreshTokens.Values.Single(item => item.IsFRT).Secret);
             cachedFirst = await firstApp.AcquireTokenSilent(scopes, firstResult.Account).ExecuteAsync().ConfigureAwait(false);
