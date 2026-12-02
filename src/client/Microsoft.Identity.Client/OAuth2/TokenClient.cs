@@ -141,6 +141,7 @@ namespace Microsoft.Identity.Client.OAuth2
             // credentialToUse can be null, e.g. for public client apps (no client credential configured).
             IClientCredential credentialToUse = _serviceBundle.Config.ClientCredential;
 
+            _requestParams.ResolvedCertificate = null;
             if (credentialToUse != null)
             {
                 using (_requestParams.RequestContext.Logger.LogBlockDuration("[TokenClient] Resolving credential material"))
@@ -180,6 +181,14 @@ namespace Microsoft.Identity.Client.OAuth2
             if (!string.IsNullOrEmpty(_requestParams.FmiPathSuffix))
             {
                 _oAuth2Client.AddBodyParameter(OAuth2Parameter.FmiPath, _requestParams.FmiPathSuffix);
+            }
+
+            if (_requestParams.ExtraBodyParametersSync != null)
+            {
+                foreach (var parameter in _requestParams.ExtraBodyParametersSync)
+                {
+                    _oAuth2Client.AddBodyParameter(parameter);
+                }
             }
 
             _oAuth2Client.AddHeader(

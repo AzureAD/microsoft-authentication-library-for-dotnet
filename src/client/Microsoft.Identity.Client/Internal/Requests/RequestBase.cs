@@ -136,7 +136,15 @@ namespace Microsoft.Identity.Client.Internal.Requests
             catch (Exception ex)
             {
                 apiEvent.ApiErrorCode = ex.GetType().Name;
-                AuthenticationRequestParameters.RequestContext.Logger.ErrorPii(ex);
+
+                if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                {
+                    AuthenticationRequestParameters.RequestContext.Logger.Info("Token acquisition was canceled.");
+                }
+                else
+                {
+                    AuthenticationRequestParameters.RequestContext.Logger.ErrorPii(ex);
+                }
 
                 // Compute the total duration once so the value on the synthesized metadata matches the
                 // value logged to OpenTelemetry (the stopwatch keeps running, so re-reading it drifts).
@@ -523,6 +531,17 @@ namespace Microsoft.Identity.Client.Internal.Requests
             authResult.RefreshToken = AuthenticationRequestParameters.AppConfig.IsConfidentialClient
                 ? msalTokenResponse.RefreshToken
                 : null;
+
+            bool tokenFromAppProvider = AuthenticationRequestParameters.ApiId == ApiEvent.ApiIds.AcquireTokenForClient &&
+                AuthenticationRequestParameters.AppConfig.AppTokenProvider is not null;
+            if (atItem is not null && msalTokenResponse.TokenSource == TokenSource.IdentityProvider && !tokenFromAppProvider)
+            {
+                // TLS captures its certificate before a dynamic provider can rotate during assertion resolution.
+                var authenticationCertificate = AuthenticationRequestParameters.MtlsCertificate ??
+                    AuthenticationRequestParameters.ResolvedCertificate;
+                authResult.CertificateThumbprint256 = authenticationCertificate?.ComputeSha256Thumbprint();
+            }
+
             return authResult;
         }
 
