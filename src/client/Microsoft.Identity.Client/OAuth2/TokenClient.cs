@@ -250,32 +250,14 @@ namespace Microsoft.Identity.Client.OAuth2
             {
                 string grantType = _oAuth2Client.GetBodyParameters()[OAuth2Parameter.GrantType];
                 string scopes = _oAuth2Client.GetBodyParameters()[OAuth2Parameter.Scope];
+                // Keep the validator local to this request instead of modifying the caller's reusable callback list.
                 handlers = handlers is null
                     ? new List<Func<OnBeforeTokenRequestData, Task>>()
                     : new List<Func<OnBeforeTokenRequestData, Task>>(handlers);
+                // Run last so validation sees all callback changes before HTTP, including a PKeyAuth replay.
                 handlers.Add(data =>
                 {
-                    _requestParams.ValidateIdJagQueryParameters(CoreHelpers.ParseKeyValueList(
-                        data.RequestUri.Query.TrimStart('?'), '&', true, _requestParams.RequestContext).Keys);
-                    if (data.BodyParameters.Keys.Any(key =>
-                            AuthenticationRequestParameters.IsIdJagGrantParameter(key, StringComparison.OrdinalIgnoreCase) &&
-                            !AuthenticationRequestParameters.IsIdJagGrantParameter(key, StringComparison.Ordinal)) ||
-                        !data.BodyParameters.TryGetValue("requested_token_type", out string tokenType) ||
-                        !string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal) ||
-                        data.BodyParameters.ContainsKey("audience") ||
-                        data.BodyParameters.ContainsKey("resource") ||
-                        !data.BodyParameters.TryGetValue(OAuth2Parameter.Scope, out string actualScopes) ||
-                        !string.Equals(actualScopes, scopes, StringComparison.Ordinal) ||
-                        !data.BodyParameters.TryGetValue("idjag_scope", out string idJagScope) ||
-                        !string.Equals(idJagScope, _requestParams.Scope.AsSingleString(), StringComparison.Ordinal) ||
-                        !string.Equals(data.BodyParameters.TryGetValue("idjag_resource", out string resource) ? resource : null,
-                            _requestParams.IdJagResource, StringComparison.Ordinal) ||
-                        !data.BodyParameters.TryGetValue(OAuth2Parameter.GrantType, out string actualGrantType) ||
-                        !string.Equals(actualGrantType, grantType, StringComparison.Ordinal))
-                    {
-                        throw new InvalidOperationException("Token-request callbacks cannot change ID-JAG parameters or the underlying grant type.");
-                    }
-
+                    ValidateFinalIdJagRequest(data, grantType, scopes);
                     return Task.CompletedTask;
                 });
             }
@@ -312,6 +294,44 @@ namespace Microsoft.Identity.Client.OAuth2
                 }
 
                 throw;
+            }
+        }
+
+        private void ValidateFinalIdJagRequest(OnBeforeTokenRequestData data, string expectedGrantType, string expectedScopes)
+        {
+            // Callbacks can add conflicting parameters to the URI as well as the form body; decode query names first.
+            _requestParams.ValidateIdJagQueryParameters(CoreHelpers.ParseKeyValueList(
+                data.RequestUri.Query.TrimStart('?'), '&', true, _requestParams.RequestContext).Keys);
+
+            // The body dictionary is case-sensitive, so reject aliases such as IDJAG_SCOPE alongside canonical names.
+            bool hasNonCanonicalGrantParameters = data.BodyParameters.Keys.Any(key =>
+                AuthenticationRequestParameters.IsIdJagGrantParameter(key, StringComparison.OrdinalIgnoreCase) &&
+                !AuthenticationRequestParameters.IsIdJagGrantParameter(key, StringComparison.Ordinal));
+
+            // ID-JAG extends the original grant and keeps its RAS-qualified OAuth scopes, not the downstream scopes.
+            bool hasExpectedOAuthParameters =
+                data.BodyParameters.TryGetValue(OAuth2Parameter.GrantType, out string grantType) &&
+                string.Equals(grantType, expectedGrantType, StringComparison.Ordinal) &&
+                data.BodyParameters.TryGetValue(OAuth2Parameter.Scope, out string scopes) &&
+                string.Equals(scopes, expectedScopes, StringComparison.Ordinal);
+
+            // The token kind and downstream permissions/resource must still match the request's ID-JAG cache identity.
+            bool hasExpectedIdJagParameters =
+                data.BodyParameters.TryGetValue("requested_token_type", out string tokenType) &&
+                string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal) &&
+                data.BodyParameters.TryGetValue("idjag_scope", out string idJagScope) &&
+                string.Equals(idJagScope, _requestParams.Scope.AsSingleString(), StringComparison.Ordinal) &&
+                string.Equals(data.BodyParameters.TryGetValue("idjag_resource", out string resource) ? resource : null,
+                    _requestParams.IdJagResource, StringComparison.Ordinal);
+
+            // These extensions select the RAS through OAuth scope; standalone audience/resource fields are not supported.
+            bool hasUnsupportedTargetParameters = data.BodyParameters.ContainsKey("audience") ||
+                data.BodyParameters.ContainsKey("resource");
+
+            if (hasNonCanonicalGrantParameters || hasUnsupportedTargetParameters ||
+                !hasExpectedOAuthParameters || !hasExpectedIdJagParameters)
+            {
+                throw new InvalidOperationException("Token-request callbacks cannot change ID-JAG parameters or the underlying grant type.");
             }
         }
 
