@@ -93,20 +93,42 @@ namespace Microsoft.Identity.Client
             return TokenCacheSnapshotSizeEstimator.Estimate(_state, UnknownNodesSourceSizeInBytes);
         }
 
-        internal IDictionary<string, JsonNode> Restore(ITokenCacheAccessor accessor)
+        internal IDictionary<string, JsonNode> Restore(
+            ITokenCacheAccessor accessor, string caseSensitiveClientId = null, string caseSensitiveEnvironment = null)
         {
             accessor.Clear();
             foreach (var item in _state.AccessTokens.Values)
             {
-                accessor.SaveAccessToken(item.CloneForSnapshot());
+                var copy = item.CloneForSnapshot();
+                if (CacheSerializationContract.RequiresExactClientId(
+                    item.ClientId, item.Environment, caseSensitiveClientId, caseSensitiveEnvironment))
+                {
+                    copy.IsClientIdCaseSensitive = true;
+                    copy.InitCacheKey();
+                }
+                accessor.SaveAccessToken(copy);
             }
             foreach (var item in _state.RefreshTokens.Values)
             {
-                accessor.SaveRefreshToken(item.CloneForSnapshot());
+                var copy = item.CloneForSnapshot();
+                if (CacheSerializationContract.RequiresExactClientId(
+                    item.ClientId, item.Environment, caseSensitiveClientId, caseSensitiveEnvironment))
+                {
+                    copy.IsClientIdCaseSensitive = true;
+                    copy.InitCacheKey();
+                }
+                accessor.SaveRefreshToken(copy);
             }
             foreach (var item in _state.IdTokens.Values)
             {
-                accessor.SaveIdToken(item.CloneForSnapshot());
+                var copy = item.CloneForSnapshot();
+                if (CacheSerializationContract.RequiresExactClientId(
+                    item.ClientId, item.Environment, caseSensitiveClientId, caseSensitiveEnvironment))
+                {
+                    copy.IsClientIdCaseSensitive = true;
+                    copy.InitCacheKey();
+                }
+                accessor.SaveIdToken(copy);
             }
             foreach (var item in _state.Accounts.Values)
             {
@@ -114,7 +136,8 @@ namespace Microsoft.Identity.Client
             }
             foreach (var item in _state.AppMetadata.Values)
             {
-                accessor.SaveAppMetadata(item.CloneForSnapshot());
+                accessor.SaveAppMetadata(item.CloneForSnapshot(CacheSerializationContract.RequiresExactClientId(
+                    item.ClientId, item.Environment, caseSensitiveClientId, caseSensitiveEnvironment)));
             }
             return CloneUnknownNodes(_state.UnknownNodes);
         }

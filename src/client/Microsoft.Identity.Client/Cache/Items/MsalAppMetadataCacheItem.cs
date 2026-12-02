@@ -72,10 +72,10 @@ namespace Microsoft.Identity.Client.Cache.Items
         private Lazy<IiOSKey> iOSCacheKeyLazy;
         public IiOSKey iOSCacheKey => iOSCacheKeyLazy.Value;
 
-        internal MsalAppMetadataCacheItem CloneForSnapshot()
+        internal MsalAppMetadataCacheItem CloneForSnapshot(bool isClientIdCaseSensitive = false)
         {
             return new MsalAppMetadataCacheItem(
-                ClientId ?? "", Environment ?? "", FamilyId ?? "", IsClientIdCaseSensitive)
+                ClientId ?? "", Environment ?? "", FamilyId ?? "", IsClientIdCaseSensitive || isClientIdCaseSensitive)
             {
                 AdditionalFieldsJson = AdditionalFieldsJson
             };

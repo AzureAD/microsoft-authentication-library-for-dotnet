@@ -30,6 +30,46 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         private const string Authority = "https://localhost/adfs";
         private static readonly string[] s_scopes = { "api.read" };
 
+#pragma warning disable CS0618 // Test legacy MSALv2 cache hydration.
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void LegacyHydration_RekeysMatchingGenericOidcRefreshToken(bool restoreSnapshot)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var sourceApp = CreateApplication(http, false, "HighClient");
+            var sourceCache = (TokenCache)sourceApp.UserTokenCacheInternal;
+            sourceCache.Accessor.SaveRefreshToken(new MsalRefreshTokenCacheItem(
+                "localhost", "HighClient", "legacy-refresh-token", null, null, "account"));
+            var legacyState = ((ITokenCacheSerializer)sourceCache).SerializeMsalV2();
+            var snapshot = ((ITokenCacheSnapshotProvider)sourceCache).CreateSnapshot();
+            var targetApp = CreateApplication(http, true, "HighClient", discoveryAlreadyCached: true);
+            var targetCache = (TokenCache)targetApp.UserTokenCacheInternal;
+
+            // Act
+            if (restoreSnapshot)
+            {
+                ((ITokenCacheSnapshotProvider)targetCache).RestoreSnapshot(snapshot);
+            }
+            else
+            {
+                ((ITokenCacheSerializer)targetCache).DeserializeMsalV2(legacyState);
+            }
+
+            targetCache.Accessor.SaveRefreshToken(new MsalRefreshTokenCacheItem(
+                "localhost", "highclient", "case-distinct-refresh-token", null, null, "account"));
+
+            // Assert
+            var refreshTokens = targetCache.Accessor.GetAllRefreshTokens();
+            Assert.HasCount(2, refreshTokens);
+            Assert.AreEqual("legacy-refresh-token",
+                refreshTokens.Single(item => item.ClientId == "HighClient").Secret);
+            Assert.AreEqual("case-distinct-refresh-token",
+                refreshTokens.Single(item => item.ClientId == "highclient").Secret);
+        }
+#pragma warning restore CS0618
+
         [TestMethod]
         [DataRow(true, false, false)]
         [DataRow(true, true, false)]
