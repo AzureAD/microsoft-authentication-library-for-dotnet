@@ -129,6 +129,33 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        [DataRow(false, "accessToken")]
+        [DataRow(false, "refreshToken")]
+        [DataRow(true, "accessToken")]
+        [DataRow(true, "refreshToken")]
+        public void DeletingLegacyEntraCredential_DoesNotDeserializeMissingExactCaseEntry(bool ios, string type)
+        {
+            // Arrange
+            var store = CreateStore(ios, type);
+            var accessor = store.CreateAccessor();
+            var credential = CreateItem(type, "ABCDEF12-1234-1234-1234-ABCDEF123456", "token", withClientInfo: true);
+            store.SeedLegacy(credential);
+            MsalCredentialCacheItemBase enumeratedCredential = type switch
+            {
+                "accessToken" => accessor.GetAllAccessTokens().Single(),
+                "refreshToken" => accessor.GetAllRefreshTokens().Single(),
+                _ => throw new ArgumentOutOfRangeException(nameof(type))
+            };
+            Assert.IsNull(store.Read(credential));
+
+            // Act
+            Delete(accessor, enumeratedCredential);
+
+            // Assert
+            Assert.IsNull(store.Read(enumeratedCredential));
+        }
+
+        [TestMethod]
         [DataRow("accessToken", false)]
         [DataRow("refreshToken", false)]
         [DataRow("idToken", false)]

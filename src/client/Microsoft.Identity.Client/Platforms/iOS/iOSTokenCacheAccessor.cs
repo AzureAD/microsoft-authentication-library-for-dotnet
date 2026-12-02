@@ -340,7 +340,8 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                 if (!string.Equals(exactKey.iOSService, key.iOSService, StringComparison.Ordinal) ||
                     !string.Equals(exactKey.iOSGeneric, key.iOSGeneric, StringComparison.Ordinal))
                 {
-                    cached = deserializeExact(GetPayload(exactKey));
+                    string exactPayload = GetPayload(exactKey);
+                    cached = string.IsNullOrWhiteSpace(exactPayload) ? null : deserializeExact(exactPayload);
                     if (cached is not null && MatchesIdentity(cached, item))
                     {
                         Remove(exactKey);
