@@ -187,17 +187,6 @@ namespace Microsoft.Identity.Client.OAuth2
 
             if (_requestParams.IsIdJagRequest)
             {
-                if (_requestParams.ExtraQueryParameters.Keys.Any(key =>
-                    string.Equals(key, "requested_token_type", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, OAuth2Parameter.Scope, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, "idjag_scope", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, "idjag_resource", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, "audience", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, "resource", StringComparison.OrdinalIgnoreCase)))
-                {
-                    throw new InvalidOperationException("ID-JAG parameters cannot also be supplied as extra query parameters.");
-                }
-
                 _oAuth2Client.AddBodyParameter("requested_token_type", "urn:ietf:params:oauth:token-type:id-jag");
                 _oAuth2Client.AddBodyParameter("idjag_scope", _requestParams.Scope.AsSingleString());
                 _oAuth2Client.AddBodyParameter("idjag_resource", _requestParams.IdJagResource);
@@ -266,6 +255,8 @@ namespace Microsoft.Identity.Client.OAuth2
                     : new List<Func<OnBeforeTokenRequestData, Task>>(handlers);
                 handlers.Add(data =>
                 {
+                    _requestParams.ValidateIdJagQueryParameters(CoreHelpers.ParseKeyValueList(
+                        data.RequestUri.Query.TrimStart('?'), '&', true, _requestParams.RequestContext).Keys);
                     if (!data.BodyParameters.TryGetValue("requested_token_type", out string tokenType) ||
                         !string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal) ||
                         data.BodyParameters.ContainsKey("audience") ||

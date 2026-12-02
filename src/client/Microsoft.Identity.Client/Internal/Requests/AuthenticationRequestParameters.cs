@@ -14,6 +14,7 @@ using Microsoft.Identity.Client.Cache;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Instance;
+using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.TelemetryCore.Internal.Events;
 using Microsoft.Identity.Client.Utils;
 
@@ -70,6 +71,8 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 }
             }
 
+            ValidateIdJagQueryParameters(ExtraQueryParameters.Keys);
+
             HomeAccountId = homeAccountId;
             CacheKeyComponents = cacheKeyComponents;
             if (cacheKeyComponents is not null)
@@ -85,9 +88,18 @@ namespace Microsoft.Identity.Client.Internal.Requests
             AccessTokenCacheKeyComponents = cacheKeyComponents;
             if (IsIdJagRequest)
             {
-                AccessTokenCacheKeyComponents = cacheKeyComponents is null
-                    ? new SortedList<string, string>(StringComparer.Ordinal)
-                    : new SortedList<string, string>(cacheKeyComponents, StringComparer.Ordinal);
+                AccessTokenCacheKeyComponents = new SortedList<string, string>(StringComparer.Ordinal);
+                if (cacheKeyComponents is not null)
+                {
+                    foreach (KeyValuePair<string, string> component in cacheKeyComponents)
+                    {
+                        if (!string.Equals(component.Key, Constants.CallerSdkIdKey, StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(component.Key, Constants.CallerSdkVersionKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            AccessTokenCacheKeyComponents.Add(component.Key, component.Value);
+                        }
+                    }
+                }
                 AccessTokenCacheKeyComponents.Add("msal.id_jag.token_type", "urn:ietf:params:oauth:token-type:id-jag");
                 AccessTokenCacheKeyComponents.Add("msal.id_jag.audience", IdJagAudience);
                 AccessTokenCacheKeyComponents.Add("msal.id_jag.resource", IdJagResource ?? string.Empty);
@@ -148,6 +160,29 @@ namespace Microsoft.Identity.Client.Internal.Requests
         public string IdJagAudience => _commonParameters.IdJagAudience;
         public string IdJagResource => _commonParameters.IdJagResource;
         public bool IsIdJagRequest => IdJagAudience is not null;
+
+        internal void ValidateIdJagQueryParameters(IEnumerable<string> parameterNames)
+        {
+            if (!IsIdJagRequest)
+            {
+                return;
+            }
+
+            foreach (string key in parameterNames)
+            {
+                if (string.Equals(key, "requested_token_type", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, OAuth2Parameter.GrantType, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, OAuth2Parameter.Scope, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, "idjag_scope", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, "idjag_resource", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, "audience", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, "resource", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("ID-JAG parameters cannot also be supplied as extra query parameters.");
+                }
+            }
+        }
+
         public bool PreferMsiV2 => _commonParameters.PreferMsiV2;
         public MtlsBindingStrength MtlsPopMinStrength => _commonParameters.MtlsPopMinStrength;
         public bool? SendOfflineAccessScope => _commonParameters.SendOfflineAccessScope;

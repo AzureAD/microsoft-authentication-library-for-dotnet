@@ -174,6 +174,15 @@ namespace Microsoft.Identity.Client.Cache.Items
             return newAtItem;
         }
 
+        private static SortedList<string, string> CopyAdditionalCacheKeyComponents(IDictionary<string, string> components)
+        {
+            var comparer = components.TryGetValue("msal.id_jag.token_type", out string tokenType) &&
+                string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal)
+                    ? StringComparer.Ordinal
+                    : null;
+            return new SortedList<string, string>(components, comparer);
+        }
+
         private void InitializeAdditionalCacheKeyComponents(SortedList<string, string> cacheKeyComponents)
         {
             if (cacheKeyComponents != null && cacheKeyComponents.Any())
@@ -317,7 +326,7 @@ namespace Microsoft.Identity.Client.Cache.Items
                 CredentialType = CredentialType ?? "",
                 AdditionalFieldsJson = AdditionalFieldsJson,
                 AdditionalCacheKeyComponents = AdditionalCacheKeyComponents is null ? null :
-                    new SortedList<string, string>(AdditionalCacheKeyComponents),
+                    CopyAdditionalCacheKeyComponents(AdditionalCacheKeyComponents),
                 PersistedCacheParameters = PersistedCacheParameters is null ? null :
                     new Dictionary<string, string>(PersistedCacheParameters)
             };
@@ -376,7 +385,7 @@ namespace Microsoft.Identity.Client.Cache.Items
 
             if (additionalCacheKeyComponents != null)
             {
-                item.AdditionalCacheKeyComponents = new SortedList<string, string>(additionalCacheKeyComponents);
+                item.AdditionalCacheKeyComponents = CopyAdditionalCacheKeyComponents(additionalCacheKeyComponents);
                 item.CredentialType = StorageJsonValues.CredentialTypeAccessTokenExtended;
             }
 
