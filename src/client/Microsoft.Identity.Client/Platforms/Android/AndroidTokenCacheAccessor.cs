@@ -209,7 +209,8 @@ namespace Microsoft.Identity.Client.Platforms.Android
                 var exactStorage = GetStorage(exactItem, exactKey, store);
                 if (!string.Equals(exactStorage.Key, storage.Key, StringComparison.Ordinal))
                 {
-                    cached = Read(exactStorage.Preferences.GetString(exactStorage.Key, null), deserializeExact);
+                    string exactPayload = exactStorage.Preferences.GetString(exactStorage.Key, null);
+                    cached = string.IsNullOrWhiteSpace(exactPayload) ? null : Read(exactPayload, deserializeExact);
                     if (cached is not null && MatchesIdentity(cached, item))
                     {
                         editor.Remove(exactStorage.Key);
