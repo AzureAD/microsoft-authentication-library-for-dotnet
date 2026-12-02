@@ -221,15 +221,19 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         [DataRow(false, false, "openid")]
         [DataRow(false, false, "profile")]
         [DataRow(false, false, "offline_access")]
+        [DataRow(false, false, "Agent.Read")]
         [DataRow(false, true, "openid")]
         [DataRow(false, true, "profile")]
         [DataRow(false, true, "offline_access")]
+        [DataRow(false, true, "Agent.Read")]
         [DataRow(true, false, "openid")]
         [DataRow(true, false, "profile")]
         [DataRow(true, false, "offline_access")]
+        [DataRow(true, false, "Agent.Read")]
         [DataRow(true, true, "openid")]
         [DataRow(true, true, "profile")]
         [DataRow(true, true, "offline_access")]
+        [DataRow(true, true, "Agent.Read")]
         public async Task CachedGrantsRequireAllDownstreamScopesAsync(bool useObo, bool idJag, string additionalScope)
         {
             using var httpManager = new MockHttpManager();
@@ -837,6 +841,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             {
                 (Audience, Resource, Scopes: s_scopes),
                 (Audience, Resource, Scopes: s_scopes),
+                (Audience, Resource, Scopes: s_scopes.Select(scope => scope.ToUpperInvariant()).ToArray()),
                 (Audience: Audience + "other", Resource, Scopes: s_scopes),
                 (Audience, Resource: Resource + "other", Scopes: s_scopes),
                 (Audience, Resource, Scopes: new[] { "agent.admin" }),

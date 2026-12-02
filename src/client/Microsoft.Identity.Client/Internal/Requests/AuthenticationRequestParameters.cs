@@ -45,7 +45,9 @@ namespace Microsoft.Identity.Client.Internal.Requests
             RequestContext = requestContext;
 
             CacheSessionManager = new CacheSessionManager(tokenCache, this);
-            Scope = ScopeHelper.CreateScopeSet(commonParameters.Scopes);
+            Scope = IsIdJagRequest
+                ? new HashSet<string>(commonParameters.Scopes ?? Array.Empty<string>(), StringComparer.Ordinal)
+                : ScopeHelper.CreateScopeSet(commonParameters.Scopes);
             RedirectUri = new Uri(serviceBundle.Config.RedirectUri);
             AuthorityManager = new AuthorityManager(RequestContext, initialAuthority);
 

@@ -351,7 +351,10 @@ namespace Microsoft.Identity.Client.Internal.Requests
             metadata.Telemetry = apiEvent.MsalRuntimeTelemetry;
             metadata.RegionDetails = CreateRegionDetails(apiEvent);
             metadata.CachedAccessTokenCount = apiEvent.CachedAccessTokenCount;
-            metadata.TelemetryTokenType = apiEvent.TokenType;
+            if (apiEvent.TokenType == TelemetryTokenTypeConstants.IdJag)
+            {
+                metadata.TelemetryTokenType = TelemetryTokenTypeConstants.IdJag;
+            }
         }
 
         /// <summary>

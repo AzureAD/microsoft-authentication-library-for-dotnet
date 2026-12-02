@@ -136,7 +136,6 @@ namespace Microsoft.Identity.Client.Cache.Items
             CredentialType = StorageJsonValues.CredentialTypeAccessToken;
 
             ScopeString = scopes;
-            ScopeSet = ScopeHelper.ConvertStringToScopeSet(ScopeString);
 
             ExpiresOn = expiresOn;
             ExtendedExpiresOn = extendedExpiresOn;
@@ -195,6 +194,13 @@ namespace Microsoft.Identity.Client.Cache.Items
         //internal for test
         internal void InitCacheKey()
         {
+            bool isIdJag = AdditionalCacheKeyComponents is not null &&
+                AdditionalCacheKeyComponents.TryGetValue("msal.id_jag.token_type", out string tokenType) &&
+                string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal);
+            ScopeSet = isIdJag
+                ? new HashSet<string>((ScopeString ?? string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal)
+                : ScopeHelper.ConvertStringToScopeSet(ScopeString);
+
             _extraKeyParts = null;
             _credentialDescriptor = StorageJsonValues.CredentialTypeAccessToken;
 
@@ -207,13 +213,22 @@ namespace Microsoft.Identity.Client.Cache.Items
             if (AdditionalCacheKeyComponents != null)
             {
                 _credentialDescriptor = StorageJsonValues.CredentialTypeAccessTokenExtended;
+                var cacheKeyComponents = AdditionalCacheKeyComponents;
+                if (isIdJag)
+                {
+                    cacheKeyComponents = new SortedList<string, string>(AdditionalCacheKeyComponents, StringComparer.Ordinal)
+                    {
+                        ["msal.id_jag.scopes"] = string.Join(" ", ScopeSet.OrderBy(scope => scope, StringComparer.Ordinal))
+                    };
+                }
+                string additionalKey = CoreHelpers.ComputeAccessTokenExtCacheKey(cacheKeyComponents);
                 if (_extraKeyParts != null)
                 {
-                    _extraKeyParts = _extraKeyParts.Concat(new[] { CoreHelpers.ComputeAccessTokenExtCacheKey(AdditionalCacheKeyComponents) }).ToArray();
+                    _extraKeyParts = _extraKeyParts.Concat(new[] { additionalKey }).ToArray();
                 }
                 else
                 {
-                    _extraKeyParts = new[] { CoreHelpers.ComputeAccessTokenExtCacheKey(AdditionalCacheKeyComponents) };
+                    _extraKeyParts = new[] { additionalKey };
                 }
             }
 
@@ -277,7 +292,7 @@ namespace Microsoft.Identity.Client.Cache.Items
 
         internal string TokenType { get; }
 
-        internal HashSet<string> ScopeSet { get; }
+        internal HashSet<string> ScopeSet { get; private set; }
 
         internal string ScopeString { get; }
 
