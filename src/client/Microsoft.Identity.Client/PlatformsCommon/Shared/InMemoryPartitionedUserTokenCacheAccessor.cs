@@ -136,7 +136,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             IdTokenCacheDictionary.TryGetValue(partitionKey, out var partition);
             if (partition != null &&
                 (partition.TryGetValue(accessTokenCacheItem.GetIdTokenItem(isClientIdCaseSensitive).CacheKey, out var idToken) ||
-                 (isClientIdCaseSensitive && partition.TryGetValue(accessTokenCacheItem.GetIdTokenItem().CacheKey, out idToken))))
+                 (isClientIdCaseSensitive && partition.TryGetValue(accessTokenCacheItem.GetIdTokenItem().CacheKey.ToLowerInvariant(), out idToken))))
             {
                 return idToken;
             }
