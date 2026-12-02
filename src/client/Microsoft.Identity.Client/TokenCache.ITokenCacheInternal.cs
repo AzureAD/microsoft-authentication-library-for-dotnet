@@ -614,8 +614,9 @@ namespace Microsoft.Identity.Client
                 return;
             }
 
-            var requestScopes = requestParams.Scope.Where(s =>
-                !OAuth2Value.ReservedScopes.Contains(s));
+            IEnumerable<string> requestScopes = requestParams.IsIdJagRequest
+                ? requestParams.Scope
+                : requestParams.Scope.Where(s => !OAuth2Value.ReservedScopes.Contains(s));
 
             tokenCacheItems.FilterWithLogging(
                 item =>

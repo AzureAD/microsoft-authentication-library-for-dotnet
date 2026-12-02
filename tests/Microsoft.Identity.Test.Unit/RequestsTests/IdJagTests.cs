@@ -139,6 +139,52 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task IdJagScopeRemainsInResponseAndPersistedCacheMetadataAsync(bool idJag)
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            byte[] serializedCache = null;
+            AttachSerializedCache(app, () => serializedCache, data => serializedCache = data);
+            string[] grantedScopes = idJag ? new[] { "agent.read" } : s_scopes;
+            var response = CreateResponse("metadata-token", Guid.NewGuid().ToString("N"), scopes: grantedScopes);
+            AddTokenResponse(httpManager, response,
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" }, idJag: idJag);
+            var body = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+                await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+            body["idjag_scope"] = JsonSerializer.SerializeToElement("agent.read");
+            response.Content.Dispose();
+            response.Content = new StringContent(JsonSerializer.Serialize(body));
+            var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code");
+            request.WithAdditionalCacheParameters(new[] { "idjag_scope" });
+            if (idJag)
+            {
+                request.WithIdJag(Audience);
+            }
+
+            var result = await request.ExecuteAsync().ConfigureAwait(false);
+
+            Assert.AreEqual("agent.read", result.AdditionalResponseParameters["idjag_scope"]);
+            CollectionAssert.AreEquivalent(grantedScopes, result.Scopes.ToArray());
+            var restarted = BuildApp(httpManager);
+            AttachSerializedCache(restarted, () => serializedCache, data => serializedCache = data);
+            var cachedRequest = restarted.AcquireTokenSilent(grantedScopes, result.Account);
+            cachedRequest.WithAdditionalCacheParameters(new[] { "idjag_scope" });
+            if (idJag)
+            {
+                cachedRequest.WithIdJag(Audience);
+            }
+
+            var cached = await cachedRequest.ExecuteAsync().ConfigureAwait(false);
+
+            Assert.AreEqual("metadata-token", cached.AccessToken);
+            Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual("agent.read", cached.AdditionalResponseParameters["idjag_scope"]);
+            CollectionAssert.AreEquivalent(grantedScopes, cached.Scopes.ToArray());
+        }
+
+        [TestMethod]
         [DataRow("agent.read")]
         [DataRow("")]
         public async Task GrantedDownstreamScopesControlCacheMatchingAsync(string grantedScope)
@@ -169,6 +215,85 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             Assert.AreEqual(TokenSource.IdentityProvider, expanded.AuthenticationResultMetadata.TokenSource);
             Assert.AreEqual("full-grant", expanded.AccessToken);
             CollectionAssert.AreEquivalent(s_scopes, expanded.Scopes.ToArray());
+        }
+
+        [TestMethod]
+        [DataRow(false, false, "openid")]
+        [DataRow(false, false, "profile")]
+        [DataRow(false, false, "offline_access")]
+        [DataRow(false, true, "openid")]
+        [DataRow(false, true, "profile")]
+        [DataRow(false, true, "offline_access")]
+        [DataRow(true, false, "openid")]
+        [DataRow(true, false, "profile")]
+        [DataRow(true, false, "offline_access")]
+        [DataRow(true, true, "openid")]
+        [DataRow(true, true, "profile")]
+        [DataRow(true, true, "offline_access")]
+        public async Task CachedGrantsRequireAllDownstreamScopesAsync(bool useObo, bool idJag, string additionalScope)
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            var assertion = new UserAssertion("validated-incoming-access-token");
+            string[] grantedScopes = { "agent.read" };
+            string[] requestedScopes = { "agent.read", additionalScope };
+            AddTokenResponse(httpManager, CreateResponse("cached-token", Guid.NewGuid().ToString("N"), scopes: grantedScopes),
+                new Dictionary<string, string>
+                {
+                    ["grant_type"] = useObo ? "urn:ietf:params:oauth:grant-type:jwt-bearer" : "authorization_code"
+                }, idJag: idJag, scopes: grantedScopes);
+            AuthenticationResult session;
+            if (useObo)
+            {
+                var request = app.AcquireTokenOnBehalfOf(grantedScopes, assertion);
+                if (idJag)
+                {
+                    request.WithIdJag(Audience);
+                }
+                session = await request.ExecuteAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                var request = app.AcquireTokenByAuthorizationCode(grantedScopes, "code");
+                if (idJag)
+                {
+                    request.WithIdJag(Audience);
+                }
+                session = await request.ExecuteAsync().ConfigureAwait(false);
+            }
+            if (idJag)
+            {
+                AddTokenResponse(httpManager, CreateResponse("expanded-grant", null, includeIdToken: false, scopes: requestedScopes),
+                    new Dictionary<string, string>
+                    {
+                        ["grant_type"] = useObo ? "urn:ietf:params:oauth:grant-type:jwt-bearer" : "refresh_token"
+                    }, scopes: requestedScopes);
+            }
+
+            AuthenticationResult result;
+            if (useObo)
+            {
+                var request = app.AcquireTokenOnBehalfOf(requestedScopes, assertion);
+                if (idJag)
+                {
+                    request.WithIdJag(Audience);
+                }
+                result = await request.ExecuteAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                var request = app.AcquireTokenSilent(requestedScopes, session.Account);
+                if (idJag)
+                {
+                    request.WithIdJag(Audience);
+                }
+                result = await request.ExecuteAsync().ConfigureAwait(false);
+            }
+
+            Assert.AreEqual(idJag ? "expanded-grant" : "cached-token", result.AccessToken);
+            Assert.AreEqual(idJag ? TokenSource.IdentityProvider : TokenSource.Cache, result.AuthenticationResultMetadata.TokenSource);
+            CollectionAssert.AreEquivalent(idJag ? requestedScopes : grantedScopes, result.Scopes.ToArray());
+            Assert.HasCount(1, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
         }
 
         [TestMethod]

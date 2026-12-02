@@ -104,8 +104,16 @@ namespace Microsoft.Identity.Client.OAuth2
         [JsonProperty(TokenResponseClaim.Scope)]
         public string Scope { get; set; }
 
+#if __MOBILE__
         [JsonProperty(TokenResponseClaim.IdJagScope)]
         public string IdJagScope { get; set; }
+#else
+        [JsonIgnore]
+        public string IdJagScope => ExtensionData is not null &&
+            ExtensionData.TryGetValue(TokenResponseClaim.IdJagScope, out JsonElement scope)
+                ? scope.GetString()
+                : null;
+#endif
 
         [JsonProperty(TokenResponseClaim.ClientInfo)]
         public string ClientInfo { get; set; }
