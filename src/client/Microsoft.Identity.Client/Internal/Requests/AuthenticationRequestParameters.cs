@@ -170,17 +170,22 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
             foreach (string key in parameterNames)
             {
-                if (string.Equals(key, "requested_token_type", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, OAuth2Parameter.GrantType, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, OAuth2Parameter.Scope, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, "idjag_scope", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, "idjag_resource", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, "audience", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(key, "resource", StringComparison.OrdinalIgnoreCase))
+                if (IsIdJagGrantParameter(key, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException("ID-JAG parameters cannot also be supplied as extra query parameters.");
                 }
             }
+        }
+
+        internal static bool IsIdJagGrantParameter(string key, StringComparison comparison)
+        {
+            return string.Equals(key, "requested_token_type", comparison) ||
+                string.Equals(key, OAuth2Parameter.GrantType, comparison) ||
+                string.Equals(key, OAuth2Parameter.Scope, comparison) ||
+                string.Equals(key, "idjag_scope", comparison) ||
+                string.Equals(key, "idjag_resource", comparison) ||
+                string.Equals(key, "audience", comparison) ||
+                string.Equals(key, "resource", comparison);
         }
 
         public bool PreferMsiV2 => _commonParameters.PreferMsiV2;

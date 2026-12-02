@@ -318,6 +318,79 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         [TestMethod]
+        [DataRow("AUDIENCE", false)]
+        [DataRow("AUDIENCE", true)]
+        [DataRow("RESOURCE", false)]
+        [DataRow("RESOURCE", true)]
+        [DataRow("REQUESTED_TOKEN_TYPE", false)]
+        [DataRow("REQUESTED_TOKEN_TYPE", true)]
+        [DataRow("Grant_Type", false)]
+        [DataRow("Grant_Type", true)]
+        [DataRow("SCOPE", false)]
+        [DataRow("SCOPE", true)]
+        [DataRow("IDJAG_SCOPE", false)]
+        [DataRow("IDJAG_SCOPE", true)]
+        [DataRow("IdJaG_ReSoUrCe", false)]
+        [DataRow("IdJaG_ReSoUrCe", true)]
+        public async Task MixedCaseReservedBodyParametersAreRejectedAsync(string parameter, bool useExtraBodyParameters)
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            var handler = AddTokenResponse(httpManager, CreateResponse("unexpected-grant", null),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" });
+            var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code").WithIdJag(Audience);
+            if (useExtraBodyParameters)
+            {
+                request.WithExtraBodyParameters(new Dictionary<string, string> { [parameter] = "conflicting-value" });
+            }
+            else
+            {
+                request.OnBeforeTokenRequest(data =>
+                {
+                    data.BodyParameters[parameter] = "conflicting-value";
+                    return Task.CompletedTask;
+                });
+            }
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => request.ExecuteAsync()).ConfigureAwait(false);
+
+            Assert.AreEqual("Token-request callbacks cannot change ID-JAG parameters or the underlying grant type.", error.Message);
+            Assert.IsNull(handler.ActualRequestMessage);
+            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
+            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
+            Assert.AreEqual(1, httpManager.QueueSize);
+            httpManager.ClearQueue();
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task UnrelatedBodyParametersRemainAllowedAsync(bool useExtraBodyParameters)
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            AddTokenResponse(httpManager, CreateResponse("callback-token", null),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code", ["diagnostic"] = "allowed" });
+            var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code").WithIdJag(Audience);
+            if (useExtraBodyParameters)
+            {
+                request.WithExtraBodyParameters(new Dictionary<string, string> { ["DIAGNOSTIC"] = "allowed" });
+            }
+            else
+            {
+                request.OnBeforeTokenRequest(data =>
+                {
+                    data.BodyParameters["DIAGNOSTIC"] = "allowed";
+                    return Task.CompletedTask;
+                });
+            }
+
+            var result = await request.ExecuteAsync().ConfigureAwait(false);
+
+            Assert.AreEqual("callback-token", result.AccessToken);
+        }
+
+        [TestMethod]
         [DataRow("audience=conflict")]
         [DataRow("resource=conflict")]
         [DataRow("requested_token_type=conflict")]

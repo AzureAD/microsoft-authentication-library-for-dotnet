@@ -257,7 +257,10 @@ namespace Microsoft.Identity.Client.OAuth2
                 {
                     _requestParams.ValidateIdJagQueryParameters(CoreHelpers.ParseKeyValueList(
                         data.RequestUri.Query.TrimStart('?'), '&', true, _requestParams.RequestContext).Keys);
-                    if (!data.BodyParameters.TryGetValue("requested_token_type", out string tokenType) ||
+                    if (data.BodyParameters.Keys.Any(key =>
+                            AuthenticationRequestParameters.IsIdJagGrantParameter(key, StringComparison.OrdinalIgnoreCase) &&
+                            !AuthenticationRequestParameters.IsIdJagGrantParameter(key, StringComparison.Ordinal)) ||
+                        !data.BodyParameters.TryGetValue("requested_token_type", out string tokenType) ||
                         !string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal) ||
                         data.BodyParameters.ContainsKey("audience") ||
                         data.BodyParameters.ContainsKey("resource") ||
