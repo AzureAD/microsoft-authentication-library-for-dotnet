@@ -1665,13 +1665,15 @@ namespace Microsoft.Identity.Client
         {
             if (account != null)
             {
-                if (IsClientIdCaseSensitive && HasCredentialsForOtherClient(account.HomeAccountId.Identifier))
+                string homeAccountId = account.HomeAccountId.Identifier;
+
+                if (IsClientIdCaseSensitive && HasCredentialsForOtherClient(homeAccountId))
                 {
                     return;
                 }
 
-                var accounts = Accessor.GetAllAccounts(account.HomeAccountId.Identifier);
-                accounts.RemoveAll(item => !(item.MatchesHomeAccountId(account.HomeAccountId.Identifier) &&
+                var accounts = Accessor.GetAllAccounts(homeAccountId);
+                accounts.RemoveAll(item => !(item.MatchesHomeAccountId(homeAccountId) &&
                                    item.PreferredUsername.Equals(account.Username, StringComparison.OrdinalIgnoreCase)));
 
                 foreach (MsalAccountCacheItem accountCacheItem in accounts)
