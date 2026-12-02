@@ -1665,8 +1665,19 @@ namespace Microsoft.Identity.Client
         {
             if (account != null)
             {
-                var accounts = Accessor.GetAllAccounts(account.HomeAccountId.Identifier);
-                accounts.RemoveAll(item => !(item.MatchesHomeAccountId(account.HomeAccountId.Identifier) &&
+                string homeAccountId = account.HomeAccountId.Identifier;
+                bool hasRemainingCredentials =
+                    Accessor.GetAllRefreshTokens(homeAccountId).Any(item => item.MatchesHomeAccountId(homeAccountId)) ||
+                    Accessor.GetAllAccessTokens(homeAccountId).Any(item => item.MatchesHomeAccountId(homeAccountId)) ||
+                    Accessor.GetAllIdTokens(homeAccountId).Any(item => item.MatchesHomeAccountId(homeAccountId));
+
+                if (hasRemainingCredentials)
+                {
+                    return;
+                }
+
+                var accounts = Accessor.GetAllAccounts(homeAccountId);
+                accounts.RemoveAll(item => !(item.MatchesHomeAccountId(homeAccountId) &&
                                    item.PreferredUsername.Equals(account.Username, StringComparison.OrdinalIgnoreCase)));
 
                 foreach (MsalAccountCacheItem accountCacheItem in accounts)

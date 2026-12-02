@@ -160,6 +160,38 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        public async Task RemovingGenericOidcAccount_PreservesDiscoveryForCaseDistinctClientAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var stores = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var upperApp = CreateApplication(http, true, "HighClient");
+            var upperCache = (TokenCache)upperApp.UserTokenCacheInternal;
+            upperCache.Accessor = CreateAccessor(stores);
+            var upperAccount = await SignInAsync(upperApp, http, "member").ConfigureAwait(false);
+
+            var lowerApp = CreateApplication(http, true, "highclient", discoveryAlreadyCached: true);
+            var lowerCache = (TokenCache)lowerApp.UserTokenCacheInternal;
+            lowerCache.Accessor = CreateAccessor(stores);
+            var lowerAccount = await SignInAsync(lowerApp, http, "member").ConfigureAwait(false);
+
+            // Act
+            await upperApp.RemoveAsync(upperAccount.Account).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual("highclient",
+                lowerCache.Accessor.GetAllRefreshTokens().Single().ClientId);
+            Assert.HasCount(1, lowerCache.Accessor.GetAllAccounts());
+            var accounts = await lowerApp.GetAccountsAsync().ConfigureAwait(false);
+            Assert.HasCount(1, accounts);
+            Assert.AreEqual(lowerAccount.Account.HomeAccountId.Identifier,
+                accounts.Single().HomeAccountId.Identifier);
+            var discoveredAccount = await lowerApp.GetAccountAsync(
+                lowerAccount.Account.HomeAccountId.Identifier).ConfigureAwait(false);
+            Assert.IsNotNull(discoveredAccount);
+        }
+
+        [TestMethod]
         [DataRow(true, "HighClient", "HighClient", true)]
         [DataRow(true, "HighClient", "highclient", false)]
         [DataRow(true, "highclient", "highclient", true)]
