@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Castle.Core.Internal;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Client.ApiConfig.Parameters;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Cache;
 using Microsoft.Identity.Client.Cache.Items;
@@ -43,6 +44,83 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             _homeAccountId = ClientInfo.CreateFromJson(_clientInfo).ToAccountIdentifier();
 
             base.TestInitialize();
+        }
+
+        [DataTestMethod]
+        [DataRow(true, null, "plain", false)]
+        [DataRow(true, "", "plain", false)]
+        [DataRow(true, "A", "A", false)]
+        [DataRow(true, "B", null, false)]
+        [DataRow(false, null, null, false)]
+        [DataRow(false, "", null, false)]
+        [DataRow(false, "A", "A", false)]
+        [DataRow(true, null, null, true)]
+        public async Task BridgeOboComponentMatchingAsync(
+            bool includePlain, string requestComponent, string expectedSecret, bool duplicatePlain)
+        {
+            // Arrange: simulate serialized entries retained by a newer writer.
+            using (var harness = CreateTestHarness())
+            {
+                ITokenCacheInternal cache = new TokenCache(harness.ServiceBundle, false);
+                string assertionHash = harness.ServiceBundle.PlatformProxy.CryptographyManager
+                    .CreateBase64UrlEncodedSha256Hash("bridge-assertion");
+                var attributed = new SortedList<string, string> { { "extra_client_assertion_claims", "A" } };
+                void AddToken(string secret, string scopes, SortedList<string, string> components)
+                {
+                    cache.Accessor.SaveAccessToken(new MsalAccessTokenCacheItem(
+                        TestConstants.ProductionPrefNetworkEnvironment,
+                        TestConstants.ClientId, scopes, TestConstants.Utid, secret,
+                        DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddHours(2),
+                        _clientInfo, _homeAccountId, oboCacheKey: assertionHash, cacheKeyComponents: components));
+                }
+
+                AddToken("A", TestConstants.s_scope.AsSingleString(), attributed);
+                if (includePlain)
+                {
+                    AddToken("plain", TestConstants.s_scope.AsSingleString(), null);
+                }
+                if (duplicatePlain)
+                {
+                    AddToken("another-plain", TestConstants.s_scope.AsSingleString() + " extra-scope", null);
+                }
+
+                SortedList<string, string> requested = requestComponent == null
+                    ? null
+                    : new SortedList<string, string>();
+                if (!string.IsNullOrEmpty(requestComponent))
+                {
+                    requested.Add("extra_client_assertion_claims", requestComponent);
+                }
+                var request = new AuthenticationRequestParameters(
+                    harness.ServiceBundle, cache,
+                    new AcquireTokenCommonParameters
+                    {
+                        Scopes = TestConstants.s_scope,
+                        ApiId = ApiEvent.ApiIds.AcquireTokenOnBehalfOf
+                    },
+                    new RequestContext(harness.ServiceBundle, Guid.NewGuid(), null)
+                    {
+                        ApiEvent = new ApiEvent(Guid.NewGuid())
+                    },
+                    Authority.CreateAuthority(TestConstants.AuthorityTestTenant),
+                    cacheKeyComponents: requested)
+                {
+                    UserAssertion = new UserAssertion("bridge-assertion")
+                };
+
+                // Act / Assert
+                if (duplicatePlain)
+                {
+                    var exception = await Assert.ThrowsExceptionAsync<MsalClientException>(
+                        () => cache.FindAccessTokenAsync(request)).ConfigureAwait(false);
+                    Assert.AreEqual("multiple_matching_tokens_detected", exception.ErrorCode);
+                }
+                else
+                {
+                    var result = await cache.FindAccessTokenAsync(request).ConfigureAwait(false);
+                    Assert.AreEqual(expectedSecret, result?.Secret);
+                }
+            }
         }
 
         [DataTestMethod]
