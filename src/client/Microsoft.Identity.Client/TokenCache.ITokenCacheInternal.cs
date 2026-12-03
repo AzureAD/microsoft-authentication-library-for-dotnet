@@ -499,7 +499,12 @@ namespace Microsoft.Identity.Client
 
         private void FilterTokensByAdditionalKeyComponents(List<MsalAccessTokenCacheItem> accessTokens, AuthenticationRequestParameters requestParams)
         {
-            if (requestParams.CacheKeyComponents != null)
+            bool requestHasComponents =
+                requestParams.CacheKeyComponents != null &&
+                requestParams.CacheKeyComponents.Count > 0;
+            int countBeforeFilter = accessTokens.Count;
+
+            if (requestHasComponents)
             {
                 accessTokens.FilterWithLogging(item =>
                     item.AdditionalCacheKeyComponents != null &&
@@ -507,10 +512,19 @@ namespace Microsoft.Identity.Client
                     requestParams.RequestContext.Logger,
                     "Filtering by additional key components");
 
-                if (accessTokens.Count == 0)
-                {
-                    requestParams.RequestContext.Logger.Verbose(() => "No tokens found that match the provided key components. ");
-                }
+            }
+            else
+            {
+                accessTokens.FilterWithLogging(item =>
+                    item.AdditionalCacheKeyComponents == null ||
+                    item.AdditionalCacheKeyComponents.Count == 0,
+                    requestParams.RequestContext.Logger,
+                    "Filtering out tokens that have additional key components");
+            }
+
+            if (countBeforeFilter > 0 && accessTokens.Count == 0)
+            {
+                requestParams.RequestContext.Logger.Verbose(() => "No tokens found that match the additional key components filter. ");
             }
         }
 
