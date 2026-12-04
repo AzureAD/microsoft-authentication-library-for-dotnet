@@ -492,6 +492,12 @@ namespace Microsoft.Identity.Client
 
             ValidateAndUpdateRegion();
 
+            if (Config.ClientCredential is SigningProviderClientCredential && Config.AppTokenProvider is not null)
+            {
+                throw new MsalClientException(MsalError.InvalidCredentialMaterial,
+                    "A signing provider cannot be combined with an application token provider.");
+            }
+
             // SendCertificateOverMtls is only supported with certificate-based credentials
             // (both static WithCertificate(X509Certificate2, ...) and dynamic WithCertificate(Func<...>, ...)).
             if (Config.CertificateOptions?.SendCertificateOverMtls == true

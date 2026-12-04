@@ -162,6 +162,66 @@ namespace Microsoft.Identity.Client.Internal
             }
         }
 
+        internal string CreateProviderSigningInput(string algorithm, byte[] certificate, bool sendX5C)
+        {
+            string header;
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = new Utf8JsonWriter(stream))
+                using (var sha256 = SHA256.Create())
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("alg", algorithm);
+                    writer.WriteString("typ", "JWT");
+                    writer.WriteString("x5t#S256", Base64UrlHelpers.Encode(sha256.ComputeHash(certificate)));
+                    if (sendX5C)
+                    {
+                        writer.WriteStartArray("x5c");
+                        writer.WriteStringValue(Convert.ToBase64String(certificate));
+                        writer.WriteEndArray();
+                    }
+                    writer.WriteEndObject();
+                }
+                header = Base64UrlHelpers.Encode(stream.ToArray());
+            }
+
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = new Utf8JsonWriter(stream))
+                {
+                    long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    writer.WriteStartObject();
+                    writer.WriteString("aud", _audience);
+                    writer.WriteString("iss", _clientId);
+                    writer.WriteString("sub", _clientId);
+                    writer.WriteNumber("nbf", now);
+                    writer.WriteNumber("exp", now + JwtToAadLifetimeInSeconds);
+                    writer.WriteString("jti", Guid.NewGuid().ToString());
+                    if (!string.IsNullOrWhiteSpace(_claimsToSignJson))
+                    {
+                        using (JsonDocument claims = JsonDocument.Parse(_claimsToSignJson))
+                        {
+                            var names = new HashSet<string>(StringComparer.Ordinal)
+                            {
+                                "aud", "iss", "sub", "nbf", "exp", "jti"
+                            };
+                            foreach (JsonProperty property in claims.RootElement.EnumerateObject())
+                            {
+                                if (!names.Add(property.Name))
+                                {
+                                    throw new MsalClientException(MsalError.InvalidClientAssertion,
+                                        "Extra assertion claims must not duplicate or replace protocol-owned claims.");
+                                }
+                                property.WriteTo(writer);
+                            }
+                        }
+                    }
+                    writer.WriteEndObject();
+                }
+                return string.Concat(header, ".", Base64UrlHelpers.Encode(stream.ToArray()));
+            }
+        }
+
         private string SignToken(
             string token,
             X509Certificate2 certificate,

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <KeySigningPrototypeVersion Condition="'$(KeySigningPrototypeVersion)' == ''">4.61.0-keysigning.local</KeySigningPrototypeVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Identity.Client" Version="$(KeySigningPrototypeVersion)" />
+    <PackageReference Update="Microsoft.VisualStudio.Threading.Analyzers" Version="17.12.19" />
+    <Compile Include="..\..\Microsoft.Identity.Test.KeySigning\ControlledTransport.cs" Link="ControlledTransport.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+</Project>

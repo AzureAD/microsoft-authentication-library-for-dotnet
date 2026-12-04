@@ -1,0 +1,7 @@
+Microsoft.Identity.Client.Extensibility.ClientAssertionSigningCredential
+Microsoft.Identity.Client.Extensibility.ClientAssertionSigningCredential.Algorithm.get -> string
+Microsoft.Identity.Client.Extensibility.ClientAssertionSigningCredential.Certificate.get -> byte[]
+Microsoft.Identity.Client.Extensibility.ClientAssertionSigningCredential.ClientAssertionSigningCredential(string algorithm, byte[] certificate, string credentialVersion, System.Func<byte[], System.Threading.CancellationToken, System.Threading.Tasks.Task<byte[]>> signAsync, System.Action release = null) -> void
+Microsoft.Identity.Client.Extensibility.ClientAssertionSigningCredential.CredentialVersion.get -> string
+Microsoft.Identity.Client.Extensibility.ClientAssertionSigningCredential.Dispose() -> void
+static Microsoft.Identity.Client.Extensibility.ConfidentialClientApplicationBuilderExtensions.WithClientAssertionSigningProvider(this Microsoft.Identity.Client.ConfidentialClientApplicationBuilder builder, System.Func<Microsoft.Identity.Client.AssertionRequestOptions, System.Threading.Tasks.Task<Microsoft.Identity.Client.Extensibility.ClientAssertionSigningCredential>> provider, Microsoft.Identity.Client.AppConfig.CertificateOptions certificateOptions = null) -> Microsoft.Identity.Client.ConfidentialClientApplicationBuilder

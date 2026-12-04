@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <KeySigningPrototypeVersion Condition="'$(KeySigningPrototypeVersion)' == ''">4.61.0-keysigning.local</KeySigningPrototypeVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Identity.Client" Version="$(KeySigningPrototypeVersion)" />
+    <PackageReference Update="Microsoft.VisualStudio.Threading.Analyzers" Version="17.12.19" />
+  </ItemGroup>
+</Project>

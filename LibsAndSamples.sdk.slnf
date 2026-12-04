@@ -33,6 +33,9 @@
       "tests/devapps/MacConsoleAppWithBroker/MacConsoleAppWithBroker.csproj",
       "tests/devapps/WinUI3PackagedSampleApp/WinUI3PackagedSampleApp.csproj",
       "src/client/Microsoft.Identity.Client.KeyAttestation/Microsoft.Identity.Client.KeyAttestation.csproj",
+      "src/client/Microsoft.Identity.Client.KeySigning/Microsoft.Identity.Client.KeySigning.csproj",
+      "src/client/Microsoft.Identity.Client.KeySigning.DotNet/Microsoft.Identity.Client.KeySigning.DotNet.csproj",
+      "tests/Microsoft.Identity.Test.KeySigning/Microsoft.Identity.Test.KeySigning.csproj",
       "src/client/Microsoft.Identity.Lab.Api/Microsoft.Identity.Lab.Api.csproj",
       "tests/Microsoft.Identity.Test.Common/Microsoft.Identity.Test.Common.csproj"
     ]
