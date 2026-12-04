@@ -1,17 +1,24 @@
 parameters:
   BuildConfiguration: 'Release'
-  TargetFramework:   'net8.0'
+  TargetFramework:   'net10.0'
 
 steps:
 
-# Ensure the exact SDK is available on the agent
+# Ensure the SDK is available on the agent
 - task: UseDotNet@2
-  displayName: 'Install .NET SDK 8.0.424'
+  displayName: 'Install .NET 10 SDK'
   inputs:
     packageType: 'sdk'
-    version: '8.0.424'
+    version: '10.0.x'
     includePreviewVersions: false
     performMultiLevelLookup: true
+
+- ${{ if eq(parameters.TargetFramework, 'net8.0') }}:
+  - task: UseDotNet@2
+    displayName: 'Install .NET 8 runtime for retained-target E2E tests'
+    inputs:
+      packageType: runtime
+      version: 8.x
 
 # Restore 
 - task: DotNetCoreCLI@2
@@ -20,7 +27,6 @@ steps:
     command: restore
     projects: tests/Microsoft.Identity.Test.E2E/Microsoft.Identity.Test.E2E.MSI.csproj
     restoreArguments: >
-      /p:RestoreTargetFrameworks=net8.0
       /p:INCLUDE_MOBILE_AND_LEGACY_TFM=
 
 # Build 
@@ -30,16 +36,16 @@ steps:
     command: build
     projects: tests/Microsoft.Identity.Test.E2E/Microsoft.Identity.Test.E2E.MSI.csproj
     arguments: >
-      --configuration $(BuildConfiguration)
-      --framework net8.0
+      --configuration ${{ parameters.BuildConfiguration }}
+      --framework ${{ parameters.TargetFramework }}
       /p:INCLUDE_MOBILE_AND_LEGACY_TFM=
 
 # Test
 - task: VSTest@2
-  displayName: Run Managed Identity E2E Tests - IMDSv2 (.NET)
+  displayName: 'Run Managed Identity E2E Tests - IMDSv2 (${{ parameters.TargetFramework }})'
   inputs:
     testSelector: testAssemblies
-    testAssemblyVer2: '**/Microsoft.Identity.Test.E2E/bin/${{ parameters.BuildConfiguration }}/**/Microsoft.Identity.Test.E2E.MSI.dll'
+    testAssemblyVer2: '**/Microsoft.Identity.Test.E2E/bin/${{ parameters.BuildConfiguration }}/${{ parameters.TargetFramework }}/Microsoft.Identity.Test.E2E.MSI.dll'
     searchFolder: '$(System.DefaultWorkingDirectory)'
     runTestsInIsolation: true
     rerunFailedTests: true

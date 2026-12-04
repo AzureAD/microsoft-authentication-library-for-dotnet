@@ -325,10 +325,10 @@ namespace Microsoft.Identity.Test.Unit
             public bool ThrowOnSigning { get; set; }
 
             public override string CreateClientAssertion(
-                string payload, X509Certificate2 certificate, string algorithm, IDictionary<string, object> headerClaims)
+                string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims)
             {
                 SigningAttempts++;
-                Algorithm = algorithm;
+                Algorithm = signingProfile.Algorithm;
                 Headers = headerClaims;
                 if (ThrowOnSigning)
                 {

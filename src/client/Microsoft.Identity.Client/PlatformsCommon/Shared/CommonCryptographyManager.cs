@@ -21,6 +21,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
     [Preserve(AllMembers = true)]
     internal class CommonCryptographyManager : ICryptographyManager
     {
+        private const int MaxTokenLength = 65536;
         private static readonly ConcurrentDictionary<string, RSA> s_certificateToRsaMap = new ConcurrentDictionary<string, RSA>();
         private static readonly int s_maximumMapSize = 1000;
 
@@ -74,30 +75,15 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         }
 
         public virtual string CreateClientAssertion(
-            string payload, X509Certificate2 certificate, string algorithm, IDictionary<string, object> headerClaims)
+            string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims)
         {
-            if (payload is null)
-            {
-                throw new ArgumentNullException(nameof(payload));
-            }
-
-            if (certificate is null)
-            {
-                throw new ArgumentNullException(nameof(certificate));
-            }
-
-            if (headerClaims is null)
-            {
-                throw new ArgumentNullException(nameof(headerClaims));
-            }
-
             string encodedHeader;
             using (var stream = new MemoryStream())
             {
                 using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
                 {
                     writer.WriteStartObject();
-                    writer.WriteString("alg", algorithm);
+                    writer.WriteString("alg", signingProfile.Algorithm);
                     foreach (var header in headerClaims)
                     {
                         writer.WriteString(header.Key, (string)header.Value);
@@ -109,32 +95,18 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             }
 
             string token = string.Concat(encodedHeader, ".", Base64UrlHelpers.EncodeString(payload));
-            byte[] signature = SignClientAssertion(token, certificate, algorithm);
+            if (token.Length > MaxTokenLength)
+            {
+                throw new MsalClientException(MsalError.EncodedTokenTooLong);
+            }
+
+            byte[] signature = signingProfile.SignData(this, token, certificate);
             return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
         }
 
-        private byte[] SignClientAssertion(string message, X509Certificate2 certificate, string algorithm)
+        internal static byte[] SignWithEcdsaCertificate(
+            string message, X509Certificate2 certificate, HashAlgorithmName hashAlgorithm, int signatureSize)
         {
-            switch (algorithm)
-            {
-                case "PS256":
-                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pss);
-                case "RS256":
-                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pkcs1);
-                case "ML-DSA-44":
-                case "ML-DSA-65":
-                case "ML-DSA-87":
-                    return SignWithMlDsaPrivateKey(message, certificate, algorithm);
-            }
-
-            HashAlgorithmName hashAlgorithm = algorithm switch
-            {
-                "ES256" => HashAlgorithmName.SHA256,
-                "ES384" => HashAlgorithmName.SHA384,
-                "ES512" => HashAlgorithmName.SHA512,
-                _ => throw new ArgumentException("Unsupported client assertion signing algorithm.", nameof(algorithm))
-            };
-
             using (ECDsa ecdsa = certificate.GetECDsaPrivateKey())
             {
                 if (ecdsa is null)
@@ -142,13 +114,29 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                     throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ECDSA private key is required to sign the client assertion.");
                 }
 
-                // ECDsa.SignData uses the fixed-width IEEE P1363 format required by JOSE.
-                return ecdsa.SignData(Encoding.UTF8.GetBytes(message), hashAlgorithm);
+                return SignWithEcdsa(ecdsa, message, hashAlgorithm, signatureSize);
             }
         }
 
+        internal static byte[] SignWithEcdsa(ECDsa ecdsa, string message, HashAlgorithmName hashAlgorithm, int signatureSize)
+        {
+            byte[] data = Encoding.UTF8.GetBytes(message);
+#if NET8_0_OR_GREATER
+            byte[] signature = ecdsa.SignData(data, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+#else
+            // The legacy byte-array ECDsa APIs return IEEE P1363, not DER.
+            byte[] signature = ecdsa.SignData(data, hashAlgorithm);
+#endif
+            if (signature.Length != signatureSize)
+            {
+                throw new CryptographicException("The ECDSA provider did not return a fixed-width JOSE signature.");
+            }
+
+            return signature;
+        }
+
 #pragma warning disable SYSLIB5006 // The BCL backport marks its ML-DSA APIs as experimental.
-        private static byte[] SignWithMlDsaPrivateKey(string message, X509Certificate2 certificate, string algorithm)
+        internal static byte[] SignWithMlDsaPrivateKey(string message, X509Certificate2 certificate, string algorithm)
         {
             if (!certificate.HasPrivateKey)
             {
@@ -183,6 +171,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         }
 #pragma warning restore SYSLIB5006
 
+        /// <remarks>RSA signing shared by application assertions and the RS256 device-authentication protocol.</remarks>
         public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
         {
             // MSAL used to check min key size by looking at certificate.GetRSAPublicKey().KeySize
@@ -245,7 +234,11 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             try
             {
                 byte[] certBytes = Convert.FromBase64String(rawCertificate);
+#if NET9_0_OR_GREATER
+                certificate = X509CertificateLoader.LoadCertificate(certBytes);
+#else
                 certificate = new X509Certificate2(certBytes);
+#endif
             }
             catch (FormatException ex)
             {

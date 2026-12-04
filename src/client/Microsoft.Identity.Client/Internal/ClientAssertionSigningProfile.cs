@@ -6,32 +6,50 @@ using System.Collections.Generic;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
+using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
+using Microsoft.Identity.Client.PlatformsCommon.Shared;
 using Microsoft.Identity.Client.Utils;
 
 namespace Microsoft.Identity.Client.Internal
 {
     internal class ClientAssertionSigningProfile
     {
-        private readonly bool _useSha256Thumbprint;
+        private const string RsaPublicKeyOid = "1.2.840.113549.1.1.1"; // rsaEncryption (RSA public key).
+        private const string EcPublicKeyOid = "1.2.840.10045.2.1"; // id-ecPublicKey (elliptic-curve public key).
+        private const string MlDsa44PublicKeyOid = "2.16.840.1.101.3.4.3.17";
+        private const string MlDsa65PublicKeyOid = "2.16.840.1.101.3.4.3.18";
+        private const string MlDsa87PublicKeyOid = "2.16.840.1.101.3.4.3.19";
+        private const string P256CurveOid = "1.2.840.10045.3.1.7";
+        private const string P384CurveOid = "1.3.132.0.34";
+        private const string P521CurveOid = "1.3.132.0.35";
 
-        private ClientAssertionSigningProfile(string algorithm, bool useSha256Thumbprint = true)
+        private readonly bool _useX5TS256ClaimInHeader;
+        private readonly Func<ICryptographyManager, string, X509Certificate2, byte[]> _signer;
+
+        private ClientAssertionSigningProfile(
+            string algorithm,
+            Func<ICryptographyManager, string, X509Certificate2, byte[]> signer,
+            bool useX5TS256ClaimInHeader = true)
         {
             Algorithm = algorithm;
-            _useSha256Thumbprint = useSha256Thumbprint;
+            _signer = signer;
+            _useX5TS256ClaimInHeader = useX5TS256ClaimInHeader;
         }
 
         public string Algorithm { get; }
 
-        public static ClientAssertionSigningProfile Resolve(X509Certificate2 certificate, bool useSha2AndPss)
+        public static ClientAssertionSigningProfile Resolve(X509Certificate2 certificate, bool useRsaPssAndSha256Thumbprint)
         {
             return certificate.PublicKey.Oid.Value switch
             {
-                "1.2.840.113549.1.1.1" => RsaSigningProfile.Resolve(useSha2AndPss),
-                "1.2.840.10045.2.1" => ResolveEc(certificate),
-                "2.16.840.1.101.3.4.3.17" => new ClientAssertionSigningProfile("ML-DSA-44"),
-                "2.16.840.1.101.3.4.3.18" => new ClientAssertionSigningProfile("ML-DSA-65"),
-                "2.16.840.1.101.3.4.3.19" => new ClientAssertionSigningProfile("ML-DSA-87"),
+                RsaPublicKeyOid => RsaSigningProfile.Resolve(useRsaPssAndSha256Thumbprint),
+                EcPublicKeyOid => ResolveEc(certificate),
+                MlDsa44PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-44",
+                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-44")),
+                MlDsa65PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-65",
+                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-65")),
+                MlDsa87PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-87",
+                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-87")),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,
                     "The certificate key algorithm is not supported for client assertions.")
@@ -40,16 +58,39 @@ namespace Microsoft.Identity.Client.Internal
 
         private static ClientAssertionSigningProfile ResolveEc(X509Certificate2 certificate)
         {
-            // Named-curve identity matters: unrelated curves can have the same key size.
-            var reader = new AsnReader(certificate.PublicKey.EncodedParameters.RawData, AsnEncodingRules.DER);
-            string curve = reader.ReadObjectIdentifier();
-            reader.ThrowIfNotEmpty();
+            string curve;
+            try
+            {
+                // Named-curve identity matters: unrelated curves can have the same key size.
+                var reader = new AsnReader(certificate.PublicKey.EncodedParameters.RawData, AsnEncodingRules.DER);
+                curve = reader.ReadObjectIdentifier();
+                reader.ThrowIfNotEmpty();
+            }
+            catch (AsnContentException ex)
+            {
+                throw new MsalClientException(MsalError.InvalidClientAssertion,
+                    "ECDSA client assertions require named NIST curve parameters. Explicit or malformed EC parameters are not supported.", ex);
+            }
+
+            foreach (X509Extension extension in certificate.Extensions)
+            {
+                if (extension is X509KeyUsageExtension usage &&
+                    (usage.KeyUsages & X509KeyUsageFlags.KeyAgreement) != 0 &&
+                    (usage.KeyUsages & (X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation)) == 0)
+                {
+                    throw new MsalClientException(MsalError.InvalidClientAssertion,
+                        "An ECDH-only certificate cannot sign client assertions. Supply an ECDSA signing certificate.");
+                }
+            }
 
             return curve switch
             {
-                "1.2.840.10045.3.1.7" => new ClientAssertionSigningProfile("ES256"),
-                "1.3.132.0.34" => new ClientAssertionSigningProfile("ES384"),
-                "1.3.132.0.35" => new ClientAssertionSigningProfile("ES512"),
+                P256CurveOid => new ClientAssertionSigningProfile("ES256",
+                    (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA256, 64)),
+                P384CurveOid => new ClientAssertionSigningProfile("ES384",
+                    (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA384, 96)),
+                P521CurveOid => new ClientAssertionSigningProfile("ES512",
+                    (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA512, 132)),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,
                     "Client assertions support only the P-256, P-384 and P-521 elliptic curves.")
@@ -61,12 +102,17 @@ namespace Microsoft.Identity.Client.Internal
             return createAssertion(this);
         }
 
+        public byte[] SignData(ICryptographyManager cryptographyManager, string message, X509Certificate2 certificate)
+        {
+            return _signer(cryptographyManager, message, certificate);
+        }
+
         public IDictionary<string, object> CreateHeaderClaims(X509Certificate2 certificate, bool sendX5C)
         {
             var headers = new Dictionary<string, object>(StringComparer.Ordinal)
             {
                 { "typ", "JWT" },
-                { _useSha256Thumbprint ? "x5t#S256" : "x5t", ComputeThumbprint(certificate) }
+                { _useX5TS256ClaimInHeader ? "x5t#S256" : "x5t", ComputeThumbprint(certificate) }
             };
 
             if (sendX5C)
@@ -77,37 +123,23 @@ namespace Microsoft.Identity.Client.Internal
             return headers;
         }
 
-        public void ValidateTokenSize(string payload, IDictionary<string, object> headers)
-        {
-            // These generated header names/values are unescaped ASCII strings. Count their
-            // compact JSON without serializing the header a second time in the JWT backend.
-            long headerLength = "{\"alg\":\"\"}".Length + Algorithm.Length;
-            foreach (var header in headers)
-            {
-                headerLength += ",\"\":\"\"".Length + header.Key.Length + ((string)header.Value).Length;
-            }
-
-            long encodedHeaderLength = (headerLength * 4 + 2) / 3;
-            long encodedPayloadLength = ((long)Encoding.UTF8.GetByteCount(payload) * 4 + 2) / 3;
-            if (encodedHeaderLength + encodedPayloadLength + 1 > 65536)
-            {
-                throw new MsalClientException(MsalError.EncodedTokenTooLong);
-            }
-        }
-
         private string ComputeThumbprint(X509Certificate2 certificate)
         {
             try
             {
-                if (!_useSha256Thumbprint)
+                if (!_useX5TS256ClaimInHeader)
                 {
                     return Base64UrlHelpers.Encode(certificate.GetCertHash());
                 }
 
+#if NET8_0_OR_GREATER
+                return Base64UrlHelpers.Encode(certificate.GetCertHash(HashAlgorithmName.SHA256));
+#else
                 using (var hasher = SHA256.Create())
                 {
                     return Base64UrlHelpers.Encode(hasher.ComputeHash(certificate.RawData));
                 }
+#endif
             }
             catch (CryptographicException ex)
             {
@@ -117,16 +149,19 @@ namespace Microsoft.Identity.Client.Internal
 
         private sealed class RsaSigningProfile : ClientAssertionSigningProfile
         {
-            private static readonly ClientAssertionSigningProfile s_legacy = new ClientAssertionSigningProfile("RS256", false);
+            private static readonly ClientAssertionSigningProfile s_legacy = new ClientAssertionSigningProfile("RS256",
+                (crypto, message, cert) => crypto.SignWithCertificate(message, cert, RSASignaturePadding.Pkcs1),
+                useX5TS256ClaimInHeader: false);
             private static readonly RsaSigningProfile s_modern = new RsaSigningProfile();
 
-            private RsaSigningProfile() : base("PS256")
+            private RsaSigningProfile() : base("PS256",
+                (crypto, message, cert) => crypto.SignWithCertificate(message, cert, RSASignaturePadding.Pss))
             {
             }
 
-            public static ClientAssertionSigningProfile Resolve(bool useSha2AndPss)
+            public static ClientAssertionSigningProfile Resolve(bool useRsaPssAndSha256Thumbprint)
             {
-                return useSha2AndPss ? s_modern : s_legacy;
+                return useRsaPssAndSha256Thumbprint ? s_modern : s_legacy;
             }
 
             public override string Sign(Func<ClientAssertionSigningProfile, string> createAssertion)

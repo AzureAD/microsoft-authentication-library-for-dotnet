@@ -246,7 +246,7 @@ namespace Microsoft.Identity.Test.Unit
                 "CN=Token size test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
                 .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
             {
-                var crypto = new TestCryptographyManager();
+                var crypto = new SigningTrackingCryptographyManager();
                 string baseline = new JsonWebToken(crypto, TestConstants.ClientId, "aud", "{}")
                     .Sign(certificate, sendX5C, useSha2AndPss);
                 int headerLength = baseline.IndexOf('.') + 1;
@@ -364,6 +364,18 @@ namespace Microsoft.Identity.Test.Unit
             }
         }
 
+        private sealed class SigningTrackingCryptographyManager : CommonCryptographyManager
+        {
+            public int SigningAttempts { get; private set; }
+
+            public override byte[] SignWithCertificate(
+                string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
+            {
+                SigningAttempts++;
+                return base.SignWithCertificate(message, certificate, signaturePadding);
+            }
+        }
+
         private sealed class TestCryptographyManager : CommonCryptographyManager
         {
             public int SigningAttempts { get; private set; }
@@ -371,7 +383,7 @@ namespace Microsoft.Identity.Test.Unit
             public bool ThrowOnSigning { get; set; }
 
             public override string CreateClientAssertion(
-                string payload, X509Certificate2 certificate, string algorithm, IDictionary<string, object> headerClaims)
+                string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims)
             {
                 SigningAttempts++;
                 if (ThrowOnSigning)
@@ -379,7 +391,7 @@ namespace Microsoft.Identity.Test.Unit
                     throw new CryptographicException("Signing failed.");
                 }
 
-                return base.CreateClientAssertion(payload, certificate, algorithm, headerClaims);
+                return base.CreateClientAssertion(payload, certificate, signingProfile, headerClaims);
             }
         }
     }

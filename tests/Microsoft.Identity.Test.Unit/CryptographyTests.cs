@@ -13,7 +13,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.Identity.Test.Unit
 {
     [TestClass]
-    [DeploymentItem(@"Resources\testCert.crtfile")]
+    [DeploymentItem("Resources/testCert.crtfile")]
     public class CryptographyTests : TestBase
     {
         [TestMethod]
