@@ -32,7 +32,7 @@ internal static class Program
                 RSASignaturePadding.Pkcs1).CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1)))
             using (X509Certificate2 certificate = PublicOnly(issued))
             {
-                await Run(KeySigningProviders.ForRsa(certificate, key, "PS256", "rsa-version-1"),
+                await Run(certificate, KeySigningProviders.ForRsa(certificate, key, "PS256", "rsa-version-1"),
                     "PS256", (input, signature) => key.VerifyData(input, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pss)).ConfigureAwait(false);
             }
         }
@@ -43,7 +43,7 @@ internal static class Program
                 .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1)))
             using (X509Certificate2 certificate = PublicOnly(issued))
             {
-                await Run(ExternalEcdsaProvider.Create(certificate, key), "ES256",
+                await Run(certificate, ExternalEcdsaProvider.Create(certificate, key), "ES256",
                     (input, signature) => key.VerifyData(input, signature, HashAlgorithmName.SHA256)).ConfigureAwait(false);
             }
         }
@@ -52,7 +52,7 @@ internal static class Program
             using (X509Certificate2 certificate = CreateMlDsaCertificate())
             using (MLDsa publicKey = certificate.GetMLDsaPublicKey())
             {
-                await Run(DotNetMlDsaSigningProviders.ForCertificate(certificate, "ML-DSA-65", "ml-dsa-version-1"),
+                await Run(certificate, DotNetMlDsaSigningProviders.ForCertificate(certificate, "ML-DSA-65", "ml-dsa-version-1"),
                     "ML-DSA-65", (input, signature) => publicKey.VerifyData(input, signature, Array.Empty<byte>())).ConfigureAwait(false);
             }
         }
@@ -62,13 +62,13 @@ internal static class Program
         }
     }
 
-    private static async Task Run(Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> provider,
+    private static async Task Run(X509Certificate2 certificate, Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> provider,
         string algorithm, Func<byte[], byte[], bool> verify)
     {
         using (var transport = new ControlledTransport())
         {
-            var app = transport.Builder().WithClientAssertionSigningProvider(provider,
-                new CertificateOptions { SendX5C = true }).Build();
+            var app = transport.Builder().WithCertificate(certificate, signingProvider: provider,
+                certificateOptions: new CertificateOptions { SendX5C = true }).Build();
             await app.AcquireTokenForClient(ControlledTransport.Scopes).ExecuteAsync().ConfigureAwait(false);
             string assertion = transport.Assertions.Single();
             string[] parts = assertion.Split('.');

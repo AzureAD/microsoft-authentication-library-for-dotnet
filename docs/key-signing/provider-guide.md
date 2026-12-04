@@ -4,8 +4,39 @@
 
 Register a
 `Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>>` through
-`WithClientAssertionSigningProvider`. Do not first call `WithCertificate`, which
-intentionally preserves its legacy attached-private-key validation.
+the provider-aware `WithCertificate` extensions. For a fixed public credential:
+
+```csharp
+builder.WithCertificate(certificate, signingProvider: provider,
+    certificateOptions: new CertificateOptions { SendX5C = true });
+```
+
+Do not first call legacy `WithCertificate(certificate)`, which intentionally
+preserves its attached-private-key validation. Registration validates all
+arguments/options before changing builder configuration; the last credential
+setter wins. SendX5C is supported, while mTLS and certificate-associated caching
+remain explicit errors. No new full-chain or FMI support is implied.
+
+The supplied certificate is authoritative. MSAL captures its public DER and
+rejects a resolved lease with a different leaf before invoking the assertion
+signer or sending token HTTP, disposing that lease. Equality means identical
+leaf DER, not just the same public key, and is not proof of private-key ownership.
+Do not change a pinned provider's leaf to implement rotation.
+
+For dynamic rotation, register the complete credential resolver without a
+separately supplied certificate:
+
+```csharp
+builder.WithCertificate(certificateOptions: null, signingProvider: rotatingProvider);
+```
+
+Both arguments are required, and options precede the provider. This avoids
+overloading existing callback-first certificate lambdas/method groups. The
+methods live in `CertificateSigningExtensions`, leaving directly qualified
+existing helper calls unchanged. A rotating provider should atomically read one
+current bound-provider reference and invoke it, not look up a certificate and
+key independently. The lower-level lease contract remains public for separately
+compiled providers; applications need not construct assertions or leases.
 
 Use request options only as context for authorized credential selection. MSAL
 owns the final audience and claims; changing a callback's request-options object

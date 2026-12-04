@@ -10,8 +10,8 @@ is not changed by this combined feature branch.
 
 An application-supplied complete JWT would already fit `WithClientAssertion`,
 but would put protocol construction outside MSAL. That is not this design.
-Likewise, widening `WithCertificate`'s legacy RSA implementation would require
-core crypto dispatch and would not admit public-only certificates atomically.
+The provider-aware `WithCertificate` extensions register the signing credential
+directly: they do not call the legacy RSA/attached-private-key overload first.
 
 ## Dependency direction
 
@@ -24,7 +24,7 @@ application -> independently authored provider -> MSAL core
 
 Core never references the companions. The new core surface consists of one
 sealed attempt lease, `ClientAssertionSigningCredential`, and
-`WithClientAssertionSigningProvider`. It uses existing request/options types,
+the two `WithCertificate` methods in `CertificateSigningExtensions`. It uses existing request/options types,
 strings, byte arrays, delegates and cancellation. No experimental crypto type,
 PQC OID, private-key operation, platform loader or family-specific signing switch
 is added to the core contract.
@@ -58,6 +58,46 @@ signer; rotating a key/version does not invalidate a still-valid bearer token.
 Version is not a cache partition or a substitute for certificate association.
 
 ## Compatibility choices
+
+The application-facing signatures, in `Microsoft.Identity.Client.Extensibility`,
+are extensions, not new instance overloads:
+
+```csharp
+public static ConfidentialClientApplicationBuilder WithCertificate(
+    this ConfidentialClientApplicationBuilder builder,
+    X509Certificate2 certificate,
+    Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> signingProvider,
+    CertificateOptions certificateOptions = null);
+
+public static ConfidentialClientApplicationBuilder WithCertificate(
+    this ConfidentialClientApplicationBuilder builder,
+    CertificateOptions certificateOptions,
+    Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> signingProvider);
+```
+
+The static form pins a defensive copy of the supplied leaf DER. Every resolved
+lease must contain exactly that certificate, even if a different leaf has the
+same key. Mismatch releases the lease without assertion signing or token HTTP.
+The provider still establishes actual private-key ownership. The dynamic,
+options-first form pins no certificate and resolves the complete bound snapshot
+once per attempt. It retains atomic rotation under retry and concurrency.
+
+An instance reference-type second parameter would make existing
+`WithCertificate(certificate, null)` ambiguous. Extensions preserve instance
+priority. A callback-first provider extension would compete with existing
+certificate lambdas returning null/default or throwing; required options-first
+arguments avoid that competition. A separate static class also leaves explicitly
+qualified calls and method groups on
+`ConfidentialClientApplicationBuilderExtensions.WithCertificate` unchanged.
+The packed compiler probe checks existing calls, named/typed defaults and five
+method groups against both baseline and corrected binaries. An untyped second
+`default` is already CS0121 on the baseline, not a new regression.
+
+The earlier `WithClientAssertionSigningProvider` appeared only in the prototype
+commit `8f8c0126293adee1ee011db183ad361719f5efb4` and all nine API entries were
+unshipped. No published-consumer evidence was identified; the demonstrated
+packages were local. It is replaced, without a redundant public alias.
+`WithClientAssertion` remains a separate unchanged feature.
 
 | Area | Behavior |
 |---|---|

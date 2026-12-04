@@ -4,9 +4,11 @@
 
 This is a **partially validated client prototype**, not a production or
 service-interop completion claim. The successful local run used version
-`4.61.0-keysigning.3ca24aaf.5`, with evidence under
-`artifacts\keysigning\4.61.0-keysigning.3ca24aaf.5`.
+`4.61.0-keysigning.3ca24aaf.6`, with evidence under
+`artifacts\keysigning\4.61.0-keysigning.3ca24aaf.6`.
 Base: `0c7f4d5f9bd70a9ac2fee4847ce9e05543c3de8f`.
+The API correction started at the unchanged reviewed prototype head
+`8f8c0126293adee1ee011db183ad361719f5efb4`; it did not restart from the baseline.
 Date: 2026-12-03. Windows build 26300, x64 host; SDK 10.0.404; .NET 10.0.15.
 The net472 executable ran on installed .NET Framework 4.8.10008, **not an
 independently installed pristine 4.7.2 runtime**.
@@ -14,8 +16,12 @@ independently installed pristine 4.7.2 runtime**.
 | Evidence level | Actual result |
 |---|---|
 | Core pack | All five existing non-mobile TFMs packed |
-| New integration suite | 40 passed, zero failed/skipped on each of net472 and net10.0 |
+| Corrected integration suite | 52 passed, zero failed/skipped on each of net472 and net10.0 |
 | Legacy selected regressions | 393 passed, zero failed, one existing non-Windows-only test skipped on each of net48, net8.0 and net10.0 |
+| Compiler/source compatibility | 23 existing call forms and five method groups compile against uniquely versioned baseline and corrected packages on both consumer targets; six provider call forms and two provider method groups compile against corrected packages |
+| Existing default-literal ambiguity | `WithCertificate(certificate, default)` produces CS0121 against both baseline and corrected packages, with per-target diagnostic logs |
+| Binary compatibility | Unchanged baseline-compiled consumer runs against the exact frozen corrected core on each target, preserving five method-group targets and six legacy private-key validation outcomes |
+| Individual outcome gate | Eight synthetic cases passed; a skipped individual outcome with aggregate notExecuted=0 is rejected and retains its name/reason |
 | Real RSA | 2,048/3,072/4,096-bit cases, PS256 and RS256; separate public-only certificate; non-exportable CNG custody case |
 | Real ECDSA | ES256, ES384 and ES512 with fixed-width JOSE signatures |
 | Real ML-DSA | 44/65/87, with and without leaf x5c, on both executed targets |
@@ -37,20 +43,37 @@ cache bypass, cancellation/release, mutation and invalid signatures, invalid
 profiles/binding, reserved/duplicate claims, bounds, unsupported options and
 last-setter behavior. Existing certificate/assertion/client-credential/JWT/mTLS
 regressions were selected rather than rerunning the whole repository matrix.
+The new static registration succeeds with a public-only RSA certificate and
+matching external signer. Different-key and same-key/different-leaf mismatches
+produce no assertion signing or token HTTP and release their leases. A later
+changed leaf also fails under static registration; dynamic rotation retains
+matching certificate/signature pairs and exactly-once release on retry and
+concurrent attempts. Invalid options/arguments leave an existing credential intact.
+
+After the full run, the two static/dynamic replacement cases were strengthened
+to inspect the actual persisted AccessToken entry for a stale `cert_sn` cache
+partition and require a second acquisition to hit the bearer cache. Those
+targeted cases passed again on each target (two passed, zero failed/skipped);
+evidence is under `artifacts\keysigning-api-cache-state-final`. All five frozen product
+hashes were rechecked unchanged. Legacy TRX files are under
+`artifacts\keysigning-api-legacy`; their individual skipped outcomes were inspected.
 
 Earlier failed development runs are not acceptance evidence. The final run's
-`test-results\` and `report.json` identify the successful results.
-The recorded validation ran before the prototype source was committed: its local
-package repository metadata identifies the baseline commit, not the subsequent
-prototype commit. This branch contains the prototype sources; checking out the
-baseline alone does not reproduce them. Packages and raw run artifacts remain local.
+`test-results\`, `test-summary.json`, `overload-compatibility.json` and `report.json`
+identify the successful results. The externally reported Linux result of 39
+passes and one Windows-only skip belongs to the old prototype, not this correction,
+and is not reused here.
+Validation packages were built from the correction worktree before its commit:
+their repository metadata identifies starting head `8f8c0126`, not the later
+correction commit. Checking out the .NET 10 baseline alone does not reproduce
+them. Packages and raw run artifacts remain local.
 
 ## Frozen-core evidence
 
 | Asset | SHA-256 before and after independent provider/consumer builds |
 |---|---|
-| net472 | `CEF4FD44BC20B37E55D1D69836C00D1CDBBC542A6569778ECC8AB0F44105B44B` |
-| net10.0 | `642D9ABC611147BC87EB51E3E7164EADE63081D6F19058BAF490ACBD1C8E9551` |
+| net472 | `C2CF0E1A156620D4F2515E4F0CBD86160B77D6BA5F23F0A54148835B89653B9C` |
+| net10.0 | `7CC65EE443976847A23DD1BCADA79910C688EEBC23D08B5587F085287D3EA481` |
 
 The other three hashes are recorded in `report.json` and both freeze manifests.
 Packed net472 consumers selected core `lib\net472`, companion
@@ -66,19 +89,19 @@ metadata, not a single application's deployment.
 
 | Core managed DLL | Baseline | Prototype | Increase |
 |---|---:|---:|---:|
-| net462 | 1,329,664 | 1,336,320 | 6,656 |
-| net472 | 1,330,688 | 1,337,344 | 6,656 |
-| netstandard2.0 | 1,283,584 | 1,290,240 | 6,656 |
-| net8.0 | 1,291,264 | 1,297,920 | 6,656 |
-| net10.0 | 1,321,472 | 1,328,128 | 6,656 |
+| net462 | 1,329,664 | 1,336,832 | 7,168 |
+| net472 | 1,330,688 | 1,338,368 | 7,680 |
+| netstandard2.0 | 1,283,584 | 1,290,752 | 7,168 |
+| net8.0 | 1,291,264 | 1,298,432 | 7,168 |
+| net10.0 | 1,321,472 | 1,328,640 | 7,168 |
 
-The baseline core nupkg is 2,893,672 bytes; the prototype is 2,912,565 bytes
-(+18,893). Core necessarily grows by the generic abstraction and protocol path,
+The uniquely versioned baseline core nupkg is 2,893,983 bytes; the corrected
+prototype is 2,914,905 bytes (+20,922). Core necessarily grows by the generic abstraction and protocol path,
 but its framework asset set and every dependency group/version are unchanged.
 No companion, BCL crypto, PQC implementation or optional native asset is added
 to default core dependencies.
 
-The companion nupkg is 22,660 bytes and the platform-backend nupkg 13,991 bytes.
+The companion nupkg is 22,617 bytes and the platform-backend nupkg 13,998 bytes.
 Their selected managed DLL sizes are:
 
 | Consumer | KeySigning DLL | DotNet backend DLL | Additional BCL crypto DLL |
@@ -109,14 +132,14 @@ vary with certificate encoding, JSON escaping, serial numbers and claims.
 |---|---|---:|---:|---:|
 | PS256, RSA-2048 | No | 256 | 812 | 1,055 |
 | RS256, RSA-2048 | No | 256 | 812 | 1,055 |
-| PS256, RSA-3072 | Yes | 384 | 2,790 | 3,033 |
-| RS256, RSA-4096 | Yes | 512 | 3,547 | 3,790 |
+| PS256, RSA-3072 | Yes | 384 | 2,897 | 3,140 |
+| RS256, RSA-4096 | Yes | 512 | 3,520 | 3,763 |
 | ML-DSA-44 | No | 2,420 | 3,703 | 3,946 |
-| ML-DSA-44 | Yes | 2,420 | 11,215 | 11,458 |
+| ML-DSA-44 | Yes | 2,420 | 11,161 | 11,404 |
 | ML-DSA-65 | No | 3,309 | 4,888 | 5,131 |
-| ML-DSA-65 | Yes | 3,309 | 15,368 | 15,611 |
+| ML-DSA-65 | Yes | 3,309 | 15,374 | 15,617 |
 | ML-DSA-87 | No | 4,627 | 6,646 | 6,889 |
-| ML-DSA-87 | Yes | 4,627 | 20,822 | 21,065 |
+| ML-DSA-87 | Yes | 4,627 | 20,815 | 21,058 |
 
 Full certificate chains are not implemented or measured. No claim is made about
 gateway, proxy or identity-provider request limits. The suite also rejects

@@ -40,8 +40,8 @@ namespace Microsoft.Identity.Test.KeySigning
             {
                 Assert.IsFalse(certificate.HasPrivateKey);
                 var provider = KeySigningProviders.ForRsa(certificate, key, algorithm, "version-1");
-                var app = transport.Builder().WithClientAssertionSigningProvider(provider,
-                    new CertificateOptions { SendX5C = sendX5C }).Build();
+                var app = transport.Builder().WithCertificate(certificate, signingProvider: provider,
+                    certificateOptions: new CertificateOptions { SendX5C = sendX5C }).Build();
 
                 // Act
                 await app.AcquireTokenForClient(ControlledTransport.Scopes).ExecuteAsync().ConfigureAwait(false);
@@ -77,8 +77,8 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var certificate = TestCredentials.CreateCertificate(key))
             using (var transport = new ControlledTransport())
             {
-                var app = transport.Builder().WithClientAssertionSigningProvider(
-                    KeySigningProviders.ForEcdsa(certificate, key, algorithm, "ec-version")).Build();
+                var app = transport.Builder().WithCertificate(certificate,
+                    signingProvider: KeySigningProviders.ForEcdsa(certificate, key, algorithm, "ec-version")).Build();
 
                 // Act
                 await app.AcquireTokenForClient(ControlledTransport.Scopes).ExecuteAsync().ConfigureAwait(false);
@@ -104,9 +104,9 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var certificate = TestCredentials.CreateMlDsaCertificate(algorithm))
             using (var transport = new ControlledTransport())
             {
-                var app = transport.Builder().WithClientAssertionSigningProvider(
-                    DotNetMlDsaSigningProviders.ForCertificate(certificate, algorithm, "pqc-version"),
-                    new CertificateOptions { SendX5C = sendX5C }).Build();
+                var app = transport.Builder().WithCertificate(certificate,
+                    signingProvider: DotNetMlDsaSigningProviders.ForCertificate(certificate, algorithm, "pqc-version"),
+                    certificateOptions: new CertificateOptions { SendX5C = sendX5C }).Build();
 
                 // Act
                 await app.AcquireTokenForClient(ControlledTransport.Scopes).ExecuteAsync().ConfigureAwait(false);
@@ -204,8 +204,8 @@ namespace Microsoft.Identity.Test.KeySigning
             {
                 Assert.IsFalse(certificate.HasPrivateKey);
                 Assert.ThrowsExactly<CryptographicException>(() => key.ExportParameters(true));
-                var app = transport.Builder().WithClientAssertionSigningProvider(
-                    KeySigningProviders.ForRsa(certificate, key, "PS256", "nonexportable-v1")).Build();
+                var app = transport.Builder().WithCertificate(certificate,
+                    signingProvider: KeySigningProviders.ForRsa(certificate, key, "PS256", "nonexportable-v1")).Build();
 
                 // Act
                 await app.AcquireTokenForClient(ControlledTransport.Scopes).ExecuteAsync().ConfigureAwait(false);
@@ -227,8 +227,8 @@ namespace Microsoft.Identity.Test.KeySigning
             {
                 Assert.ThrowsExactly<CryptographicException>(() =>
                     DotNetMlDsaSigningProviders.ForCertificate(certificate, "ML-DSA-44", "v"));
-                var app = transport.Builder().WithClientAssertionSigningProvider(
-                    DotNetMlDsaSigningProviders.ForCertificate(publicOnly, "ML-DSA-65", "v")).Build();
+                var app = transport.Builder().WithCertificate(publicOnly,
+                    signingProvider: DotNetMlDsaSigningProviders.ForCertificate(publicOnly, "ML-DSA-65", "v")).Build();
 
                 // Act
                 await Assert.ThrowsExactlyAsync<MsalClientException>(() =>
@@ -251,7 +251,7 @@ namespace Microsoft.Identity.Test.KeySigning
             {
                 var current = KeySigningProviders.ForRsa(cert1, key1, "PS256", "v1");
                 int resolutions = 0;
-                var app = transport.Builder().WithClientAssertionSigningProvider(options =>
+                var app = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: options =>
                 {
                     Interlocked.Increment(ref resolutions);
                     return current(options);
@@ -284,15 +284,16 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var cert2 = TestCredentials.CreateCertificate(key2))
             using (var transport = new ControlledTransport())
             {
-                var first = KeySigningProviders.ForRsa(cert1, key1, "PS256", "v1");
-                var second = KeySigningProviders.ForRsa(cert2, key2, "PS256", "v2");
+                int releases = 0;
+                var first = TestCredentials.TrackedRsaProvider(cert1, key1, "v1", () => Interlocked.Increment(ref releases));
+                var second = TestCredentials.TrackedRsaProvider(cert2, key2, "v2", () => Interlocked.Increment(ref releases));
                 int resolutions = 0;
                 int failures = 0;
                 int completions = 0;
                 transport.Response = index => index == 1
                     ? ControlledTransport.Json(HttpStatusCode.BadRequest, "{\"error\":\"invalid_client\",\"error_description\":\"synthetic rotation trigger\"}")
                     : ControlledTransport.Json(HttpStatusCode.OK, "{\"access_token\":\"synthetic-retry-token\",\"token_type\":\"Bearer\",\"expires_in\":3600}");
-                var app = transport.Builder().WithClientAssertionSigningProvider(options =>
+                var app = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: options =>
                 {
                     Assert.AreEqual(ControlledTransport.Endpoint, options.TokenEndpoint);
                     return Interlocked.Increment(ref resolutions) == 1 ? first(options) : second(options);
@@ -306,6 +307,7 @@ namespace Microsoft.Identity.Test.KeySigning
                 Assert.AreEqual(2, resolutions);
                 Assert.AreEqual(1, failures);
                 Assert.AreEqual(1, completions);
+                Assert.AreEqual(2, releases);
                 string[] assertions = transport.Assertions.ToArray();
                 TestCredentials.VerifyHeader(assertions[0], cert1, "PS256", false);
                 TestCredentials.VerifyHeader(assertions[1], cert2, "PS256", false);
@@ -324,10 +326,11 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var cert2 = TestCredentials.CreateCertificate(key2))
             using (var transport = new ControlledTransport())
             {
-                var first = KeySigningProviders.ForRsa(cert1, key1, "PS256", "v1");
-                var second = KeySigningProviders.ForRsa(cert2, key2, "PS256", "v2");
+                int releases = 0;
+                var first = TestCredentials.TrackedRsaProvider(cert1, key1, "v1", () => Interlocked.Increment(ref releases));
+                var second = TestCredentials.TrackedRsaProvider(cert2, key2, "v2", () => Interlocked.Increment(ref releases));
                 int resolutions = 0;
-                var app = transport.Builder().WithCacheSynchronization(false).WithClientAssertionSigningProvider(async options =>
+                var app = transport.Builder().WithCacheSynchronization(false).WithCertificate(certificateOptions: null, signingProvider: async options =>
                 {
                     var selected = Interlocked.Increment(ref resolutions) % 2 == 0 ? first : second;
                     await Task.Yield();
@@ -340,6 +343,7 @@ namespace Microsoft.Identity.Test.KeySigning
 
                 // Assert
                 Assert.HasCount(12, transport.Assertions);
+                Assert.AreEqual(12, releases);
                 foreach (string assertion in transport.Assertions)
                 {
                     byte[] input = TestCredentials.Input(assertion);
@@ -361,7 +365,7 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var transport = new ControlledTransport())
             {
                 int releases = 0;
-                var app = transport.Builder().WithClientAssertionSigningProvider(_ => Task.FromResult(
+                var app = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: _ => Task.FromResult(
                     new ClientAssertionSigningCredential("PS256", new byte[] { 1 }, "v",
                         (__, ___) => Task.FromResult(length < 0 ? null : new byte[length]), () => releases++))).Build();
 
@@ -381,7 +385,7 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var transport = new ControlledTransport())
             {
                 int releases = 0;
-                var app = transport.Builder().WithClientAssertionSigningProvider(_ => Task.FromResult(
+                var app = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: _ => Task.FromResult(
                     new ClientAssertionSigningCredential("PS256", new byte[] { 1 }, "v",
                         (input, __) => { input[0] ^= 1; return Task.FromResult(new byte[] { 1 }); }, () => releases++))).Build();
 
@@ -402,11 +406,11 @@ namespace Microsoft.Identity.Test.KeySigning
             {
                 int retries = 0;
                 var builder = transport.Builder().OnMsalServiceFailure((_, __) => { retries++; return Task.FromResult(true); });
-                var missing = builder.WithClientAssertionSigningProvider(_ => Task.FromResult<ClientAssertionSigningCredential>(null)).Build();
+                var missing = builder.WithCertificate(certificateOptions: null, signingProvider: _ => Task.FromResult<ClientAssertionSigningCredential>(null)).Build();
 
                 // Act
                 await Assert.ThrowsExactlyAsync<MsalClientException>(() => missing.AcquireTokenForClient(ControlledTransport.Scopes).ExecuteAsync()).ConfigureAwait(false);
-                var unauthorized = transport.Builder().WithClientAssertionSigningProvider(_ => throw new MsalServiceException(
+                var unauthorized = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: _ => throw new MsalServiceException(
                     "provider_authorization", "sensitive-handle-must-not-escape")).OnMsalServiceFailure((_, __) =>
                     { retries++; return Task.FromResult(true); }).Build();
                 MsalClientException error = await Assert.ThrowsExactlyAsync<MsalClientException>(() =>
@@ -429,7 +433,7 @@ namespace Microsoft.Identity.Test.KeySigning
                 var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var finish = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
                 int releases = 0;
-                var app = transport.Builder().WithClientAssertionSigningProvider(_ => Task.FromResult(
+                var app = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: _ => Task.FromResult(
                     new ClientAssertionSigningCredential("PS256", new byte[] { 1 }, "v",
                         (__, ___) => { started.SetResult(true); return finish.Task; }, () => Interlocked.Increment(ref releases)))).Build();
 
@@ -455,7 +459,7 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var transport = new ControlledTransport())
             {
                 int releases = 0;
-                var app = transport.Builder().WithClientAssertionSigningProvider(_ =>
+                var app = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: _ =>
                 {
                     var lease = new ClientAssertionSigningCredential("PS256", new byte[] { 1 }, "v",
                         (__, ___) => throw new AssertFailedException("Signing must not occur."), () => releases++);
@@ -484,7 +488,7 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var transport = new ControlledTransport())
             {
                 int releases = 0;
-                var app = transport.Builder().WithClientAssertionSigningProvider(_ => Task.FromResult(
+                var app = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: _ => Task.FromResult(
                     new ClientAssertionSigningCredential("PS256", new byte[] { 1 }, "v",
                         (__, ___) => throw new AssertFailedException("Signing must not occur."), () => releases++))).Build();
 
@@ -505,7 +509,7 @@ namespace Microsoft.Identity.Test.KeySigning
             using (var transport = new ControlledTransport())
             {
                 int releases = 0;
-                var app = transport.Builder().WithClientAssertionSigningProvider(_ => Task.FromResult(
+                var app = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: _ => Task.FromResult(
                     new ClientAssertionSigningCredential("PS256", new byte[] { 1 }, "v",
                         (__, ___) => Task.FromResult(new byte[65536]), () => releases++))).Build();
 
@@ -528,10 +532,10 @@ namespace Microsoft.Identity.Test.KeySigning
                 Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> provider = _ => throw new AssertFailedException();
 
                 // Act, assert
-                Assert.ThrowsExactly<ArgumentException>(() => transport.Builder().WithClientAssertionSigningProvider(provider,
-                    new CertificateOptions { AssociateTokensWithCertificate = true }));
-                Assert.ThrowsExactly<ArgumentException>(() => transport.Builder().WithClientAssertionSigningProvider(provider,
-                    new CertificateOptions { SendCertificateOverMtls = true }));
+                Assert.ThrowsExactly<ArgumentException>(() => transport.Builder().WithCertificate(
+                    certificateOptions: new CertificateOptions { AssociateTokensWithCertificate = true }, signingProvider: provider));
+                Assert.ThrowsExactly<ArgumentException>(() => transport.Builder().WithCertificate(
+                    certificateOptions: new CertificateOptions { SendCertificateOverMtls = true }, signingProvider: provider));
             }
         }
 
@@ -545,11 +549,11 @@ namespace Microsoft.Identity.Test.KeySigning
             {
                 var app = transport.Builder().WithClientSecret("synthetic-secret")
                     .WithCertificate(certificate, new CertificateOptions { AssociateTokensWithCertificate = true })
-                    .WithClientAssertionSigningProvider(KeySigningProviders.ForRsa(certificate, key, "PS256", "v")).Build();
+                    .WithCertificate(certificate, signingProvider: KeySigningProviders.ForRsa(certificate, key, "PS256", "v")).Build();
 
                 // Act
                 await app.AcquireTokenForClient(ControlledTransport.Scopes).ExecuteAsync().ConfigureAwait(false);
-                var external = transport.Builder().WithClientAssertionSigningProvider(_ => throw new AssertFailedException())
+                var external = transport.Builder().WithCertificate(certificateOptions: null, signingProvider: _ => throw new AssertFailedException())
                     .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult("synthetic-external-assertion")).Build();
                 await external.AcquireTokenForClient(ControlledTransport.Scopes).ExecuteAsync().ConfigureAwait(false);
 

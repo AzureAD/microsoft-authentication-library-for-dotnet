@@ -24,7 +24,7 @@ namespace Microsoft.Identity.Client.KeySigning
         /// <param name="key">Application-owned signing key; no private-key export is performed.</param>
         /// <param name="algorithm">Exactly PS256 or RS256. No fallback is performed.</param>
         /// <param name="credentialVersion">Stable non-sensitive key/certificate version.</param>
-        /// <returns>A provider usable with WithClientAssertionSigningProvider.</returns>
+        /// <returns>A signing provider usable with WithCertificate.</returns>
         public static Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> ForRsa(
             X509Certificate2 certificate, RSA key, string algorithm, string credentialVersion)
         {
@@ -58,7 +58,7 @@ namespace Microsoft.Identity.Client.KeySigning
         /// <param name="key">Application-owned private key.</param>
         /// <param name="algorithm">Exactly ES256/P-256, ES384/P-384 or ES512/P-521.</param>
         /// <param name="credentialVersion">Stable non-sensitive key/certificate version.</param>
-        /// <returns>A provider usable with WithClientAssertionSigningProvider.</returns>
+        /// <returns>A signing provider usable with WithCertificate.</returns>
         public static Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> ForEcdsa(
             X509Certificate2 certificate, ECDsa key, string algorithm, string credentialVersion)
         {

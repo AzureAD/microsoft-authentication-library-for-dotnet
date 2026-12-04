@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,10 +19,14 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
         // Prototype resource bounds, not a claim about any service's accepted request size.
         internal const int MaximumAssertionCharacters = 262144;
         private readonly Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> _provider;
+        private readonly byte[] _certificate;
 
-        internal SigningProviderClientCredential(Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> provider)
+        internal SigningProviderClientCredential(
+            Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> provider,
+            byte[] certificate)
         {
             _provider = provider;
+            _certificate = certificate is null ? null : (byte[])certificate.Clone();
         }
 
         public AssertionType AssertionType => AssertionType.ClientAssertion;
@@ -48,9 +53,15 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
                     {
                         throw new MsalClientException(MsalError.InvalidClientAssertion, "The signing provider returned no credential.");
                     }
+                    byte[] certificate = credential.Certificate;
+                    if (_certificate is not null && !_certificate.SequenceEqual(certificate))
+                    {
+                        throw new MsalClientException(MsalError.InvalidClientAssertion,
+                            "The signing provider returned a different certificate from the configured public credential. Use dynamic WithCertificate registration for certificate rotation.");
+                    }
                     var jwt = new JsonWebToken(context.CryptographyManager, context.ClientId, context.TokenEndpoint,
                         context.ExtraClientAssertionClaims, appendDefaultClaims: true);
-                    string input = jwt.CreateProviderSigningInput(credential.Algorithm, credential.Certificate, context.SendX5C);
+                    string input = jwt.CreateProviderSigningInput(credential.Algorithm, certificate, context.SendX5C);
                     if (input.Length > MaximumAssertionCharacters)
                     {
                         throw new MsalClientException(MsalError.EncodedTokenTooLong);

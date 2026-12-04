@@ -18,53 +18,6 @@ namespace Microsoft.Identity.Client.Extensibility
     public static class ConfidentialClientApplicationBuilderExtensions
     {
         /// <summary>
-        /// Atomically selects an external signing provider while retaining MSAL-owned assertion construction.
-        /// </summary>
-        /// <param name="builder">The application builder.</param>
-        /// <param name="provider">
-        /// Asynchronously resolves a fresh bound signing lease per network attempt. The cancellation token
-        /// is in the request options. Concurrent requests require independent leases. Providers are trusted
-        /// application code and must validate the key/certificate binding and enforce an asymmetric algorithm policy.
-        /// </param>
-        /// <param name="certificateOptions">
-        /// Optional SendX5C selection. This profile uses x5t#S256 independently of the signing algorithm,
-        /// and standard JWS x5c as a one-element base64-DER array. Certificate association and mTLS are
-        /// rejected in this prototype, rather than approximated. Full certificate chains and FMI paths
-        /// are not supported. Existing WithCertificate header behavior is unchanged.
-        /// </param>
-        /// <returns>The builder.</returns>
-        /// <remarks>
-        /// Like existing credential setters, the last credential registration wins. This registration
-        /// clears previous certificate options and cache association. No attached private key is required.
-        /// Ordinary bearer cache hits do not invoke the provider. There is no assertion cache, automatic
-        /// algorithm selection, or fallback to the legacy signer. Service acceptance is a separate requirement.
-        /// </remarks>
-        public static ConfidentialClientApplicationBuilder WithClientAssertionSigningProvider(
-            this ConfidentialClientApplicationBuilder builder,
-            Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> provider,
-            CertificateOptions certificateOptions = null)
-        {
-            if (builder is null)
-            {
-                throw new ArgumentNullException(nameof(builder));
-            }
-            if (provider is null)
-            {
-                throw new ArgumentNullException(nameof(provider));
-            }
-            if (certificateOptions?.AssociateTokensWithCertificate == true ||
-                certificateOptions?.SendCertificateOverMtls == true)
-            {
-                throw new ArgumentException("Signing-only credentials do not support certificate cache association or mTLS.", nameof(certificateOptions));
-            }
-            builder.Config.ClientCredential = new SigningProviderClientCredential(provider);
-            builder.Config.CertificateOptions = certificateOptions;
-            builder.Config.SendX5C = certificateOptions?.SendX5C ?? false;
-            builder.Config.CertificateIdToAssociateWithToken = null;
-            return builder;
-        }
-
-        /// <summary>
         /// Allows setting a callback which returns an access token, based on the passed-in parameters.
         /// MSAL will pass in its authentication parameters to the callback and it is expected that the callback
         /// will construct a <see cref="AppTokenProviderResult"/> and return it to MSAL.

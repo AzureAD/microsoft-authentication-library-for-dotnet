@@ -9,12 +9,29 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.Identity.Client;
+using Microsoft.Identity.Client.Extensibility;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.Identity.Test.KeySigning
 {
     internal static class TestCredentials
     {
+        internal static Func<AssertionRequestOptions, Task<ClientAssertionSigningCredential>> TrackedRsaProvider(
+            X509Certificate2 certificate, RSA key, string version, Action release)
+        {
+            byte[] der = certificate.RawData;
+            return _ => Task.FromResult(new ClientAssertionSigningCredential("PS256", der, version, (input, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                lock (key)
+                {
+                    return Task.FromResult(key.SignData(input, HashAlgorithmName.SHA256, RSASignaturePadding.Pss));
+                }
+            }, release));
+        }
+
         internal static RSA CreateRsa(int bits = 2048)
         {
 #if NETFRAMEWORK

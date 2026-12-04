@@ -9,6 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'key-signing-results.ps1')
 $repo = Split-Path $PSScriptRoot -Parent
 $baseSha = '0c7f4d5f9bd70a9ac2fee4847ce9e05543c3de8f'
 if (-not $ArtifactDirectory) { $ArtifactDirectory = Join-Path $repo "artifacts\keysigning\$Version" }
@@ -23,6 +24,7 @@ $audit = @()
 if ($OfflineValidation) { $audit = @('-p:NuGetAudit=false') }
 $versionProperty = "-p:MsalInternalVersion=$Version"
 $consumerProperty = "-p:KeySigningPrototypeVersion=$Version"
+$baselineVersion = "$Version.baseline"
 $core = Join-Path $repo 'src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj'
 
 function Invoke-DotNet([string[]] $Arguments) {
@@ -37,6 +39,26 @@ function Get-CoreHashes {
         $result[$tfm] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     }
     return $result
+}
+
+function Invoke-OverloadConsumer([string] $Bin, [string] $Framework) {
+    if ($Framework -eq 'net472') { $lines = & (Join-Path $Bin 'KeySigning.OverloadCompatibility.exe') }
+    else { $lines = & dotnet (Join-Path $Bin 'KeySigning.OverloadCompatibility.dll') }
+    if ($LASTEXITCODE -ne 0) { throw "The $Framework overload/binary-compatibility consumer failed." }
+    return $lines
+}
+
+function Test-ExistingAmbiguity([string] $Project, [string] $Framework, [string] $PackageVersion, [string] $Label) {
+    $log = Join-Path $output "$Label-$Framework-default-literal.log"
+    $lines = & dotnet build $Project '-c' 'Release' '-f' $Framework '--no-restore' '--nologo' '--verbosity' 'quiet' `
+        "-p:KeySigningPrototypeVersion=$PackageVersion" '-p:SigningProviderCalls=false' '-p:AmbiguousCalls=true' 2>&1
+    $exitCode = $LASTEXITCODE
+    $lines | Set-Content -LiteralPath $log
+    $errors = @($lines | Select-String 'error (CS[0-9]+)' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+    if ($exitCode -eq 0 -or $errors.Count -ne 1 -or $errors[0] -ne 'CS0121' -or
+        -not ($lines -match 'AmbiguousCalls.cs')) {
+        throw "The expected baseline default-literal ambiguity was not reproduced: $log"
+    }
 }
 
 function Read-CorePackage([string] $Path) {
@@ -59,6 +81,8 @@ function Read-CorePackage([string] $Path) {
 Push-Location $repo
 $oldFixtures = $env:KEYSIGNING_FIXTURES
 $oldOpenSsl = $env:KEYSIGNING_OPENSSL
+$oldSigningProviderCalls = $env:SigningProviderCalls
+$oldAmbiguousCalls = $env:AmbiguousCalls
 try {
     git merge-base --is-ancestor $baseSha HEAD
     if ($LASTEXITCODE -ne 0) { throw 'The selected .NET 10 baseline is not an ancestor of this checkout.' }
@@ -66,7 +90,8 @@ try {
     git -c core.longpaths=true worktree add --detach $baselineTree $baseSha
     if ($LASTEXITCODE -ne 0) { throw 'Creating the isolated read-only baseline checkout failed.' }
     Invoke-DotNet (@('pack', (Join-Path $baselineTree 'src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj'),
-        '-c', 'Release', '--nologo', '--verbosity', 'quiet', '--output', $baselineFeed) + $audit)
+        '-c', 'Release', '--nologo', '--verbosity', 'quiet', '--output', $baselineFeed,
+        "-p:MsalInternalVersion=$baselineVersion") + $audit)
 
     $env:KEYSIGNING_FIXTURES = $fixtures
     $env:KEYSIGNING_OPENSSL = $OpenSsl
@@ -75,10 +100,16 @@ try {
     Invoke-DotNet (@('test', 'tests\Microsoft.Identity.Test.KeySigning\Microsoft.Identity.Test.KeySigning.csproj',
         '-c', 'Release', '--nologo', '--verbosity', 'minimal', '--logger', 'trx', '--results-directory',
         (Join-Path $output 'test-results')) + $audit)
-    foreach ($trx in Get-ChildItem -LiteralPath (Join-Path $output 'test-results') -Filter '*.trx') {
+    & (Join-Path $PSScriptRoot 'test-key-signing-results.ps1')
+    $testSummaries = @()
+    $trxFiles = @(Get-ChildItem -LiteralPath (Join-Path $output 'test-results') -Filter '*.trx')
+    if ($trxFiles.Count -eq 0) { throw 'No signing test reports were produced.' }
+    foreach ($trx in $trxFiles) {
         [xml] $testRun = Get-Content -LiteralPath $trx.FullName -Raw
-        $counters = $testRun.TestRun.ResultSummary.Counters
-        if ([int] $counters.failed -ne 0 -or [int] $counters.notExecuted -ne 0) {
+        $summary = Get-KeySigningTestSummary $testRun
+        $testSummaries += [ordered]@{ file = $trx.Name; summary = $summary }
+        $testSummaries | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $output 'test-summary.json')
+        if (-not $summary.succeeded) {
             throw 'Required signing tests failed or were unavailable. Do not describe this run as passed.'
         }
     }
@@ -91,6 +122,47 @@ try {
     }
     $before = Get-CoreHashes
     $before | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'frozen-core-before.json')
+
+    $compatibility = @()
+    $compatibilityProject = 'tests\devapps\KeySigning.OverloadCompatibility\KeySigning.OverloadCompatibility.csproj'
+    $baselineBindings = @{}
+    foreach ($variant in @(
+        @{ Label = 'baseline'; Version = $baselineVersion; Feed = $baselineFeed; NewCalls = 'false' },
+        @{ Label = 'corrected'; Version = $Version; Feed = $feed; NewCalls = 'true' })) {
+        $property = "-p:KeySigningPrototypeVersion=$($variant.Version)"
+        Invoke-DotNet (@('restore', $compatibilityProject, "-p:RestoreAdditionalProjectSources=$($variant.Feed)", $property) + $audit)
+        foreach ($tfm in @('net472', 'net10.0')) {
+            $bin = Join-Path $output "overload-compatibility\$($variant.Label)\$tfm"
+            Invoke-DotNet @('build', $compatibilityProject, '-c', 'Release', '-f', $tfm, '--no-restore',
+                '--nologo', '--verbosity', 'quiet', '--output', $bin, $property, "-p:SigningProviderCalls=$($variant.NewCalls)")
+            $bindings = @(Invoke-OverloadConsumer $bin $tfm)
+            $bindings | Set-Content -LiteralPath (Join-Path $bin 'bindings.txt')
+            if ($variant.Label -eq 'baseline') {
+                $baselineBindings[$tfm] = $bindings
+                $consumer = Join-Path $bin "KeySigning.OverloadCompatibility.$(if ($tfm -eq 'net472') { 'exe' } else { 'dll' })"
+                $consumerHash = (Get-FileHash -LiteralPath $consumer).Hash
+                Copy-Item -LiteralPath (Join-Path $repo "src\client\Microsoft.Identity.Client\bin\Release\$tfm\Microsoft.Identity.Client.dll") `
+                    -Destination (Join-Path $bin 'Microsoft.Identity.Client.dll') -Force
+                if ((Get-FileHash -LiteralPath (Join-Path $bin 'Microsoft.Identity.Client.dll')).Hash -ne $before[$tfm]) {
+                    throw 'The binary-compatibility probe did not receive the exact frozen core.'
+                }
+                if ((Compare-Object $bindings @(Invoke-OverloadConsumer $bin $tfm)) -or
+                    (Get-FileHash -LiteralPath $consumer).Hash -ne $consumerHash) {
+                    throw 'The unchanged baseline-compiled consumer changed behavior against corrected core.'
+                }
+            }
+            elseif (Compare-Object $baselineBindings[$tfm] $bindings) {
+                throw 'An existing method-group target or private-key validation changed.'
+            }
+            Test-ExistingAmbiguity $compatibilityProject $tfm $variant.Version $variant.Label
+            $compatibility += [ordered]@{
+                package = $variant.Version; target = $tfm; legacySource = 'compiled';
+                legacyBindings = $bindings; defaultLiteral = 'CS0121, as on baseline';
+                newCalls = $variant.NewCalls; unchangedBaselineBinary = $(if ($variant.Label -eq 'baseline') { 'passed against frozen corrected core' } else { 'see baseline entry' })
+            }
+        }
+    }
+    $compatibility | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $output 'overload-compatibility.json')
 
     foreach ($sample in @('KeySigning.LegacySample', 'KeySigning.Sample')) {
         $project = "tests\devapps\$sample\$sample.csproj"
@@ -125,19 +197,30 @@ try {
     $formatTargets = @(
         @{ Project = $core; Paths = @(
             'src\client\Microsoft.Identity.Client\Extensibility\ClientAssertionSigningCredential.cs',
+            'src\client\Microsoft.Identity.Client\Extensibility\CertificateSigningExtensions.cs',
             'src\client\Microsoft.Identity.Client\Internal\ClientCredential\SigningProviderClientCredential.cs') },
         @{ Project = 'src\client\Microsoft.Identity.Client.KeySigning\Microsoft.Identity.Client.KeySigning.csproj'; Paths = @('src\client\Microsoft.Identity.Client.KeySigning\KeySigningProviders.cs') },
         @{ Project = 'src\client\Microsoft.Identity.Client.KeySigning.DotNet\Microsoft.Identity.Client.KeySigning.DotNet.csproj'; Paths = @('src\client\Microsoft.Identity.Client.KeySigning.DotNet\DotNetMlDsaSigningProviders.cs') },
         @{ Project = 'tests\Microsoft.Identity.Test.KeySigning\Microsoft.Identity.Test.KeySigning.csproj'; Paths = @(
             'tests\Microsoft.Identity.Test.KeySigning\SigningProviderTests.cs',
+            'tests\Microsoft.Identity.Test.KeySigning\CertificateRegistrationTests.cs',
             'tests\Microsoft.Identity.Test.KeySigning\TestCredentials.cs',
             'tests\Microsoft.Identity.Test.KeySigning\ControlledTransport.cs') },
         @{ Project = 'tests\devapps\KeySigning.LegacySample\KeySigning.LegacySample.csproj'; Paths = @('tests\devapps\KeySigning.LegacySample\Program.cs') },
         @{ Project = 'tests\devapps\KeySigning.Sample\KeySigning.Sample.csproj'; Paths = @('tests\devapps\KeySigning.Sample\Program.cs') },
         @{ Project = 'tests\devapps\KeySigning.Probe\KeySigning.Probe.csproj'; Paths = @('tests\devapps\KeySigning.Probe\Program.cs') },
         @{ Project = 'tests\devapps\KeySigning.ExternalEcdsaProvider\KeySigning.ExternalEcdsaProvider.csproj'; Paths = @('tests\devapps\KeySigning.ExternalEcdsaProvider\ExternalEcdsaProvider.cs') }
+        @{ Project = $compatibilityProject; Paths = @(
+            'tests\devapps\KeySigning.OverloadCompatibility\Program.cs',
+            'tests\devapps\KeySigning.OverloadCompatibility\BaselineCalls.cs',
+            'tests\devapps\KeySigning.OverloadCompatibility\NewCalls.cs',
+            'tests\devapps\KeySigning.OverloadCompatibility\AmbiguousCalls.cs') }
     )
     foreach ($target in $formatTargets) {
+        if ($target.Project -eq $compatibilityProject) {
+            $env:SigningProviderCalls = 'true'
+            $env:AmbiguousCalls = 'true'
+        }
         Invoke-DotNet (@('format', 'whitespace', $target.Project, '--include') + $target.Paths +
             @('--no-restore', '--verify-no-changes', '--verbosity', 'quiet'))
     }
@@ -170,6 +253,8 @@ try {
         prototype = $prototype
         frozenCoreSha256 = $before
         frozenCoreUnchanged = $true
+        tests = $testSummaries
+        overloadCompatibility = $compatibility
         consumerSelections = $selections
         entra = 'NOT RUN: no approved ML-DSA tenant, registration contract, credentials or endpoint supplied'
         linux = 'NOT RUN: this run is Windows only'
@@ -185,5 +270,7 @@ finally {
     }
     $env:KEYSIGNING_FIXTURES = $oldFixtures
     $env:KEYSIGNING_OPENSSL = $oldOpenSsl
+    $env:SigningProviderCalls = $oldSigningProviderCalls
+    $env:AmbiguousCalls = $oldAmbiguousCalls
     Pop-Location
 }

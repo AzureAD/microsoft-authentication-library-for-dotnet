@@ -23,6 +23,7 @@ indiscriminately.
 |---|---|
 | Downgrade or algorithm confusion | Exact asymmetric profiles in adapters; no automatic fallback; generic core rejects none/HS identifiers. Custom providers must enforce an allowlist and matching primitive semantics. |
 | Certificate/key/version mix during rotation | Defensive DER copy and one bound attempt lease; actual challenge verification in supplied adapters. Application must select a whole immutable version atomically and not mutate shared keys. |
+| Conflicting registration and provider certificates | Static WithCertificate pins the supplied leaf DER; a different leaf releases its lease before assertion signing/token HTTP. Same-key/different-leaf is also rejected. Dynamic registration instead resolves a whole bound pair, never separate current certificate/key values. DER equality does not prove private-key ownership. |
 | Signing different bytes | MSAL owns serialization and passes exact JWS input; input mutation rejected; binary signature copied. Trusted provider must not retain buffers or sign reconstructed content. |
 | Lost key custody | Product adapters never export private keys; separate public-only RSA key and non-exportable CNG case exercised. Persisted ML-DSA/HSM custody is not yet demonstrated. |
 | Retry after denied authorization | Provider faults are client errors, not identity-service failure retries; no alternate-key fallback. Remote adapter retry/timeout behavior remains its responsibility. |
