@@ -187,9 +187,9 @@ namespace Microsoft.Identity.Client.OAuth2
 
             if (_requestParams.IsIdJagRequest)
             {
-                _oAuth2Client.AddBodyParameter("requested_token_type", "urn:ietf:params:oauth:token-type:id-jag");
-                _oAuth2Client.AddBodyParameter("idjag_scope", _requestParams.Scope.AsSingleString());
-                _oAuth2Client.AddBodyParameter("idjag_resource", _requestParams.IdJagResource);
+                _oAuth2Client.AddBodyParameter(OAuth2Parameter.RequestedTokenType, Constants.IdJagTokenType);
+                _oAuth2Client.AddBodyParameter(OAuth2Parameter.IdJagScope, _requestParams.Scope.AsSingleString());
+                _oAuth2Client.AddBodyParameter(OAuth2Parameter.IdJagResource, _requestParams.IdJagResource);
             }
 
             if (!string.IsNullOrEmpty(_requestParams.FmiPathSuffix))
@@ -317,16 +317,16 @@ namespace Microsoft.Identity.Client.OAuth2
 
             // The token kind and downstream permissions/resource must still match the request's ID-JAG cache identity.
             bool hasExpectedIdJagParameters =
-                data.BodyParameters.TryGetValue("requested_token_type", out string tokenType) &&
-                string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal) &&
-                data.BodyParameters.TryGetValue("idjag_scope", out string idJagScope) &&
+                data.BodyParameters.TryGetValue(OAuth2Parameter.RequestedTokenType, out string tokenType) &&
+                string.Equals(tokenType, Constants.IdJagTokenType, StringComparison.Ordinal) &&
+                data.BodyParameters.TryGetValue(OAuth2Parameter.IdJagScope, out string idJagScope) &&
                 string.Equals(idJagScope, _requestParams.Scope.AsSingleString(), StringComparison.Ordinal) &&
-                string.Equals(data.BodyParameters.TryGetValue("idjag_resource", out string resource) ? resource : null,
+                string.Equals(data.BodyParameters.TryGetValue(OAuth2Parameter.IdJagResource, out string resource) ? resource : null,
                     _requestParams.IdJagResource, StringComparison.Ordinal);
 
             // These extensions select the RAS through OAuth scope; standalone audience/resource fields are not supported.
             bool hasUnsupportedTargetParameters = data.BodyParameters.ContainsKey("audience") ||
-                data.BodyParameters.ContainsKey("resource");
+                data.BodyParameters.ContainsKey(OAuth2Parameter.Resource);
 
             if (hasNonCanonicalGrantParameters || hasUnsupportedTargetParameters ||
                 !hasExpectedOAuthParameters || !hasExpectedIdJagParameters)

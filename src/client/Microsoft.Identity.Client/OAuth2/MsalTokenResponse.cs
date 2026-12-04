@@ -104,7 +104,7 @@ namespace Microsoft.Identity.Client.OAuth2
         [JsonProperty(TokenResponseClaim.Scope)]
         public string Scope { get; set; }
 
-#if __MOBILE__
+    #if MOBILE
         [JsonProperty(TokenResponseClaim.IdJagScope)]
         public string IdJagScope { get; set; }
 #else

@@ -175,8 +175,8 @@ namespace Microsoft.Identity.Client.Cache.Items
 
         private static SortedList<string, string> CopyAdditionalCacheKeyComponents(IDictionary<string, string> components)
         {
-            var comparer = components.TryGetValue("msal.id_jag.token_type", out string tokenType) &&
-                string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal)
+            var comparer = components.TryGetValue(Constants.IdJagTokenTypeCacheKey, out string tokenType) &&
+                string.Equals(tokenType, Constants.IdJagTokenType, StringComparison.Ordinal)
                     ? StringComparer.Ordinal
                     : null;
             return new SortedList<string, string>(components, comparer);
@@ -195,8 +195,8 @@ namespace Microsoft.Identity.Client.Cache.Items
         internal void InitCacheKey()
         {
             bool isIdJag = AdditionalCacheKeyComponents is not null &&
-                AdditionalCacheKeyComponents.TryGetValue("msal.id_jag.token_type", out string tokenType) &&
-                string.Equals(tokenType, "urn:ietf:params:oauth:token-type:id-jag", StringComparison.Ordinal);
+                AdditionalCacheKeyComponents.TryGetValue(Constants.IdJagTokenTypeCacheKey, out string tokenType) &&
+                string.Equals(tokenType, Constants.IdJagTokenType, StringComparison.Ordinal);
             ScopeSet = isIdJag
                 ? new HashSet<string>((ScopeString ?? string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal)
                 : ScopeHelper.ConvertStringToScopeSet(ScopeString);
@@ -218,7 +218,7 @@ namespace Microsoft.Identity.Client.Cache.Items
                 {
                     cacheKeyComponents = new SortedList<string, string>(AdditionalCacheKeyComponents, StringComparer.Ordinal)
                     {
-                        ["msal.id_jag.scopes"] = string.Join(" ", ScopeSet.OrderBy(scope => scope, StringComparer.Ordinal))
+                        [Constants.IdJagScopesCacheKey] = string.Join(" ", ScopeSet.OrderBy(scope => scope, StringComparer.Ordinal))
                     };
                 }
                 string additionalKey = CoreHelpers.ComputeAccessTokenExtCacheKey(cacheKeyComponents);

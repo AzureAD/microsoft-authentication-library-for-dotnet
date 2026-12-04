@@ -81,7 +81,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
             {
                 foreach (string key in cacheKeyComponents.Keys)
                 {
-                    if (key.StartsWith("msal.id_jag.", StringComparison.OrdinalIgnoreCase))
+                    if (key.StartsWith(Constants.IdJagCacheKeyPrefix, StringComparison.OrdinalIgnoreCase))
                     {
                         throw new ArgumentException("The msal.id_jag. cache key namespace is reserved.", nameof(cacheKeyComponents));
                     }
@@ -102,9 +102,12 @@ namespace Microsoft.Identity.Client.Internal.Requests
                         }
                     }
                 }
-                AccessTokenCacheKeyComponents.Add("msal.id_jag.token_type", "urn:ietf:params:oauth:token-type:id-jag");
-                AccessTokenCacheKeyComponents.Add("msal.id_jag.audience", IdJagAudience);
-                AccessTokenCacheKeyComponents.Add("msal.id_jag.resource", IdJagResource ?? string.Empty);
+                // Distinguish the ID-JAG grant kind from OAuth token_type, which remains Bearer.
+                AccessTokenCacheKeyComponents.Add(Constants.IdJagTokenTypeCacheKey, Constants.IdJagTokenType);
+                // The audience identifies the resource authorization server (RAS) that redeems the grant.
+                AccessTokenCacheKeyComponents.Add(Constants.IdJagAudienceCacheKey, IdJagAudience);
+                // The optional resource identifies the downstream API, not the RAS audience.
+                AccessTokenCacheKeyComponents.Add(Constants.IdJagResourceCacheKey, IdJagResource ?? string.Empty);
             }
             PartitionRefreshToken = commonParameters.PartitionRefreshToken;
 
@@ -181,13 +184,13 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         internal static bool IsIdJagGrantParameter(string key, StringComparison comparison)
         {
-            return string.Equals(key, "requested_token_type", comparison) ||
+            return string.Equals(key, OAuth2Parameter.RequestedTokenType, comparison) ||
                 string.Equals(key, OAuth2Parameter.GrantType, comparison) ||
                 string.Equals(key, OAuth2Parameter.Scope, comparison) ||
-                string.Equals(key, "idjag_scope", comparison) ||
-                string.Equals(key, "idjag_resource", comparison) ||
+                string.Equals(key, OAuth2Parameter.IdJagScope, comparison) ||
+                string.Equals(key, OAuth2Parameter.IdJagResource, comparison) ||
                 string.Equals(key, "audience", comparison) ||
-                string.Equals(key, "resource", comparison);
+                string.Equals(key, OAuth2Parameter.Resource, comparison);
         }
 
         public bool PreferMsiV2 => _commonParameters.PreferMsiV2;
