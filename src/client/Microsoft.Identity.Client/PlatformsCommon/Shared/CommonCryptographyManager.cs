@@ -3,9 +3,13 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
@@ -69,11 +73,12 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
         }
 
-        public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, string algorithm)
+        public virtual string CreateClientAssertion(
+            string payload, X509Certificate2 certificate, string algorithm, IDictionary<string, object> headerClaims)
         {
-            if (message is null)
+            if (payload is null)
             {
-                throw new ArgumentNullException(nameof(message));
+                throw new ArgumentNullException(nameof(payload));
             }
 
             if (certificate is null)
@@ -81,6 +86,35 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 throw new ArgumentNullException(nameof(certificate));
             }
 
+            if (headerClaims is null)
+            {
+                throw new ArgumentNullException(nameof(headerClaims));
+            }
+
+            string encodedHeader;
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("alg", algorithm);
+                    foreach (var header in headerClaims)
+                    {
+                        writer.WriteString(header.Key, (string)header.Value);
+                    }
+                    writer.WriteEndObject();
+                }
+
+                encodedHeader = Base64UrlHelpers.Encode(stream.ToArray());
+            }
+
+            string token = string.Concat(encodedHeader, ".", Base64UrlHelpers.EncodeString(payload));
+            byte[] signature = SignClientAssertion(token, certificate, algorithm);
+            return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
+        }
+
+        private byte[] SignClientAssertion(string message, X509Certificate2 certificate, string algorithm)
+        {
             switch (algorithm)
             {
                 case "PS256":

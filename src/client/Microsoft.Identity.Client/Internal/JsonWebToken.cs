@@ -7,17 +7,12 @@ using System.IO;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
-using Microsoft.Identity.Client.Utils;
-using System.Security.Cryptography;
 using System.Text.Json;
-using System.Formats.Asn1;
 
 namespace Microsoft.Identity.Client.Internal
 {
     internal class JsonWebToken
     {
-        // (64K) This is an arbitrary large value for the token length. We can adjust it as needed.
-        private const int MaxTokenLength = 65536;
         public const long JwtToAadLifetimeInSeconds = 60 * 10; // Ten minutes
 
         private readonly IDictionary<string, string> _claimsToSign;
@@ -133,150 +128,14 @@ namespace Microsoft.Identity.Client.Internal
                 throw new ArgumentNullException(nameof(certificate));
             }
 
-            string algorithm = GetSigningAlgorithm(certificate, useSha2AndPss);
-            string encodedPayload = Base64UrlHelpers.EncodeString(CreateJsonPayload());
-
-            // Base64Url encoded header and claims
-            string token = CreateJwtHeaderAndBody(
-                certificate,
-                sendX5C,
-                useSha2AndPss || algorithm.StartsWith("ES", StringComparison.Ordinal),
-                algorithm,
-                encodedPayload);
-
-            try
+            ClientAssertionSigningProfile profile = ClientAssertionSigningProfile.Resolve(certificate, useSha2AndPss);
+            string payload = CreateJsonPayload();
+            return profile.Sign(signingProfile =>
             {
-                return SignToken(
-                    token,
-                    certificate,
-                    algorithm);
-            }
-            catch (CryptographicException) when (string.Equals(algorithm, "PS256", StringComparison.Ordinal))
-            {
-                // Some private key providers do not support PSS. Retry with an RS256 header
-                // so the JWT algorithm and thumbprint remain consistent with PKCS#1 signing.
-                string fallbackToken = CreateJwtHeaderAndBody(
-                    certificate,
-                    sendX5C,
-                    useSha2AndPss: false,
-                    algorithm: "RS256",
-                    encodedPayload);
-
-                return SignToken(
-                    fallbackToken,
-                    certificate,
-                    "RS256");
-            }
-        }
-
-        private static string GetSigningAlgorithm(X509Certificate2 certificate, bool useSha2AndPss)
-        {
-            if (!string.Equals(certificate.PublicKey.Oid.Value, "1.2.840.10045.2.1", StringComparison.Ordinal))
-            {
-                return useSha2AndPss ? "PS256" : "RS256";
-            }
-
-            // Read the named curve, not just the key size: other curves can have the same size.
-            var reader = new AsnReader(certificate.PublicKey.EncodedParameters.RawData, AsnEncodingRules.DER);
-            string curve = reader.ReadObjectIdentifier();
-            reader.ThrowIfNotEmpty();
-
-            return curve switch
-            {
-                "1.2.840.10045.3.1.7" => "ES256",
-                "1.3.132.0.34" => "ES384",
-                "1.3.132.0.35" => "ES512",
-                _ => throw new MsalClientException(
-                    MsalError.InvalidClientAssertion,
-                    "Client assertions support only the P-256, P-384 and P-521 elliptic curves.")
-            };
-        }
-
-        private string SignToken(
-            string token,
-            X509Certificate2 certificate,
-            string algorithm)
-        {
-            if (MaxTokenLength < token.Length)
-            {
-                throw new MsalClientException(MsalError.EncodedTokenTooLong);
-            }
-
-            //codeql [SM03799] Backwards Compatibility: Requires using PKCS1 padding for Identity Providers not supporting PSS (AAD, B2C, CIAM support it)
-            byte[] signature = _cryptographyManager.SignWithCertificate(
-                token,
-                certificate,
-                algorithm);
-
-            return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
-        }
-
-        private static string CreateJsonHeader(X509Certificate2 certificate, bool sendX5C, bool useSha2AndPss, string alg)
-        {
-            string thumbprint = ComputeCertThumbprint(certificate, useSha2AndPss);
-
-            string thumbprintKey = useSha2AndPss ? "x5t#S256" : "x5t";
-            string header;
-
-            if (sendX5C)
-            {
-#if NETFRAMEWORK
-                string x5cValue = Convert.ToBase64String(certificate.GetRawCertData());
-#else
-                string x5cValue = Convert.ToBase64String(certificate.RawData);
-#endif
-                header = $$"""{"alg":"{{alg}}","typ":"JWT","{{thumbprintKey}}":"{{thumbprint}}","x5c":"{{x5cValue}}"}""";
-            }
-            else
-            {
-
-                header = $$"""{"alg":"{{alg}}","typ":"JWT","{{thumbprintKey}}":"{{thumbprint}}"}""";
-            }
-
-            return header;
-        }
-
-        private static string ComputeCertThumbprint(X509Certificate2 certificate, bool useSha2)
-        {
-            string thumbprint = null;
-            try
-            {
-                if (useSha2)
-                {
-#if NET8_0_OR_GREATER
-
-                    thumbprint = Base64UrlHelpers.Encode(certificate.GetCertHash(HashAlgorithmName.SHA256));
-#else
-                    using (var hasher = SHA256.Create())
-                    {
-                        byte[] hash = hasher.ComputeHash(certificate.RawData);
-                        thumbprint = Base64UrlHelpers.Encode(hash);
-                    }
-#endif
-                }
-                else
-                {
-                    thumbprint = Base64UrlHelpers.Encode(certificate.GetCertHash());
-                }
-            }
-            catch (CryptographicException ex)
-            {
-                throw new MsalClientException(MsalError.CryptographicError, MsalErrorMessage.CryptographicError, ex);
-            }
-            return thumbprint;
-        }
-
-        private string CreateJwtHeaderAndBody(
-            X509Certificate2 certificate,
-            bool addX5C,
-            bool useSha2AndPss,
-            string algorithm,
-            string encodedPayload)
-        {
-            string jsonHeader = CreateJsonHeader(certificate, addX5C, useSha2AndPss, algorithm);
-            string encodedHeader = Base64UrlHelpers.EncodeString(jsonHeader);
-
-            return string.Concat(encodedHeader, ".", encodedPayload);
+                IDictionary<string, object> headers = signingProfile.CreateHeaderClaims(certificate, sendX5C);
+                signingProfile.ValidateTokenSize(payload, headers);
+                return _cryptographyManager.CreateClientAssertion(payload, certificate, signingProfile.Algorithm, headers);
+            });
         }
     }
 }
