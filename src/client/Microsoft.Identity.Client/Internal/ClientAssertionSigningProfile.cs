@@ -29,6 +29,9 @@ namespace Microsoft.Identity.Client.Internal
             {
                 "1.2.840.113549.1.1.1" => RsaSigningProfile.Resolve(useSha2AndPss),
                 "1.2.840.10045.2.1" => ResolveEc(certificate),
+                "2.16.840.1.101.3.4.3.17" => new ClientAssertionSigningProfile("ML-DSA-44"),
+                "2.16.840.1.101.3.4.3.18" => new ClientAssertionSigningProfile("ML-DSA-65"),
+                "2.16.840.1.101.3.4.3.19" => new ClientAssertionSigningProfile("ML-DSA-87"),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,
                     "The certificate key algorithm is not supported for client assertions.")

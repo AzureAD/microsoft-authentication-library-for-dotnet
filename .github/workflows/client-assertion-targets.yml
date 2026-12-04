@@ -6,6 +6,7 @@ on:
       - '.github/workflows/client-assertion-targets.yml'
       - 'src/client/Microsoft.Identity.Client/**'
       - 'tests/Microsoft.Identity.Test.Unit/PublicApiTests/ClientAssertionCryptoAgilityTests.cs'
+      - 'tests/Microsoft.Identity.Test.Unit/PublicApiTests/ClientAssertionMlDsaTests.cs'
       - 'Directory.*.props'
       - 'build/platform_and_feature_flags.props'
       - 'global.json'
@@ -28,7 +29,7 @@ jobs:
       - name: Build all desktop targets
         run: dotnet build src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj /p:INCLUDE_MOBILE_AND_LEGACY_TFM= --verbosity minimal
       - name: Test client assertions on .NET
-        run: dotnet test tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj --framework net8.0 /p:INCLUDE_MOBILE_AND_LEGACY_TFM= --filter "FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests" --verbosity minimal
+        run: dotnet test tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj --framework net8.0 /p:INCLUDE_MOBILE_AND_LEGACY_TFM= --filter "FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests" --verbosity minimal
       - name: Build .NET Framework tests
         run: dotnet build tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj --framework net48 /p:INCLUDE_MOBILE_AND_LEGACY_TFM= /p:GenerateBindingRedirectsOutputType=true --verbosity minimal
       - name: Test client assertions on .NET Framework
@@ -37,7 +38,7 @@ jobs:
           $sdk = dotnet --list-sdks | Where-Object { $_ -match '^10\.' } | Select-Object -Last 1
           $version = $sdk.Split(' ')[0]
           $root = $sdk.Substring($sdk.IndexOf('[') + 1).TrimEnd(']')
-          dotnet exec (Join-Path $root "$version\vstest.console.dll") tests\Microsoft.Identity.Test.Unit\bin\Debug\net48\Microsoft.Identity.Test.Unit.dll '/TestCaseFilter:FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests' '/Logger:console;verbosity=minimal'
+          dotnet exec (Join-Path $root "$version\vstest.console.dll") tests\Microsoft.Identity.Test.Unit\bin\Debug\net48\Microsoft.Identity.Test.Unit.dll '/TestCaseFilter:FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests' '/Logger:console;verbosity=minimal'
       - name: Install Android workload
         run: dotnet workload install android
       - name: Build Android target

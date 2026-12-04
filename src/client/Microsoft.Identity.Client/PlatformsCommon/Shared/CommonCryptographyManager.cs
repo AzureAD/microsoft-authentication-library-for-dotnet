@@ -121,6 +121,10 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                     return SignWithCertificate(message, certificate, RSASignaturePadding.Pss);
                 case "RS256":
                     return SignWithCertificate(message, certificate, RSASignaturePadding.Pkcs1);
+                case "ML-DSA-44":
+                case "ML-DSA-65":
+                case "ML-DSA-87":
+                    return SignWithMlDsaPrivateKey(message, certificate, algorithm);
             }
 
             HashAlgorithmName hashAlgorithm = algorithm switch
@@ -142,6 +146,42 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 return ecdsa.SignData(Encoding.UTF8.GetBytes(message), hashAlgorithm);
             }
         }
+
+#pragma warning disable SYSLIB5006 // The BCL backport marks its ML-DSA APIs as experimental.
+        private static byte[] SignWithMlDsaPrivateKey(string message, X509Certificate2 certificate, string algorithm)
+        {
+            if (!certificate.HasPrivateKey)
+            {
+                throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ML-DSA private key is required to sign the client assertion.");
+            }
+
+            try
+            {
+                using (MLDsa key = certificate.GetMLDsaPrivateKey())
+                {
+                    if (key is null)
+                    {
+                        throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ML-DSA private key is required to sign the client assertion.");
+                    }
+
+                    if (!string.Equals(key.Algorithm.Name, algorithm, StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException("The signing algorithm does not match the ML-DSA key.", nameof(algorithm));
+                    }
+
+                    // RFC 9964 uses pure ML-DSA with an empty context, not HashML-DSA.
+                    return key.SignData(Encoding.UTF8.GetBytes(message));
+                }
+            }
+            catch (PlatformNotSupportedException ex)
+            {
+                throw new MsalClientException(
+                    MsalError.PlatformNotSupported,
+                    "ML-DSA certificate signing is not supported by this runtime or key provider.",
+                    ex);
+            }
+        }
+#pragma warning restore SYSLIB5006
 
         public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
         {
