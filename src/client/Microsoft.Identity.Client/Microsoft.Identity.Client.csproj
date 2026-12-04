@@ -140,6 +140,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.IdentityModel.Abstractions" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" />
   </ItemGroup>
 
   <!-- System.ValueTuple is in-box starting with .NET Framework 4.7; only net462 needs the package. -->

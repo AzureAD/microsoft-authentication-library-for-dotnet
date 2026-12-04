@@ -10,6 +10,7 @@ using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
 using Microsoft.Identity.Client.Utils;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 {
@@ -19,6 +20,10 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
     {
         private static readonly ConcurrentDictionary<string, RSA> s_certificateToRsaMap = new ConcurrentDictionary<string, RSA>();
         private static readonly int s_maximumMapSize = 1000;
+        private static readonly CryptoProviderFactory s_clientAssertionCryptoProviderFactory = new CryptoProviderFactory
+        {
+            CacheSignatureProviders = false
+        };
 
         protected ILoggerAdapter Logger { get; }
 
@@ -84,18 +89,15 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             switch (algorithm)
             {
                 case "PS256":
-                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pss);
+                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pss, useIdentityModel: true);
                 case "RS256":
-                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pkcs1);
+                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pkcs1, useIdentityModel: true);
             }
 
-            HashAlgorithmName hashAlgorithm = algorithm switch
+            if (algorithm != "ES256" && algorithm != "ES384" && algorithm != "ES512")
             {
-                "ES256" => HashAlgorithmName.SHA256,
-                "ES384" => HashAlgorithmName.SHA384,
-                "ES512" => HashAlgorithmName.SHA512,
-                _ => throw new ArgumentException("Unsupported client assertion signing algorithm.", nameof(algorithm))
-            };
+                throw new ArgumentException("Unsupported client assertion signing algorithm.", nameof(algorithm));
+            }
 
             using (ECDsa ecdsa = certificate.GetECDsaPrivateKey())
             {
@@ -104,12 +106,20 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                     throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ECDSA private key is required to sign the client assertion.");
                 }
 
-                // ECDsa.SignData uses the fixed-width IEEE P1363 format required by JOSE.
-                return ecdsa.SignData(Encoding.UTF8.GetBytes(message), hashAlgorithm);
+                return SignClientAssertion(new ECDsaSecurityKey(ecdsa), algorithm, message);
             }
         }
 
         public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
+        {
+            return SignWithCertificate(message, certificate, signaturePadding, useIdentityModel: false);
+        }
+
+        private byte[] SignWithCertificate(
+            string message,
+            X509Certificate2 certificate,
+            RSASignaturePadding signaturePadding,
+            bool useIdentityModel)
         {
             // MSAL used to check min key size by looking at certificate.GetRSAPublicKey().KeySize
             // but this causes sporadic failures in the crypto stack. Rely on AAD to perform key size validations.
@@ -143,11 +153,36 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             byte[] SignDataAndCacheProvider(string message)
             {
                 // CodeQL [SM03799] PKCS1 padding is for Identity Providers not supporting PSS (older ADFS, dSTS)
-                var signedData = rsa.SignData(Encoding.UTF8.GetBytes(message), HashAlgorithmName.SHA256, signaturePadding);
+                byte[] signedData = useIdentityModel
+                    ? SignClientAssertion(new RsaSecurityKey(rsa), signaturePadding == RSASignaturePadding.Pss ? "PS256" : "RS256", message)
+                    : rsa.SignData(Encoding.UTF8.GetBytes(message), HashAlgorithmName.SHA256, signaturePadding);
 
                 // Cache only valid RSA crypto providers, which are able to sign data successfully
                 s_certificateToRsaMap[certificate.Thumbprint] = rsa;
                 return signedData;
+            }
+        }
+
+        private static byte[] SignClientAssertion(SecurityKey key, string algorithm, string message)
+        {
+            // Providers must not outlive the certificate's private-key handle, particularly for EC keys.
+            SignatureProvider provider = null;
+            try
+            {
+                provider = s_clientAssertionCryptoProviderFactory.CreateForSigning(key, algorithm, cacheProvider: false);
+                return provider.Sign(Encoding.UTF8.GetBytes(message));
+            }
+            catch (NotSupportedException ex) when (string.Equals(algorithm, "PS256", StringComparison.Ordinal))
+            {
+                // Preserve MSAL's existing PSS-to-PKCS#1 fallback for legacy key providers.
+                throw new CryptographicException("RSA-PSS is not supported by this key provider.", ex);
+            }
+            finally
+            {
+                if (provider is not null)
+                {
+                    s_clientAssertionCryptoProviderFactory.ReleaseSignatureProvider(provider);
+                }
             }
         }
 
