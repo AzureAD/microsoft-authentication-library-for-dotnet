@@ -22,7 +22,7 @@ namespace Microsoft.Identity.Client.Cache
 
         void SaveAppMetadata(MsalAppMetadataCacheItem item);
 
-        MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem);
+        MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem, bool isClientIdCaseSensitive = false);
 
         MsalAccountCacheItem GetAccount(MsalAccountCacheItem accountCacheItem);
 
