@@ -14,6 +14,12 @@ namespace Microsoft.Identity.Client.Internal
 {
     internal class ClientAssertionSigningProfile
     {
+        private const string RsaPublicKeyOid = "1.2.840.113549.1.1.1"; // rsaEncryption (RSA public key).
+        private const string EcPublicKeyOid = "1.2.840.10045.2.1"; // id-ecPublicKey (elliptic-curve public key).
+        private const string P256CurveOid = "1.2.840.10045.3.1.7";
+        private const string P384CurveOid = "1.3.132.0.34";
+        private const string P521CurveOid = "1.3.132.0.35";
+
         private readonly bool _useX5TS256ClaimInHeader;
         private readonly Func<ICryptographyManager, string, X509Certificate2, byte[]> _signer;
 
@@ -33,8 +39,8 @@ namespace Microsoft.Identity.Client.Internal
         {
             return certificate.PublicKey.Oid.Value switch
             {
-                "1.2.840.113549.1.1.1" => RsaSigningProfile.Resolve(useRsaPssAndSha256Thumbprint),
-                "1.2.840.10045.2.1" => ResolveEc(certificate),
+                RsaPublicKeyOid => RsaSigningProfile.Resolve(useRsaPssAndSha256Thumbprint),
+                EcPublicKeyOid => ResolveEc(certificate),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,
                     "The certificate key algorithm is not supported for client assertions.")
@@ -70,11 +76,11 @@ namespace Microsoft.Identity.Client.Internal
 
             return curve switch
             {
-                "1.2.840.10045.3.1.7" => new ClientAssertionSigningProfile("ES256",
+                P256CurveOid => new ClientAssertionSigningProfile("ES256",
                     (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA256, 64)),
-                "1.3.132.0.34" => new ClientAssertionSigningProfile("ES384",
+                P384CurveOid => new ClientAssertionSigningProfile("ES384",
                     (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA384, 96)),
-                "1.3.132.0.35" => new ClientAssertionSigningProfile("ES512",
+                P521CurveOid => new ClientAssertionSigningProfile("ES512",
                     (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA512, 132)),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,

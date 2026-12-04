@@ -77,26 +77,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         public virtual string CreateClientAssertion(
             string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims)
         {
-            if (payload is null)
-            {
-                throw new ArgumentNullException(nameof(payload));
-            }
-
-            if (certificate is null)
-            {
-                throw new ArgumentNullException(nameof(certificate));
-            }
-
-            if (signingProfile is null)
-            {
-                throw new ArgumentNullException(nameof(signingProfile));
-            }
-
-            if (headerClaims is null)
-            {
-                throw new ArgumentNullException(nameof(headerClaims));
-            }
-
             string encodedHeader;
             using (var stream = new MemoryStream())
             {

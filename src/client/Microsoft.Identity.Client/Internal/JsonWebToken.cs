@@ -123,11 +123,6 @@ namespace Microsoft.Identity.Client.Internal
 
         public string Sign(X509Certificate2 certificate, bool sendX5C, bool useSha2AndPss)
         {
-            if (certificate is null)
-            {
-                throw new ArgumentNullException(nameof(certificate));
-            }
-
             ClientAssertionSigningProfile profile = ClientAssertionSigningProfile.Resolve(
                 certificate, useRsaPssAndSha256Thumbprint: useSha2AndPss);
             string payload = CreateJsonPayload();

@@ -74,27 +74,6 @@ assets rather than execute device-runtime tests.
 the expanded .NET 8 and .NET 10 assertion, certificate, cryptography and PoP
 filters alongside managed-identity RSA tests.
 
-## Recorded results
-
-Snapshot checked on 2026-12-04 for commit `6050a57a755daf65ee729cdb464f633e39e7a702`
-(`6050a57a7` below). Local runs used the worktree subsequently committed at
-that revision. CI links report job status for that revision; individual
-credential-dependent ES256 test execution in CI was not inspected.
-
-| Revision | Run | OS / runtime | Result |
-|---|---|---|---|
-| `6050a57a7` | Local focused units | Windows 10.0.26300 / .NET 8.0.34 | 258 passed |
-| `6050a57a7` | Local focused units | Windows 10.0.26300 / .NET 10.0.15 | 258 passed |
-| `6050a57a7` | Local focused units | Windows 10.0.26300 / .NET Framework 4.8 | 264 passed |
-| `6050a57a7` | Local live ES256 E2E | Windows / .NET 10 and Framework 4.8 | 1 passed per target |
-| `6050a57a7` | Local unconfigured E2E | Windows / .NET 10 and Framework 4.8 | 1 inconclusive per target |
-| `6050a57a7` | ADO full unit suites | Windows 2022 / Framework, .NET 8, .NET 10 | Successful checks: [Framework](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/runs/145317422791), [.NET 8](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/runs/145316403454), [.NET 10](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/runs/145316650091) |
-| `6050a57a7` | ADO integration jobs | Windows 2022 / Framework and .NET 10 | Successful checks: [Framework](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/runs/145315417237), [.NET 10](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/runs/145320954671) |
-| `6050a57a7` | ADO Linux integration job | Ubuntu 22.04 / .NET 10 integration; .NET 8 and .NET 10 unit selections | [Successful check](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/runs/145312781346) |
-| `6050a57a7` | Overall ADO PR pipeline | Windows and Linux test jobs; mobile build steps | [Successful check](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/runs/145320967857) |
-
-The 258/264 totals are focused local results, not full ADO suite totals.
-
 Maintainer attribution: based on Bogdan's ECC-only implementation in
 [PR #6317](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6317)
 at `a5ad27343eef7cd2238a3d2627dbb244b94c7c6f`.
