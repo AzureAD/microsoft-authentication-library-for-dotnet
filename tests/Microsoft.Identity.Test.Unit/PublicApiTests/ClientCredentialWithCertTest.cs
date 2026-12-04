@@ -812,10 +812,11 @@ namespace Microsoft.Identity.Test.Unit
 
             public int Pkcs1SigningAttempts { get; private set; }
 
-            public override byte[] SignWithCertificate(
-                string message,
+            public override string CreateClientAssertion(
+                string payload,
                 X509Certificate2 certificate,
-                string algorithm)
+                string algorithm,
+                IDictionary<string, object> headerClaims)
             {
                 if (string.Equals(algorithm, "PS256", StringComparison.Ordinal))
                 {
@@ -824,7 +825,7 @@ namespace Microsoft.Identity.Test.Unit
                 }
 
                 Pkcs1SigningAttempts++;
-                return base.SignWithCertificate(message, certificate, algorithm);
+                return base.CreateClientAssertion(payload, certificate, algorithm, headerClaims);
             }
         }
 

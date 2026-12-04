@@ -109,7 +109,7 @@ namespace Microsoft.Identity.Test.Unit
             using (ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
             using (X509Certificate2 certificate = CreateCertificate(key))
             {
-                var crypto = new FailingEcCryptographyManager();
+                var crypto = new TestCryptographyManager { ThrowOnSigning = true };
                 var jwt = new JsonWebToken(crypto, TestConstants.ClientId, "aud");
 
                 // Act
@@ -152,6 +152,43 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void UnknownKeyFamilyIsRejectedBeforeSigning(bool useSha2AndPss)
+        {
+            // Arrange
+            using (RSA issuerKey = RSA.Create(2048))
+            using (X509Certificate2 issuer = new CertificateRequest(
+                "CN=Issuer", issuerKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
+            {
+                var publicKey = new PublicKey(
+                    new Oid("1.2.3.4"),
+                    issuer.PublicKey.EncodedParameters,
+                    issuer.PublicKey.EncodedKeyValue);
+                var request = new CertificateRequest(new X500DistinguishedName("CN=Unknown key family"), publicKey, HashAlgorithmName.SHA256);
+                using (X509Certificate2 certificate = request.Create(
+                    issuer.SubjectName,
+                    X509SignatureGenerator.CreateForRSA(issuerKey, RSASignaturePadding.Pkcs1),
+                    DateTimeOffset.UtcNow.AddDays(-1),
+                    DateTimeOffset.UtcNow.AddDays(1),
+                    new byte[] { 1 }))
+                {
+                    var crypto = new TestCryptographyManager { ThrowOnSigning = true };
+                    var jwt = new JsonWebToken(crypto, TestConstants.ClientId, "aud");
+
+                    // Act
+                    MsalClientException exception = Assert.ThrowsExactly<MsalClientException>(
+                        () => jwt.Sign(certificate, false, useSha2AndPss));
+
+                    // Assert
+                    Assert.AreEqual(MsalError.InvalidClientAssertion, exception.ErrorCode);
+                    Assert.AreEqual(0, crypto.SigningAttempts);
+                }
+            }
+        }
+
+        [TestMethod]
         public void EcCertificateWithoutPrivateKeyIsRejected()
         {
             // Arrange
@@ -166,6 +203,90 @@ namespace Microsoft.Identity.Test.Unit
 
                 // Assert
                 Assert.AreEqual(MsalError.CertWithoutPrivateKey, exception.ErrorCode);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void RawClaimsArePreservedWithoutAddingDefaults(bool useSha2AndPss)
+        {
+            // Arrange
+            const string payload = """{"nested":{"values":[true,null,123]},"custom":"\u0061","aud":"first","aud":"second"}""";
+            using (RSA key = RSA.Create(2048))
+            using (X509Certificate2 certificate = new CertificateRequest(
+                "CN=Raw claims test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
+            {
+                var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, "aud", payload);
+
+                // Act
+                string assertion = jwt.Sign(certificate, false, useSha2AndPss);
+
+                // Assert
+                Assert.AreEqual(payload, Base64UrlHelpers.Decode(assertion.Split('.')[1]));
+                Assert.HasCount(3, new JwtSecurityToken(assertion).Header);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(false, false, false)]
+        [DataRow(false, false, true)]
+        [DataRow(false, true, false)]
+        [DataRow(false, true, true)]
+        [DataRow(true, false, false)]
+        [DataRow(true, false, true)]
+        [DataRow(true, true, false)]
+        [DataRow(true, true, true)]
+        public void TokenSizeLimitIsEnforcedBeforeSigning(bool useSha2AndPss, bool sendX5C, bool useUnicode)
+        {
+            // Arrange
+            using (RSA key = RSA.Create(2048))
+            using (X509Certificate2 certificate = new CertificateRequest(
+                "CN=Token size test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
+            {
+                var crypto = new TestCryptographyManager();
+                string baseline = new JsonWebToken(crypto, TestConstants.ClientId, "aud", "{}")
+                    .Sign(certificate, sendX5C, useSha2AndPss);
+                int headerLength = baseline.IndexOf('.') + 1;
+                char valueCharacter = useUnicode ? '\u00e9' : 'a';
+                int bytesPerCharacter = Encoding.UTF8.GetByteCount(valueCharacter.ToString());
+                int startLength = ((65536 - headerLength) * 3 / 4 - "{\"custom\":\"\"}".Length) / bytesPerCharacter - 1;
+                bool sawSuccess = false;
+                bool sawRejection = false;
+
+                for (int offset = 0; offset < 5; offset++)
+                {
+                    string payload = "{\"custom\":\"" + new string(valueCharacter, startLength + offset) + "\"}";
+                    int expectedLength = headerLength + Base64UrlHelpers.EncodeString(payload).Length;
+                    int attemptsBefore = crypto.SigningAttempts;
+                    var jwt = new JsonWebToken(crypto, TestConstants.ClientId, "aud", payload);
+
+                    // Act
+                    if (expectedLength <= 65536)
+                    {
+                        string assertion = jwt.Sign(certificate, sendX5C, useSha2AndPss);
+
+                        // Assert
+                        Assert.AreEqual(expectedLength, assertion.LastIndexOf('.'));
+                        Assert.AreEqual(attemptsBefore + 1, crypto.SigningAttempts);
+                        sawSuccess = true;
+                    }
+                    else
+                    {
+                        MsalClientException exception = Assert.ThrowsExactly<MsalClientException>(
+                            () => jwt.Sign(certificate, sendX5C, useSha2AndPss));
+
+                        // Assert
+                        Assert.AreEqual(MsalError.EncodedTokenTooLong, exception.ErrorCode);
+                        Assert.AreEqual(attemptsBefore, crypto.SigningAttempts);
+                        sawRejection = true;
+                    }
+                }
+
+                Assert.IsTrue(sawSuccess);
+                Assert.IsTrue(sawRejection);
             }
         }
 
@@ -191,6 +312,8 @@ namespace Microsoft.Identity.Test.Unit
                 var decoded = new JwtSecurityToken(assertion);
                 Assert.AreEqual(useSha2AndPss ? "PS256" : "RS256", decoded.Header.Alg);
                 Assert.IsTrue(decoded.Header.ContainsKey(useSha2AndPss ? "x5t#S256" : "x5t"));
+                Assert.IsFalse(decoded.Header.ContainsKey(useSha2AndPss ? "x5t" : "x5t#S256"));
+                Assert.HasCount(4, decoded.Header);
                 string[] segments = assertion.Split('.');
                 Assert.IsTrue(key.VerifyData(
                     Encoding.UTF8.GetBytes(segments[0] + "." + segments[1]),
@@ -212,6 +335,7 @@ namespace Microsoft.Identity.Test.Unit
             var decoded = new JwtSecurityToken(assertion);
             Assert.AreEqual(algorithm, decoded.Header.Alg);
             Assert.AreEqual("JWT", decoded.Header.Typ);
+            Assert.HasCount(sendX5C ? 4 : 3, decoded.Header);
             Assert.IsFalse(decoded.Header.ContainsKey("x5t"));
             using (SHA256 sha = SHA256.Create())
             {
@@ -240,14 +364,22 @@ namespace Microsoft.Identity.Test.Unit
             }
         }
 
-        private sealed class FailingEcCryptographyManager : CommonCryptographyManager
+        private sealed class TestCryptographyManager : CommonCryptographyManager
         {
             public int SigningAttempts { get; private set; }
 
-            public override byte[] SignWithCertificate(string message, X509Certificate2 certificate, string algorithm)
+            public bool ThrowOnSigning { get; set; }
+
+            public override string CreateClientAssertion(
+                string payload, X509Certificate2 certificate, string algorithm, IDictionary<string, object> headerClaims)
             {
                 SigningAttempts++;
-                throw new CryptographicException("Signing failed.");
+                if (ThrowOnSigning)
+                {
+                    throw new CryptographicException("Signing failed.");
+                }
+
+                return base.CreateClientAssertion(payload, certificate, algorithm, headerClaims);
             }
         }
     }
