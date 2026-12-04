@@ -238,6 +238,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
                 Assert.AreEqual(MTLSPoP, result.TokenType);
                 Assert.IsNotNull(result.BindingCertificate);
                 Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TelemetryTokenTypeConstants.MtlsPop, result.AuthenticationResultMetadata.TelemetryTokenType);
                 Assert.AreEqual(result.BindingCertificate.ComputeSha256Thumbprint(), result.CertificateThumbprint256);
 
                 result = await managedIdentityApp.AcquireTokenForManagedIdentity(ManagedIdentityTests.Resource)
@@ -250,6 +251,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
                 Assert.AreEqual(MTLSPoP, result.TokenType);
                 Assert.IsNotNull(result.BindingCertificate);
                 Assert.AreEqual(TokenSource.Cache, result.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TelemetryTokenTypeConstants.MtlsPop, result.AuthenticationResultMetadata.TelemetryTokenType);
                 Assert.IsNull(result.CertificateThumbprint256);
             }
         }

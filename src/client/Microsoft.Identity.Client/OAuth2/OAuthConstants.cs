@@ -23,6 +23,9 @@ namespace Microsoft.Identity.Client.OAuth2
         public const string Scope = "scope";
         public const string Assertion = "assertion";
         public const string RequestedTokenUse = "requested_token_use";
+        public const string RequestedTokenType = "requested_token_type";
+        public const string IdJagScope = "idjag_scope";
+        public const string IdJagResource = "idjag_resource";
         public const string Username = "username";
         public const string Password = "password";
         public const string LoginHint = "login_hint"; // login_hint is not standard oauth2 parameter

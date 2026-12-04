@@ -14,6 +14,7 @@ using Microsoft.Identity.Client.Cache;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Instance;
+using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.TelemetryCore.Internal.Events;
 using Microsoft.Identity.Client.Utils;
 
@@ -44,7 +45,9 @@ namespace Microsoft.Identity.Client.Internal.Requests
             RequestContext = requestContext;
 
             CacheSessionManager = new CacheSessionManager(tokenCache, this);
-            Scope = ScopeHelper.CreateScopeSet(commonParameters.Scopes);
+            Scope = IsIdJagRequest
+                ? new HashSet<string>(commonParameters.Scopes ?? Array.Empty<string>(), StringComparer.Ordinal)
+                : ScopeHelper.CreateScopeSet(commonParameters.Scopes);
             RedirectUri = new Uri(serviceBundle.Config.RedirectUri);
             AuthorityManager = new AuthorityManager(RequestContext, initialAuthority);
 
@@ -70,8 +73,42 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 }
             }
 
+            ValidateIdJagQueryParameters(ExtraQueryParameters.Keys);
+
             HomeAccountId = homeAccountId;
             CacheKeyComponents = cacheKeyComponents;
+            if (cacheKeyComponents is not null)
+            {
+                foreach (string key in cacheKeyComponents.Keys)
+                {
+                    if (key.StartsWith(Constants.IdJagCacheKeyPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ArgumentException("The msal.id_jag. cache key namespace is reserved.", nameof(cacheKeyComponents));
+                    }
+                }
+            }
+            AccessTokenCacheKeyComponents = cacheKeyComponents;
+            if (IsIdJagRequest)
+            {
+                AccessTokenCacheKeyComponents = new SortedList<string, string>(StringComparer.Ordinal);
+                if (cacheKeyComponents is not null)
+                {
+                    foreach (KeyValuePair<string, string> component in cacheKeyComponents)
+                    {
+                        if (!string.Equals(component.Key, Constants.CallerSdkIdKey, StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(component.Key, Constants.CallerSdkVersionKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            AccessTokenCacheKeyComponents.Add(component.Key, component.Value);
+                        }
+                    }
+                }
+                // Distinguish the ID-JAG grant kind from OAuth token_type, which remains Bearer.
+                AccessTokenCacheKeyComponents.Add(Constants.IdJagTokenTypeCacheKey, Constants.IdJagTokenType);
+                // The audience identifies the resource authorization server (RAS) that redeems the grant.
+                AccessTokenCacheKeyComponents.Add(Constants.IdJagAudienceCacheKey, IdJagAudience);
+                // The optional resource identifies the downstream API, not the RAS audience.
+                AccessTokenCacheKeyComponents.Add(Constants.IdJagResourceCacheKey, IdJagResource ?? string.Empty);
+            }
             PartitionRefreshToken = commonParameters.PartitionRefreshToken;
 
             // Defer JSON merge to first access — cache hits never read ClaimsAndClientCapabilities,
@@ -125,6 +162,37 @@ namespace Microsoft.Identity.Client.Internal.Requests
         }
 
         public bool IsMtlsPopRequested => _commonParameters.IsMtlsPopRequested;
+        public string IdJagAudience => _commonParameters.IdJagAudience;
+        public string IdJagResource => _commonParameters.IdJagResource;
+        public bool IsIdJagRequest => IdJagAudience is not null;
+
+        internal void ValidateIdJagQueryParameters(IEnumerable<string> parameterNames)
+        {
+            if (!IsIdJagRequest)
+            {
+                return;
+            }
+
+            foreach (string key in parameterNames)
+            {
+                if (IsIdJagGrantParameter(key, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("ID-JAG parameters cannot also be supplied as extra query parameters.");
+                }
+            }
+        }
+
+        internal static bool IsIdJagGrantParameter(string key, StringComparison comparison)
+        {
+            return string.Equals(key, OAuth2Parameter.RequestedTokenType, comparison) ||
+                string.Equals(key, OAuth2Parameter.GrantType, comparison) ||
+                string.Equals(key, OAuth2Parameter.Scope, comparison) ||
+                string.Equals(key, OAuth2Parameter.IdJagScope, comparison) ||
+                string.Equals(key, OAuth2Parameter.IdJagResource, comparison) ||
+                string.Equals(key, "audience", comparison) ||
+                string.Equals(key, OAuth2Parameter.Resource, comparison);
+        }
+
         public bool PreferMsiV2 => _commonParameters.PreferMsiV2;
         public MtlsBindingStrength MtlsPopMinStrength => _commonParameters.MtlsPopMinStrength;
         public bool? SendOfflineAccessScope => _commonParameters.SendOfflineAccessScope;
@@ -163,6 +231,8 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         public SortedList<string, string> CacheKeyComponents {get; private set; }
 
+        public SortedList<string, string> AccessTokenCacheKeyComponents { get; private set; }
+
         internal X509Certificate2 CertificateForCacheAssociation { get; private set; }
 
         internal void AssociateTokenWithCertificate(X509Certificate2 certificate)
@@ -170,6 +240,8 @@ namespace Microsoft.Identity.Client.Internal.Requests
             CertificateForCacheAssociation = certificate;
             CacheKeyComponents ??= new SortedList<string, string>(StringComparer.Ordinal);
             CacheKeyComponents[Constants.CertSerialNumber] = certificate.SerialNumber;
+                AccessTokenCacheKeyComponents ??= CacheKeyComponents;
+                AccessTokenCacheKeyComponents[Constants.CertSerialNumber] = certificate.SerialNumber;
         }
 
         public bool PartitionRefreshToken { get; private set; }

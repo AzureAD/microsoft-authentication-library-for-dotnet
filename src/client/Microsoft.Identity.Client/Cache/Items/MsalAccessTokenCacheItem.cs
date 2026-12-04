@@ -136,7 +136,6 @@ namespace Microsoft.Identity.Client.Cache.Items
             CredentialType = StorageJsonValues.CredentialTypeAccessToken;
 
             ScopeString = scopes;
-            ScopeSet = ScopeHelper.ConvertStringToScopeSet(ScopeString);
 
             ExpiresOn = expiresOn;
             ExtendedExpiresOn = extendedExpiresOn;
@@ -174,6 +173,15 @@ namespace Microsoft.Identity.Client.Cache.Items
             return newAtItem;
         }
 
+        private static SortedList<string, string> CopyAdditionalCacheKeyComponents(IDictionary<string, string> components)
+        {
+            var comparer = components.TryGetValue(Constants.IdJagTokenTypeCacheKey, out string tokenType) &&
+                string.Equals(tokenType, Constants.IdJagTokenType, StringComparison.Ordinal)
+                    ? StringComparer.Ordinal
+                    : null;
+            return new SortedList<string, string>(components, comparer);
+        }
+
         private void InitializeAdditionalCacheKeyComponents(SortedList<string, string> cacheKeyComponents)
         {
             if (cacheKeyComponents != null && cacheKeyComponents.Any())
@@ -186,6 +194,13 @@ namespace Microsoft.Identity.Client.Cache.Items
         //internal for test
         internal void InitCacheKey()
         {
+            bool isIdJag = AdditionalCacheKeyComponents is not null &&
+                AdditionalCacheKeyComponents.TryGetValue(Constants.IdJagTokenTypeCacheKey, out string tokenType) &&
+                string.Equals(tokenType, Constants.IdJagTokenType, StringComparison.Ordinal);
+            ScopeSet = isIdJag
+                ? new HashSet<string>((ScopeString ?? string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal)
+                : ScopeHelper.ConvertStringToScopeSet(ScopeString);
+
             _extraKeyParts = null;
             _credentialDescriptor = StorageJsonValues.CredentialTypeAccessToken;
 
@@ -198,13 +213,22 @@ namespace Microsoft.Identity.Client.Cache.Items
             if (AdditionalCacheKeyComponents != null)
             {
                 _credentialDescriptor = StorageJsonValues.CredentialTypeAccessTokenExtended;
+                var cacheKeyComponents = AdditionalCacheKeyComponents;
+                if (isIdJag)
+                {
+                    cacheKeyComponents = new SortedList<string, string>(AdditionalCacheKeyComponents, StringComparer.Ordinal)
+                    {
+                        [Constants.IdJagScopesCacheKey] = string.Join(" ", ScopeSet.OrderBy(scope => scope, StringComparer.Ordinal))
+                    };
+                }
+                string additionalKey = CoreHelpers.ComputeAccessTokenExtCacheKey(cacheKeyComponents);
                 if (_extraKeyParts != null)
                 {
-                    _extraKeyParts = _extraKeyParts.Concat(new[] { CoreHelpers.ComputeAccessTokenExtCacheKey(AdditionalCacheKeyComponents) }).ToArray();
+                    _extraKeyParts = _extraKeyParts.Concat(new[] { additionalKey }).ToArray();
                 }
                 else
                 {
-                    _extraKeyParts = new[] { CoreHelpers.ComputeAccessTokenExtCacheKey(AdditionalCacheKeyComponents) };
+                    _extraKeyParts = new[] { additionalKey };
                 }
             }
 
@@ -268,7 +292,7 @@ namespace Microsoft.Identity.Client.Cache.Items
 
         internal string TokenType { get; }
 
-        internal HashSet<string> ScopeSet { get; }
+        internal HashSet<string> ScopeSet { get; private set; }
 
         internal string ScopeString { get; }
 
@@ -317,7 +341,7 @@ namespace Microsoft.Identity.Client.Cache.Items
                 CredentialType = CredentialType ?? "",
                 AdditionalFieldsJson = AdditionalFieldsJson,
                 AdditionalCacheKeyComponents = AdditionalCacheKeyComponents is null ? null :
-                    new SortedList<string, string>(AdditionalCacheKeyComponents),
+                    CopyAdditionalCacheKeyComponents(AdditionalCacheKeyComponents),
                 PersistedCacheParameters = PersistedCacheParameters is null ? null :
                     new Dictionary<string, string>(PersistedCacheParameters)
             };
@@ -376,7 +400,7 @@ namespace Microsoft.Identity.Client.Cache.Items
 
             if (additionalCacheKeyComponents != null)
             {
-                item.AdditionalCacheKeyComponents = new SortedList<string, string>(additionalCacheKeyComponents);
+                item.AdditionalCacheKeyComponents = CopyAdditionalCacheKeyComponents(additionalCacheKeyComponents);
                 item.CredentialType = StorageJsonValues.CredentialTypeAccessTokenExtended;
             }
 
