@@ -444,12 +444,12 @@ namespace Microsoft.Identity.Test.Unit
                 byte[] expected = Convert.FromBase64String(fixture.GetProperty("Signature").GetString());
                 string message = fixture.GetProperty("Message").GetString();
                 Assert.IsTrue(expected[0] == 0 || expected[expected.Length / 2] == 0);
-                string algorithm = "ES" + (bits == 521 ? 512 : bits);
+                int signatureSize = 2 * ((bits + 7) / 8);
                 using var key = new FixedSignatureEcdsa(expected, bits);
                 using var publicKey = certificate.GetECDsaPublicKey();
 
                 // Act / Assert
-                byte[] signature = CommonCryptographyManager.SignWithEcdsa(key, message, algorithm);
+                byte[] signature = CommonCryptographyManager.SignWithEcdsa(key, message, EcHash(bits), signatureSize);
                 CollectionAssert.AreEqual(expected, signature);
                 Assert.IsTrue(publicKey.VerifyData(Encoding.UTF8.GetBytes(message), signature, EcHash(bits)));
                 Assert.IsFalse(publicKey.VerifyData(Encoding.UTF8.GetBytes(message + "changed"), signature, EcHash(bits)));
@@ -457,7 +457,7 @@ namespace Microsoft.Identity.Test.Unit
                 {
                     using var invalidKey = new FixedSignatureEcdsa(invalid, bits);
                     Assert.ThrowsExactly<CryptographicException>(() =>
-                        CommonCryptographyManager.SignWithEcdsa(invalidKey, message, algorithm));
+                        CommonCryptographyManager.SignWithEcdsa(invalidKey, message, EcHash(bits), signatureSize));
                 }
             }
         }

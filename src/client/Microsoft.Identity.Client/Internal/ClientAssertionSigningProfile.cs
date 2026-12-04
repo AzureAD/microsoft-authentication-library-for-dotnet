@@ -6,6 +6,8 @@ using System.Collections.Generic;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
+using Microsoft.Identity.Client.PlatformsCommon.Shared;
 using Microsoft.Identity.Client.Utils;
 
 namespace Microsoft.Identity.Client.Internal
@@ -13,20 +15,25 @@ namespace Microsoft.Identity.Client.Internal
     internal class ClientAssertionSigningProfile
     {
         private readonly bool _useX5TS256ClaimInHeader;
+        private readonly Func<ICryptographyManager, string, X509Certificate2, byte[]> _signer;
 
-        private ClientAssertionSigningProfile(string algorithm, bool useX5TS256ClaimInHeader = true)
+        private ClientAssertionSigningProfile(
+            string algorithm,
+            Func<ICryptographyManager, string, X509Certificate2, byte[]> signer,
+            bool useX5TS256ClaimInHeader = true)
         {
             Algorithm = algorithm;
+            _signer = signer;
             _useX5TS256ClaimInHeader = useX5TS256ClaimInHeader;
         }
 
         public string Algorithm { get; }
 
-        public static ClientAssertionSigningProfile Resolve(X509Certificate2 certificate, bool useSha2AndPss)
+        public static ClientAssertionSigningProfile Resolve(X509Certificate2 certificate, bool useRsaPssAndSha256Thumbprint)
         {
             return certificate.PublicKey.Oid.Value switch
             {
-                "1.2.840.113549.1.1.1" => RsaSigningProfile.Resolve(useSha2AndPss),
+                "1.2.840.113549.1.1.1" => RsaSigningProfile.Resolve(useRsaPssAndSha256Thumbprint),
                 "1.2.840.10045.2.1" => ResolveEc(certificate),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,
@@ -63,9 +70,12 @@ namespace Microsoft.Identity.Client.Internal
 
             return curve switch
             {
-                "1.2.840.10045.3.1.7" => new ClientAssertionSigningProfile("ES256"),
-                "1.3.132.0.34" => new ClientAssertionSigningProfile("ES384"),
-                "1.3.132.0.35" => new ClientAssertionSigningProfile("ES512"),
+                "1.2.840.10045.3.1.7" => new ClientAssertionSigningProfile("ES256",
+                    (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA256, 64)),
+                "1.3.132.0.34" => new ClientAssertionSigningProfile("ES384",
+                    (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA384, 96)),
+                "1.3.132.0.35" => new ClientAssertionSigningProfile("ES512",
+                    (_, message, cert) => CommonCryptographyManager.SignWithEcdsaCertificate(message, cert, HashAlgorithmName.SHA512, 132)),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,
                     "Client assertions support only the P-256, P-384 and P-521 elliptic curves.")
@@ -75,6 +85,11 @@ namespace Microsoft.Identity.Client.Internal
         public virtual string Sign(Func<ClientAssertionSigningProfile, string> createAssertion)
         {
             return createAssertion(this);
+        }
+
+        public byte[] SignData(ICryptographyManager cryptographyManager, string message, X509Certificate2 certificate)
+        {
+            return _signer(cryptographyManager, message, certificate);
         }
 
         public IDictionary<string, object> CreateHeaderClaims(X509Certificate2 certificate, bool sendX5C)
@@ -115,16 +130,19 @@ namespace Microsoft.Identity.Client.Internal
 
         private sealed class RsaSigningProfile : ClientAssertionSigningProfile
         {
-            private static readonly ClientAssertionSigningProfile s_legacy = new ClientAssertionSigningProfile("RS256", false);
+            private static readonly ClientAssertionSigningProfile s_legacy = new ClientAssertionSigningProfile("RS256",
+                (crypto, message, cert) => crypto.SignWithCertificate(message, cert, RSASignaturePadding.Pkcs1),
+                useX5TS256ClaimInHeader: false);
             private static readonly RsaSigningProfile s_modern = new RsaSigningProfile();
 
-            private RsaSigningProfile() : base("PS256")
+            private RsaSigningProfile() : base("PS256",
+                (crypto, message, cert) => crypto.SignWithCertificate(message, cert, RSASignaturePadding.Pss))
             {
             }
 
-            public static ClientAssertionSigningProfile Resolve(bool useSha2AndPss)
+            public static ClientAssertionSigningProfile Resolve(bool useRsaPssAndSha256Thumbprint)
             {
-                return useSha2AndPss ? s_modern : s_legacy;
+                return useRsaPssAndSha256Thumbprint ? s_modern : s_legacy;
             }
 
             public override string Sign(Func<ClientAssertionSigningProfile, string> createAssertion)

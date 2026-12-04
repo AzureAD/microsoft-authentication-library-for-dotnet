@@ -128,12 +128,13 @@ namespace Microsoft.Identity.Client.Internal
                 throw new ArgumentNullException(nameof(certificate));
             }
 
-            ClientAssertionSigningProfile profile = ClientAssertionSigningProfile.Resolve(certificate, useSha2AndPss);
+            ClientAssertionSigningProfile profile = ClientAssertionSigningProfile.Resolve(
+                certificate, useRsaPssAndSha256Thumbprint: useSha2AndPss);
             string payload = CreateJsonPayload();
             return profile.Sign(signingProfile =>
             {
                 IDictionary<string, object> headers = signingProfile.CreateHeaderClaims(certificate, sendX5C);
-                return _cryptographyManager.CreateClientAssertion(payload, certificate, signingProfile.Algorithm, headers);
+                return _cryptographyManager.CreateClientAssertion(payload, certificate, signingProfile, headers);
             });
         }
     }

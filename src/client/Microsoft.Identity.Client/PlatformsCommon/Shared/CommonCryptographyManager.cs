@@ -75,7 +75,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         }
 
         public virtual string CreateClientAssertion(
-            string payload, X509Certificate2 certificate, string algorithm, IDictionary<string, object> headerClaims)
+            string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims)
         {
             if (payload is null)
             {
@@ -85,6 +85,11 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             if (certificate is null)
             {
                 throw new ArgumentNullException(nameof(certificate));
+            }
+
+            if (signingProfile is null)
+            {
+                throw new ArgumentNullException(nameof(signingProfile));
             }
 
             if (headerClaims is null)
@@ -98,7 +103,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
                 {
                     writer.WriteStartObject();
-                    writer.WriteString("alg", algorithm);
+                    writer.WriteString("alg", signingProfile.Algorithm);
                     foreach (var header in headerClaims)
                     {
                         writer.WriteString(header.Key, (string)header.Value);
@@ -115,20 +120,13 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 throw new MsalClientException(MsalError.EncodedTokenTooLong);
             }
 
-            byte[] signature = SignClientAssertion(token, certificate, algorithm);
+            byte[] signature = signingProfile.SignData(this, token, certificate);
             return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
         }
 
-        private byte[] SignClientAssertion(string message, X509Certificate2 certificate, string algorithm)
+        internal static byte[] SignWithEcdsaCertificate(
+            string message, X509Certificate2 certificate, HashAlgorithmName hashAlgorithm, int signatureSize)
         {
-            switch (algorithm)
-            {
-                case "PS256":
-                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pss);
-                case "RS256":
-                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pkcs1);
-            }
-
             using (ECDsa ecdsa = certificate.GetECDsaPrivateKey())
             {
                 if (ecdsa is null)
@@ -136,20 +134,12 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                     throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ECDSA private key is required to sign the client assertion.");
                 }
 
-                return SignWithEcdsa(ecdsa, message, algorithm);
+                return SignWithEcdsa(ecdsa, message, hashAlgorithm, signatureSize);
             }
         }
 
-        internal static byte[] SignWithEcdsa(ECDsa ecdsa, string message, string algorithm)
+        internal static byte[] SignWithEcdsa(ECDsa ecdsa, string message, HashAlgorithmName hashAlgorithm, int signatureSize)
         {
-            (HashAlgorithmName hashAlgorithm, int signatureSize) = algorithm switch
-            {
-                "ES256" => (HashAlgorithmName.SHA256, 64),
-                "ES384" => (HashAlgorithmName.SHA384, 96),
-                "ES512" => (HashAlgorithmName.SHA512, 132),
-                _ => throw new ArgumentException("Unsupported client assertion signing algorithm.", nameof(algorithm))
-            };
-
             byte[] data = Encoding.UTF8.GetBytes(message);
 #if NET8_0_OR_GREATER
             byte[] signature = ecdsa.SignData(data, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
