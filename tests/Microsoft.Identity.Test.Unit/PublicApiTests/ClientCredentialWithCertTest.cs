@@ -812,19 +812,20 @@ namespace Microsoft.Identity.Test.Unit
 
             public int Pkcs1SigningAttempts { get; private set; }
 
-            public override byte[] SignWithCertificate(
-                string message,
+            public override string CreateClientAssertion(
+                string payload,
                 X509Certificate2 certificate,
-                RSASignaturePadding signaturePadding)
+                string algorithm,
+                IDictionary<string, object> headerClaims)
             {
-                if (signaturePadding == RSASignaturePadding.Pss)
+                if (string.Equals(algorithm, "PS256", StringComparison.Ordinal))
                 {
                     PssSigningAttempts++;
                     throw new CryptographicException("PSS signing is not supported by this key provider.");
                 }
 
                 Pkcs1SigningAttempts++;
-                return base.SignWithCertificate(message, certificate, signaturePadding);
+                return base.CreateClientAssertion(payload, certificate, algorithm, headerClaims);
             }
         }
 
