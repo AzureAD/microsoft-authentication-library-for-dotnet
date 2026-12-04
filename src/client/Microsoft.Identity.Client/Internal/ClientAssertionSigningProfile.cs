@@ -123,10 +123,14 @@ namespace Microsoft.Identity.Client.Internal
                     return Base64UrlHelpers.Encode(certificate.GetCertHash());
                 }
 
+#if NET8_0_OR_GREATER
+                return Base64UrlHelpers.Encode(certificate.GetCertHash(HashAlgorithmName.SHA256));
+#else
                 using (var hasher = SHA256.Create())
                 {
                     return Base64UrlHelpers.Encode(hasher.ComputeHash(certificate.RawData));
                 }
+#endif
             }
             catch (CryptographicException ex)
             {
