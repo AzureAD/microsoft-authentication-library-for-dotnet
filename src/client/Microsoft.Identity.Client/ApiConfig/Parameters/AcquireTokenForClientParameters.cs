@@ -11,6 +11,8 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
     {
         public bool ForceRefresh { get; set; }
 
+        public bool ResolveTenantId { get; set; }
+
         /// <summary>
         /// The SHA-256 hash of the access token that should be refreshed.
         /// If set, token refresh will occur only if a matching token is found in cache.
@@ -26,6 +28,7 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
                 builder.AppendLine("=== AcquireTokenForClientParameters ===");
                 builder.AppendLine("SendX5C: " + SendX5C);
                 builder.AppendLine("ForceRefresh: " + ForceRefresh);
+                builder.AppendLine("ResolveTenantId: " + ResolveTenantId);
                 builder.AppendLine($"AccessTokenHashToRefresh: {!string.IsNullOrEmpty(AccessTokenHashToRefresh)}");
                 logger.InfoOrVerbose(builder.ToString());
             }

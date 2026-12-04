@@ -272,13 +272,7 @@ namespace Microsoft.Identity.Client
                 return resolvedTenantId;
             }
 
-            string cacheTenantId = msalAccessTokenCacheItem?.TenantId;
-            return IsDomainTenant(cacheTenantId) ? null : cacheTenantId;
-        }
-
-        private static bool IsDomainTenant(string tenantId)
-        {
-            return !string.IsNullOrEmpty(tenantId) && tenantId.Contains(".");
+            return msalAccessTokenCacheItem?.TenantId;
         }
 
         /// <summary>

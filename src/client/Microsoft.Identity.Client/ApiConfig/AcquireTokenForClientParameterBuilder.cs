@@ -72,6 +72,25 @@ namespace Microsoft.Identity.Client
         }
 
         /// <summary>
+        /// Enables resolving a tenant domain to a GUID for <see cref="AuthenticationResult.TenantId"/>.
+        /// Disabled by default.
+        /// </summary>
+        /// <param name="resolveTenantId">Whether to resolve the tenant GUID from OIDC metadata.</param>
+        /// <returns>The builder to chain method calls.</returns>
+        /// <remarks>
+        /// Use <c>AcquireTokenForClient(scopes).WithTenantIdResolution(true)</c> to opt in.
+        /// This can add an HTTP discovery call per domain authority when metadata is not cached in the process,
+        /// including after application restarts. Cache hits and regional requests use cached metadata only.
+        /// If resolution is unavailable, the configured tenant is returned. External app token providers are not resolved.
+        /// The authority and token-cache keys are unchanged.
+        /// </remarks>
+        public AcquireTokenForClientParameterBuilder WithTenantIdResolution(bool resolveTenantId)
+        {
+            Parameters.ResolveTenantId = resolveTenantId;
+            return this;
+        }
+
+        /// <summary>
         /// Applicable to first-party applications only, this method also allows to specify 
         /// if the <see href="https://datatracker.ietf.org/doc/html/rfc7517#section-4.7">x5c claim</see> should be sent to Azure AD.
         /// Sending the x5c enables application developers to achieve easy certificate roll-over in Azure AD:

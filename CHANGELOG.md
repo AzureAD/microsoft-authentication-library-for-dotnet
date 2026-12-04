@@ -3,6 +3,7 @@
 
 ### New Features
 
+- Added opt-in tenant GUID resolution for client credentials with `WithTenantIdResolution(true)`. Domain authorities otherwise retain the existing `TenantId` behavior without extra discovery calls. Opting in can add a discovery call per domain authority per process; cache hits and regional requests use cached metadata only. [#6206](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6206)
 - Added `COSMIC_LOCATION` as a regional auto-detection source, after `REGION_NAME` and before IMDS. [#6240](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6240)
 - Added `ITokenCacheSnapshotProvider` and `TokenCacheSnapshot` for process-local token-cache capture and restore without repeated JSON serialization. Use V3 serialization for persistence. [#6229](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6229)
 

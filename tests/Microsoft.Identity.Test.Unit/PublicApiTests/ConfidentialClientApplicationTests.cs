@@ -192,16 +192,57 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 });
 
                 AuthenticationResult result = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
+                    .WithTenantIdResolution(true)
                     .ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
 
                 Assert.AreEqual(TestConstants.AadTenantId, result.TenantId);
                 Assert.AreEqual(tenantDomain, app.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single().TenantId);
 
                 AuthenticationResult cachedResult = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
+                    .WithTenantIdResolution(true)
                     .ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
 
                 Assert.AreEqual(TestConstants.AadTenantId, cachedResult.TenantId);
                 Assert.AreEqual(TokenSource.Cache, cachedResult.AuthenticationResultMetadata.TokenSource);
+
+                AuthenticationResult defaultResult = await app.AcquireTokenForClient(TestConstants.s_scope)
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                Assert.AreEqual(tenantDomain, defaultResult.TenantId);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow(false)]
+        public async Task ClientCreds_WithDomainAuthority_WithoutOptIn_DoesNotFetchMetadataAsync(bool? resolveTenantId)
+        {
+            string tenantDomain = $"tenant-{Guid.NewGuid():N}.onmicrosoft.com";
+            using (var httpManager = new MockHttpManager())
+            {
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithAuthority($"https://login.microsoftonline.com/{tenantDomain}/")
+                    .WithInstanceDiscovery(false)
+                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithHttpManager(httpManager)
+                    .BuildConcrete();
+                httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "opaque-token");
+
+                var request = app.AcquireTokenForClient(TestConstants.s_scope);
+                if (resolveTenantId.HasValue)
+                {
+                    request.WithTenantIdResolution(resolveTenantId.Value);
+                }
+
+                AuthenticationResult result = await request.ExecuteAsync().ConfigureAwait(false);
+                AuthenticationResult cachedResult = await app.AcquireTokenForClient(TestConstants.s_scope)
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                Assert.AreEqual(tenantDomain, result.TenantId);
+                Assert.AreEqual(tenantDomain, cachedResult.TenantId);
+                Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, cachedResult.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(tenantDomain, app.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single().TenantId);
             }
         }
 
@@ -234,10 +275,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 for (int attempt = 0; attempt < 2; attempt++)
                 {
                     AuthenticationResult result = await restoredApp.AcquireTokenForClient(TestConstants.s_scope)
+                        .WithTenantIdResolution(true)
                         .ExecuteAsync().ConfigureAwait(false);
 
                     Assert.AreEqual(TokenSource.Cache, result.AuthenticationResultMetadata.TokenSource);
-                    Assert.IsNull(result.TenantId);
+                    Assert.AreEqual(tenantDomain, result.TenantId);
                 }
             }
         }
@@ -245,7 +287,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [TestMethod]
         public async Task ClientCreds_WithDomainAuthority_AppTokenProvider_KeepsTenantIdConsistentAsync()
         {
-            string authority = $"https://login.microsoftonline.com/tenant-{Guid.NewGuid():N}.onmicrosoft.com/";
+            string tenantDomain = $"tenant-{Guid.NewGuid():N}.onmicrosoft.com";
+            string authority = $"https://login.microsoftonline.com/{tenantDomain}/";
             int providerCalls = 0;
             using (var httpManager = new MockHttpManager())
             {
@@ -265,12 +308,14 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     .BuildConcrete();
 
                 AuthenticationResult initialResult = await app.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithTenantIdResolution(true)
                     .ExecuteAsync().ConfigureAwait(false);
                 AuthenticationResult cachedResult = await app.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithTenantIdResolution(true)
                     .ExecuteAsync().ConfigureAwait(false);
 
-                Assert.IsNull(initialResult.TenantId);
-                Assert.IsNull(cachedResult.TenantId);
+                Assert.AreEqual(tenantDomain, initialResult.TenantId);
+                Assert.AreEqual(tenantDomain, cachedResult.TenantId);
                 Assert.AreEqual(initialResult.AccessToken, cachedResult.AccessToken);
                 Assert.AreEqual(TokenSource.Cache, cachedResult.AuthenticationResultMetadata.TokenSource);
                 Assert.AreEqual(1, providerCalls);

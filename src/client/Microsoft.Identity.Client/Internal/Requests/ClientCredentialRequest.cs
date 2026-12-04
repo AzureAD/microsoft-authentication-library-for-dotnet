@@ -547,7 +547,8 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         private async Task ResolveTenantIdForAuthenticationResultAsync(bool allowNetwork = true)
         {
-            if (ServiceBundle.Config.AppTokenProvider is not null ||
+            if (!_clientParameters.ResolveTenantId ||
+                ServiceBundle.Config.AppTokenProvider is not null ||
                 !string.IsNullOrEmpty(AuthenticationRequestParameters.ResolvedTenantId))
             {
                 return;

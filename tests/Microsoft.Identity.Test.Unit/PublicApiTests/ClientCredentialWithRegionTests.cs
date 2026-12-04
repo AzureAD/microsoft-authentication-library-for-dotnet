@@ -48,18 +48,20 @@ namespace Microsoft.Identity.Test.Unit
                     .BuildConcrete();
 
                 AuthenticationResult result = await app.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithTenantIdResolution(true)
                     .ExecuteAsync().ConfigureAwait(false);
 
                 Assert.AreEqual(tokenEndpoint, result.AuthenticationResultMetadata.TokenEndpoint);
                 Assert.AreEqual(EastUsRegion, result.AuthenticationResultMetadata.RegionDetails.RegionUsed);
                 Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
-                Assert.IsNull(result.TenantId);
+                Assert.AreEqual(tenantDomain, result.TenantId);
 
                 AuthenticationResult cachedResult = await app.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithTenantIdResolution(true)
                     .ExecuteAsync().ConfigureAwait(false);
 
                 Assert.AreEqual(TokenSource.Cache, cachedResult.AuthenticationResultMetadata.TokenSource);
-                Assert.IsNull(cachedResult.TenantId);
+                Assert.AreEqual(tenantDomain, cachedResult.TenantId);
             }
         }
 
