@@ -133,7 +133,6 @@ namespace Microsoft.Identity.Client.Internal
             return profile.Sign(signingProfile =>
             {
                 IDictionary<string, object> headers = signingProfile.CreateHeaderClaims(certificate, sendX5C);
-                signingProfile.ValidateTokenSize(payload, headers);
                 return _cryptographyManager.CreateClientAssertion(payload, certificate, signingProfile.Algorithm, headers);
             });
         }

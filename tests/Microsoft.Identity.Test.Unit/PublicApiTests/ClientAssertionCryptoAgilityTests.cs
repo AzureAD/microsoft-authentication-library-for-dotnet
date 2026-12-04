@@ -246,7 +246,7 @@ namespace Microsoft.Identity.Test.Unit
                 "CN=Token size test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
                 .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
             {
-                var crypto = new TestCryptographyManager();
+                var crypto = new SigningTrackingCryptographyManager();
                 string baseline = new JsonWebToken(crypto, TestConstants.ClientId, "aud", "{}")
                     .Sign(certificate, sendX5C, useSha2AndPss);
                 int headerLength = baseline.IndexOf('.') + 1;
@@ -361,6 +361,18 @@ namespace Microsoft.Identity.Test.Unit
             using (ECDsa publicKey = certificate.GetECDsaPublicKey())
             {
                 Assert.IsTrue(publicKey.VerifyData(Encoding.UTF8.GetBytes(segments[0] + "." + segments[1]), signature, hash));
+            }
+        }
+
+        private sealed class SigningTrackingCryptographyManager : CommonCryptographyManager
+        {
+            public int SigningAttempts { get; private set; }
+
+            public override byte[] SignWithCertificate(
+                string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
+            {
+                SigningAttempts++;
+                return base.SignWithCertificate(message, certificate, signaturePadding);
             }
         }
 

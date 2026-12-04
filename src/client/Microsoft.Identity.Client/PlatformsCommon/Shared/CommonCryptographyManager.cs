@@ -21,6 +21,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
     [Preserve(AllMembers = true)]
     internal class CommonCryptographyManager : ICryptographyManager
     {
+        private const int MaxTokenLength = 65536;
         private static readonly ConcurrentDictionary<string, RSA> s_certificateToRsaMap = new ConcurrentDictionary<string, RSA>();
         private static readonly int s_maximumMapSize = 1000;
 
@@ -109,6 +110,11 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             }
 
             string token = string.Concat(encodedHeader, ".", Base64UrlHelpers.EncodeString(payload));
+            if (token.Length > MaxTokenLength)
+            {
+                throw new MsalClientException(MsalError.EncodedTokenTooLong);
+            }
+
             byte[] signature = SignClientAssertion(token, certificate, algorithm);
             return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
         }

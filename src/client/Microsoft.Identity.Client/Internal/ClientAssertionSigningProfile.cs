@@ -6,19 +6,18 @@ using System.Collections.Generic;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using Microsoft.Identity.Client.Utils;
 
 namespace Microsoft.Identity.Client.Internal
 {
     internal class ClientAssertionSigningProfile
     {
-        private readonly bool _useSha256Thumbprint;
+        private readonly bool _useX5TS256ClaimInHeader;
 
-        private ClientAssertionSigningProfile(string algorithm, bool useSha256Thumbprint = true)
+        private ClientAssertionSigningProfile(string algorithm, bool useX5TS256ClaimInHeader = true)
         {
             Algorithm = algorithm;
-            _useSha256Thumbprint = useSha256Thumbprint;
+            _useX5TS256ClaimInHeader = useX5TS256ClaimInHeader;
         }
 
         public string Algorithm { get; }
@@ -83,7 +82,7 @@ namespace Microsoft.Identity.Client.Internal
             var headers = new Dictionary<string, object>(StringComparer.Ordinal)
             {
                 { "typ", "JWT" },
-                { _useSha256Thumbprint ? "x5t#S256" : "x5t", ComputeThumbprint(certificate) }
+                { _useX5TS256ClaimInHeader ? "x5t#S256" : "x5t", ComputeThumbprint(certificate) }
             };
 
             if (sendX5C)
@@ -94,29 +93,11 @@ namespace Microsoft.Identity.Client.Internal
             return headers;
         }
 
-        public void ValidateTokenSize(string payload, IDictionary<string, object> headers)
-        {
-            // These generated header names/values are unescaped ASCII strings. Count their
-            // compact JSON without serializing the header a second time in the JWT backend.
-            long headerLength = "{\"alg\":\"\"}".Length + Algorithm.Length;
-            foreach (var header in headers)
-            {
-                headerLength += ",\"\":\"\"".Length + header.Key.Length + ((string)header.Value).Length;
-            }
-
-            long encodedHeaderLength = (headerLength * 4 + 2) / 3;
-            long encodedPayloadLength = ((long)Encoding.UTF8.GetByteCount(payload) * 4 + 2) / 3;
-            if (encodedHeaderLength + encodedPayloadLength + 1 > 65536)
-            {
-                throw new MsalClientException(MsalError.EncodedTokenTooLong);
-            }
-        }
-
         private string ComputeThumbprint(X509Certificate2 certificate)
         {
             try
             {
-                if (!_useSha256Thumbprint)
+                if (!_useX5TS256ClaimInHeader)
                 {
                     return Base64UrlHelpers.Encode(certificate.GetCertHash());
                 }
