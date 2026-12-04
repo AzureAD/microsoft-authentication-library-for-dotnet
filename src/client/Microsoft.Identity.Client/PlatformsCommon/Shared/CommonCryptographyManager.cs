@@ -69,7 +69,46 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
         }
 
-        /// <remarks>AAD only supports RSA certs for client credentials </remarks>
+        public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, string algorithm)
+        {
+            if (message is null)
+            {
+                throw new ArgumentNullException(nameof(message));
+            }
+
+            if (certificate is null)
+            {
+                throw new ArgumentNullException(nameof(certificate));
+            }
+
+            switch (algorithm)
+            {
+                case "PS256":
+                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pss);
+                case "RS256":
+                    return SignWithCertificate(message, certificate, RSASignaturePadding.Pkcs1);
+            }
+
+            HashAlgorithmName hashAlgorithm = algorithm switch
+            {
+                "ES256" => HashAlgorithmName.SHA256,
+                "ES384" => HashAlgorithmName.SHA384,
+                "ES512" => HashAlgorithmName.SHA512,
+                _ => throw new ArgumentException("Unsupported client assertion signing algorithm.", nameof(algorithm))
+            };
+
+            using (ECDsa ecdsa = certificate.GetECDsaPrivateKey())
+            {
+                if (ecdsa is null)
+                {
+                    throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ECDSA private key is required to sign the client assertion.");
+                }
+
+                // ECDsa.SignData uses the fixed-width IEEE P1363 format required by JOSE.
+                return ecdsa.SignData(Encoding.UTF8.GetBytes(message), hashAlgorithm);
+            }
+        }
+
         public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
         {
             // MSAL used to check min key size by looking at certificate.GetRSAPublicKey().KeySize

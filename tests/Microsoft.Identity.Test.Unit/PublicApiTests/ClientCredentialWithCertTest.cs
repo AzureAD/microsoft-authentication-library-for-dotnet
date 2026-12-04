@@ -815,16 +815,16 @@ namespace Microsoft.Identity.Test.Unit
             public override byte[] SignWithCertificate(
                 string message,
                 X509Certificate2 certificate,
-                RSASignaturePadding signaturePadding)
+                string algorithm)
             {
-                if (signaturePadding == RSASignaturePadding.Pss)
+                if (string.Equals(algorithm, "PS256", StringComparison.Ordinal))
                 {
                     PssSigningAttempts++;
                     throw new CryptographicException("PSS signing is not supported by this key provider.");
                 }
 
                 Pkcs1SigningAttempts++;
-                return base.SignWithCertificate(message, certificate, signaturePadding);
+                return base.SignWithCertificate(message, certificate, algorithm);
             }
         }
 

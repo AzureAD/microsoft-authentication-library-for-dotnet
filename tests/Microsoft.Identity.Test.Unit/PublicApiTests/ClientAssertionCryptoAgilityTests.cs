@@ -1,0 +1,254 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT License.
+
+using System;
+using System.Collections.Generic;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Identity.Client;
+using Microsoft.Identity.Client.Internal;
+using Microsoft.Identity.Client.OAuth2;
+using Microsoft.Identity.Client.PlatformsCommon.Shared;
+using Microsoft.Identity.Client.Utils;
+using Microsoft.Identity.Test.Common.Core.Helpers;
+using Microsoft.Identity.Test.Common.Core.Mocks;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Microsoft.Identity.Test.Unit
+{
+    [TestClass]
+    public class ClientAssertionCryptoAgilityTests : TestBase
+    {
+        [TestMethod]
+        [DataRow("1.2.840.10045.3.1.7", "ES256", 64, false, false)]
+        [DataRow("1.2.840.10045.3.1.7", "ES256", 64, false, true)]
+        [DataRow("1.2.840.10045.3.1.7", "ES256", 64, true, false)]
+        [DataRow("1.2.840.10045.3.1.7", "ES256", 64, true, true)]
+        [DataRow("1.3.132.0.34", "ES384", 96, false, false)]
+        [DataRow("1.3.132.0.34", "ES384", 96, false, true)]
+        [DataRow("1.3.132.0.34", "ES384", 96, true, false)]
+        [DataRow("1.3.132.0.34", "ES384", 96, true, true)]
+        [DataRow("1.3.132.0.35", "ES512", 132, false, false)]
+        [DataRow("1.3.132.0.35", "ES512", 132, false, true)]
+        [DataRow("1.3.132.0.35", "ES512", 132, true, false)]
+        [DataRow("1.3.132.0.35", "ES512", 132, true, true)]
+        public void EcAssertionsUseCurveSpecificAlgorithms(
+            string curveOid, string algorithm, int signatureLength, bool sendX5C, bool useSha2AndPss)
+        {
+            // Arrange
+            using (ECDsa key = ECDsa.Create(ECCurve.CreateFromValue(curveOid)))
+            using (X509Certificate2 certificate = CreateCertificate(key))
+            {
+                var jwt = new JsonWebToken(
+                    new CommonCryptographyManager(),
+                    TestConstants.ClientId,
+                    TestConstants.AuthorityTestTenant,
+                    new Dictionary<string, string> { { "custom", "value" } },
+                    appendDefaultClaims: true);
+
+                // Act
+                string assertion = jwt.Sign(certificate, sendX5C, useSha2AndPss);
+
+                // Assert
+                AssertEcAssertion(certificate, assertion, algorithm, signatureLength, sendX5C);
+                Assert.AreEqual("value", new JwtSecurityToken(assertion).Payload["custom"]);
+            }
+        }
+
+        [TestMethod]
+        [DataRow("1.2.840.10045.3.1.7", "ES256", 64)]
+        [DataRow("1.3.132.0.34", "ES384", 96)]
+        [DataRow("1.3.132.0.35", "ES512", 132)]
+        public async Task AcquireTokenForClientSendsEcAssertionAsync(string curveOid, string algorithm, int signatureLength)
+        {
+            // Arrange
+            using (var harness = CreateTestHarness())
+            using (ECDsa key = ECDsa.Create(ECCurve.CreateFromValue(curveOid)))
+            using (X509Certificate2 certificate = CreateCertificate(key))
+            {
+                harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithHttpManager(harness.HttpManager)
+                    .WithCertificate(certificate)
+                    .Build();
+                bool assertionValidated = false;
+                var handler = new MockHttpMessageHandler
+                {
+                    ExpectedMethod = System.Net.Http.HttpMethod.Post,
+                    ResponseMessage = MockHelpers.CreateSuccessfulClientCredentialTokenResponseMessage(),
+                    AdditionalRequestValidation = request =>
+                    {
+                        string body = request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                        IDictionary<string, string> form = CoreHelpers.ParseKeyValueList(body, '&', true, null);
+                        Assert.AreEqual(OAuth2AssertionType.JwtBearer, form[OAuth2Parameter.ClientAssertionType]);
+                        AssertEcAssertion(certificate, form[OAuth2Parameter.ClientAssertion], algorithm, signatureLength, true);
+                        assertionValidated = true;
+                    }
+                };
+                harness.HttpManager.AddMockHandler(handler);
+
+                // Act
+                AuthenticationResult result = await app.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithSendX5C(true)
+                    .ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
+
+                // Assert
+                Assert.IsTrue(assertionValidated);
+                Assert.IsNotNull(result.AccessToken);
+            }
+        }
+
+        [TestMethod]
+        public void EcSigningFailureDoesNotFallBackToRsa()
+        {
+            // Arrange
+            using (ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            using (X509Certificate2 certificate = CreateCertificate(key))
+            {
+                var crypto = new FailingEcCryptographyManager();
+                var jwt = new JsonWebToken(crypto, TestConstants.ClientId, "aud");
+
+                // Act
+                Assert.ThrowsExactly<CryptographicException>(() => jwt.Sign(certificate, false, true));
+
+                // Assert
+                Assert.AreEqual(1, crypto.SigningAttempts);
+            }
+        }
+
+        [TestMethod]
+        public void UnsupportedEcCurveIsRejectedEvenWhenItHas256BitKeyMaterial()
+        {
+            // Arrange
+            using (ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            using (X509Certificate2 supportedCertificate = CreateCertificate(key))
+            using (RSA issuerKey = RSA.Create(2048))
+            {
+                var publicKey = new PublicKey(
+                    new Oid("1.2.840.10045.2.1"),
+                    new AsnEncodedData(new byte[] { 0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x0A }),
+                    supportedCertificate.PublicKey.EncodedKeyValue);
+                var request = new CertificateRequest(new X500DistinguishedName("CN=Unsupported curve"), publicKey, HashAlgorithmName.SHA256);
+                using (X509Certificate2 certificate = request.Create(
+                    new X500DistinguishedName("CN=Issuer"),
+                    X509SignatureGenerator.CreateForRSA(issuerKey, RSASignaturePadding.Pkcs1),
+                    DateTimeOffset.UtcNow.AddDays(-1),
+                    DateTimeOffset.UtcNow.AddDays(1),
+                    new byte[] { 1 }))
+                {
+                    var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, "aud");
+
+                    // Act
+                    MsalClientException exception = Assert.ThrowsExactly<MsalClientException>(() => jwt.Sign(certificate, false, true));
+
+                    // Assert
+                    Assert.AreEqual(MsalError.InvalidClientAssertion, exception.ErrorCode);
+                }
+            }
+        }
+
+        [TestMethod]
+        public void EcCertificateWithoutPrivateKeyIsRejected()
+        {
+            // Arrange
+            using (ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            using (X509Certificate2 original = CreateCertificate(key))
+            using (var certificate = new X509Certificate2(original.RawData))
+            {
+                var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, "aud");
+
+                // Act
+                MsalClientException exception = Assert.ThrowsExactly<MsalClientException>(() => jwt.Sign(certificate, false, true));
+
+                // Assert
+                Assert.AreEqual(MsalError.CertWithoutPrivateKey, exception.ErrorCode);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(1024, false)]
+        [DataRow(1024, true)]
+        [DataRow(2048, false)]
+        [DataRow(2048, true)]
+        public void RsaAssertionsPreserveSignatureAndHeaders(int keySize, bool useSha2AndPss)
+        {
+            // Arrange
+            using (RSA key = RSA.Create(keySize))
+            using (X509Certificate2 certificate = new CertificateRequest(
+                "CN=RSA assertion test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
+            {
+                var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, "aud");
+
+                // Act
+                string assertion = jwt.Sign(certificate, true, useSha2AndPss);
+
+                // Assert
+                var decoded = new JwtSecurityToken(assertion);
+                Assert.AreEqual(useSha2AndPss ? "PS256" : "RS256", decoded.Header.Alg);
+                Assert.IsTrue(decoded.Header.ContainsKey(useSha2AndPss ? "x5t#S256" : "x5t"));
+                string[] segments = assertion.Split('.');
+                Assert.IsTrue(key.VerifyData(
+                    Encoding.UTF8.GetBytes(segments[0] + "." + segments[1]),
+                    Base64UrlHelpers.DecodeBytes(segments[2]),
+                    HashAlgorithmName.SHA256,
+                    useSha2AndPss ? RSASignaturePadding.Pss : RSASignaturePadding.Pkcs1));
+            }
+        }
+
+        private static X509Certificate2 CreateCertificate(ECDsa key)
+        {
+            return new CertificateRequest("CN=EC assertion test", key, HashAlgorithmName.SHA256)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        }
+
+        private static void AssertEcAssertion(
+            X509Certificate2 certificate, string assertion, string algorithm, int signatureLength, bool sendX5C)
+        {
+            var decoded = new JwtSecurityToken(assertion);
+            Assert.AreEqual(algorithm, decoded.Header.Alg);
+            Assert.AreEqual("JWT", decoded.Header.Typ);
+            Assert.IsFalse(decoded.Header.ContainsKey("x5t"));
+            using (SHA256 sha = SHA256.Create())
+            {
+                Assert.AreEqual(Base64UrlHelpers.Encode(sha.ComputeHash(certificate.RawData)), decoded.Header["x5t#S256"]);
+            }
+
+            Assert.AreEqual(sendX5C, decoded.Header.ContainsKey("x5c"));
+            if (sendX5C)
+            {
+                Assert.AreEqual(Convert.ToBase64String(certificate.RawData), decoded.Header["x5c"]);
+            }
+
+            Assert.AreEqual(TestConstants.ClientId, decoded.Issuer);
+            Assert.AreEqual(TestConstants.ClientId, decoded.Subject);
+            Assert.IsTrue(decoded.Payload.ContainsKey("jti"));
+            Assert.AreEqual(JsonWebToken.JwtToAadLifetimeInSeconds,
+                Convert.ToInt64(decoded.Payload["exp"]) - Convert.ToInt64(decoded.Payload["nbf"]));
+            string[] segments = assertion.Split('.');
+            byte[] signature = Base64UrlHelpers.DecodeBytes(segments[2]);
+            Assert.HasCount(signatureLength, signature, "JOSE requires fixed-width P1363 signatures, not DER.");
+            HashAlgorithmName hash = algorithm == "ES256" ? HashAlgorithmName.SHA256 :
+                algorithm == "ES384" ? HashAlgorithmName.SHA384 : HashAlgorithmName.SHA512;
+            using (ECDsa publicKey = certificate.GetECDsaPublicKey())
+            {
+                Assert.IsTrue(publicKey.VerifyData(Encoding.UTF8.GetBytes(segments[0] + "." + segments[1]), signature, hash));
+            }
+        }
+
+        private sealed class FailingEcCryptographyManager : CommonCryptographyManager
+        {
+            public int SigningAttempts { get; private set; }
+
+            public override byte[] SignWithCertificate(string message, X509Certificate2 certificate, string algorithm)
+            {
+                SigningAttempts++;
+                throw new CryptographicException("Signing failed.");
+            }
+        }
+    }
+}
