@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net.Http;
 using System.Net.Security;
 using System.Runtime.CompilerServices;
@@ -172,24 +173,27 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         // The server cert rotates so we need a new HttpClient for each call.
         public HttpClient GetHttpClient(Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> validateServerCert)
         {
-            if (validateServerCert == null)
+            if (validateServerCert is null)
             {
                 return GetHttpClient();
             }
 
 #if NET471_OR_GREATER || NETSTANDARD || NET
+            CheckAndManageCache();
+
             var handler = new HttpClientHandler
             {
+                AllowAutoRedirect = false,
                 ServerCertificateCustomValidationCallback = (message, cert, chain, sslPolicyErrors) =>
                 {
                     return validateServerCert(message, cert, chain, sslPolicyErrors);
                 }
             };
 
-            string key = handler.GetHashCode().ToString();
-            return s_httpClientPool.GetOrAdd(key, new HttpClient(handler));
+            string key = handler.GetHashCode().ToString(CultureInfo.InvariantCulture);
+            return s_httpClientPool.GetOrAdd(key, _ => new HttpClient(handler));
 #else
-            return GetHttpClient();
+            throw new NotSupportedException("Custom server certificate validation is not supported on this platform.");
 #endif
         }
     }

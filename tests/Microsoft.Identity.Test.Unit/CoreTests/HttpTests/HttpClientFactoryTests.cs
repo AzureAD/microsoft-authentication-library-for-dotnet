@@ -2,12 +2,16 @@
 // Licensed under the MIT License.
 
 using System;
+using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
@@ -30,12 +34,106 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.HttpTests
         {
             // Arrange
             var factory = new SimpleHttpClientFactory();
+            bool callbackInvoked = false;
 
             // Act
-            HttpClient client = factory.GetHttpClient((sender, cert, chain, errors) => true);
+            HttpClient client = factory.GetHttpClient((sender, cert, chain, errors) =>
+            {
+                callbackInvoked = true;
+                return false;
+            });
 
             // Assert
             Assert.IsNotNull(client);
+            HttpClientHandler handler = GetHttpClientHandler(client);
+            Assert.IsNotNull(handler);
+            Assert.IsFalse(handler.AllowAutoRedirect);
+            Assert.IsNotNull(handler.ServerCertificateCustomValidationCallback);
+            Assert.IsFalse(handler.ServerCertificateCustomValidationCallback(null, null, null, SslPolicyErrors.None));
+            Assert.IsTrue(callbackInvoked);
+        }
+
+        [TestMethod]
+        public void ServiceFabricFallbackHandlerDisablesAutoRedirect()
+        {
+            // Arrange
+            var factory = Substitute.For<IMsalHttpClientFactory>();
+            var logger = Substitute.For<ILoggerAdapter>();
+            var manager = new HttpManager(factory, disableInternalRetries: true);
+            bool callbackInvoked = false;
+            Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> validation = (_, _, _, _) =>
+            {
+                callbackInvoked = true;
+                return false;
+            };
+
+            // Act
+            using HttpClient client = manager.GetHttpClient(
+                null, validation, allowAutoRedirect: true, useDefaultCredentials: true, logger);
+
+            // Assert
+            HttpClientHandler handler = GetHttpClientHandler(client);
+            Assert.IsNotNull(handler);
+            Assert.IsFalse(handler.AllowAutoRedirect);
+            Assert.IsNotNull(handler.ServerCertificateCustomValidationCallback);
+            Assert.IsFalse(handler.ServerCertificateCustomValidationCallback(null, null, null, SslPolicyErrors.None));
+            Assert.IsTrue(callbackInvoked);
+            factory.DidNotReceive().GetHttpClient();
+        }
+
+        [TestMethod]
+        public async Task ServiceFabricHttpClientDoesNotFollowRedirectsAsync()
+        {
+            // Arrange
+            var factory = new SimpleHttpClientFactory();
+            HttpClient client = factory.GetHttpClient((_, _, _, _) => true);
+            int requestCount = 0;
+
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+            Task serverTask = Task.Run(async () =>
+            {
+                try
+                {
+                    using TcpClient tcpClient = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                    Interlocked.Increment(ref requestCount);
+                    using NetworkStream stream = tcpClient.GetStream();
+                    using var reader = new StreamReader(stream, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
+
+                    string line;
+                    while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync().ConfigureAwait(false)))
+                    {
+                    }
+
+                    byte[] responseBytes = Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(responseBytes, 0, responseBytes.Length).ConfigureAwait(false);
+                    await stream.FlushAsync().ConfigureAwait(false);
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            });
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/token");
+                request.Headers.Add("secret", "sf-secret-value");
+
+                // Act
+                using HttpResponseMessage response = await client.SendAsync(request).ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(HttpStatusCode.Found, response.StatusCode);
+                Assert.AreEqual(1, requestCount);
+            }
+            finally
+            {
+                listener.Stop();
+                await serverTask.ConfigureAwait(false);
+            }
         }
 
         [TestMethod]

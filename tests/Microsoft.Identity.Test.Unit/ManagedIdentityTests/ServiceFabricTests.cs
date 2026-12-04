@@ -84,56 +84,68 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
         }
 
         [TestMethod]
-        public async Task ServiceFabricInvalidEndpointAsync()
+        [DataRow("localhost/token")]
+        [DataRow("http://localhost:40342/metadata/identity/oauth2/token")]
+        [DataRow("ftp://localhost:40342/metadata/identity/oauth2/token")]
+        public async Task ServiceFabricInvalidEndpointAsync(string endpoint)
         {
-            using(new EnvVariableContext())
+            using (new EnvVariableContext())
             using (var httpManager = new MockHttpManager())
             {
-                SetEnvironmentVariables(ManagedIdentitySource.ServiceFabric, "localhost/token");
+                // Arrange
+                SetEnvironmentVariables(ManagedIdentitySource.ServiceFabric, endpoint);
 
                 var miBuilder = ManagedIdentityApplicationBuilder.Create(ManagedIdentityId.SystemAssigned)
                     .WithHttpManager(httpManager);
 
-                // Disabling the shared cache to avoid the test to pass because of the cache
-                
-
                 var mi = miBuilder.Build();
 
+                // Act
                 MsalServiceException ex = await Assert.ThrowsAsync<MsalServiceException>(async () =>
                     await mi.AcquireTokenForManagedIdentity(Resource)
                     .ExecuteAsync().ConfigureAwait(false)).ConfigureAwait(false);
 
+                // Assert
                 Assert.IsNotNull(ex);
                 Assert.AreEqual(ManagedIdentitySource.ServiceFabric.ToString(), ex.AdditionalExceptionData[MsalException.ManagedIdentitySource]);
                 Assert.AreEqual(MsalError.InvalidManagedIdentityEndpoint, ex.ErrorCode);
-                Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, MsalErrorMessage.ManagedIdentityEndpointInvalidUriError, "IDENTITY_ENDPOINT", "localhost/token", "Service Fabric"), ex.Message);
+                Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, MsalErrorMessage.ManagedIdentityEndpointInvalidUriError, "IDENTITY_ENDPOINT", endpoint, "Service Fabric"), ex.Message);
             }
         }
 
         [TestMethod]
         [DeploymentItem(@"Resources\testCert.crtfile")]
-        [DataRow("invalidThumbprint", SslPolicyErrors.None, true, DisplayName = "ServerCertificateValidationCallback_NoSSLErrors_InvalidThumbprint")]
-        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29EB4", SslPolicyErrors.RemoteCertificateNameMismatch, true, DisplayName = "ServerCertificateValidationCallback_SSLErrors_validThumbprint")]
-        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29EB4", SslPolicyErrors.None, true, DisplayName = "ServerCertificateValidationCallback_NoSSLErrors_ValidThumbprint")]
-        [DataRow("invalidThumbprint", SslPolicyErrors.RemoteCertificateNameMismatch, false, DisplayName = "ServerCertificateValidationCallback_SSLErrors_invalidThumbprint")]
-        public void ValidateServerCertificateCallback_ServerCertificateValidationCallback_ReturnsHttpClientHandlerWithCustomValidationCallback(
+        [DataRow("invalidThumbprint", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_MalformedThumbprint_Rejected")]
+        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29EB5", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_MismatchedValidHexThumbprint_Rejected")]
+        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29EB4", SslPolicyErrors.RemoteCertificateNameMismatch, true, DisplayName = "SSLErrors_MatchingThumbprint_Accepted")]
+        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29EB4", SslPolicyErrors.None, true, DisplayName = "NoSSLErrors_MatchingThumbprint_Accepted")]
+        [DataRow("e70c50da4ea66f94229a594bc112cb4b4ff29eb4", SslPolicyErrors.RemoteCertificateChainErrors, true, DisplayName = "SSLErrors_LowercaseMatchingThumbprint_Accepted")]
+        [DataRow("E7:0C:50:DA:4E:A6:6F:94:22:9A:59:4B:C1:12:CB:4B:4F:F2:9E:B4", SslPolicyErrors.RemoteCertificateChainErrors, true, DisplayName = "SSLErrors_ColonSeparatedMatchingThumbprint_Accepted")]
+        [DataRow("  E7 0C 50 DA 4E A6 6F 94 22 9A 59 4B C1 12 CB 4B 4F F2 9E B4  ", SslPolicyErrors.None, true, DisplayName = "NoSSLErrors_WhitespaceNormalizedMatchingThumbprint_Accepted")]
+        [DataRow("invalidThumbprint", SslPolicyErrors.RemoteCertificateNameMismatch, false, DisplayName = "SSLErrors_MalformedThumbprint_Rejected")]
+        [DataRow("", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_EmptyThumbprint_Rejected")]
+        [DataRow(null, SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_NullThumbprint_Rejected")]
+        [DataRow("   ", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_WhitespaceThumbprint_Rejected")]
+        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29E", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_TooShortThumbprint_Rejected")]
+        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29EB", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_OddLengthShortThumbprint_Rejected")]
+        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29EB4A", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_OddLengthLongThumbprint_Rejected")]
+        [DataRow("E70C50DA4EA66F94229A594BC112CB4B4FF29EB4AA", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_TooLongThumbprint_Rejected")]
+        [DataRow("Z70C50DA4EA66F94229A594BC112CB4B4FF29EB4", SslPolicyErrors.None, false, DisplayName = "NoSSLErrors_NonHexThumbprint_Rejected")]
+        public void ValidateServerCertificateCallback_EnforcesLeafThumbprintPinning(
             string thumbprint, SslPolicyErrors sslPolicyErrors, bool expectedValidationResult)
         {
             using (new EnvVariableContext())
             using (var httpManager = new MockHttpManager())
             {
-                SetEnvironmentVariables(ManagedIdentitySource.ServiceFabric, "http://localhost:40342/metadata/identity/oauth2/token", thumbprint: thumbprint);
-                var certificate = new X509Certificate2(ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"), TestConstants.TestPlaceholderCredential);
-                var chain = new X509Chain();
+                // Arrange
+                SetEnvironmentVariables(ManagedIdentitySource.ServiceFabric, "https://localhost:40342/metadata/identity/oauth2/token", thumbprint: thumbprint);
+                using var certificate = new X509Certificate2(ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"), TestConstants.TestPlaceholderCredential);
+                using var chain = new X509Chain();
 
                 var miBuilder = ManagedIdentityApplicationBuilder.Create(ManagedIdentityId.SystemAssigned)
                     .WithHttpManager(httpManager);
 
-                // Disabling the shared cache to avoid the test to pass because of the cache
-                
-
                 var mi = miBuilder.BuildConcrete();
-
                 RequestContext requestContext = new RequestContext(mi.ServiceBundle, Guid.NewGuid(), null);
 
                 var sf = ServiceFabricManagedIdentitySource.Create(requestContext);
@@ -141,6 +153,43 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
                 Assert.IsInstanceOfType(sf, typeof(ServiceFabricManagedIdentitySource));
                 var callback = sf.GetValidationCallback();
                 Assert.IsNotNull(callback);
+
+                // Act
+                bool validationResult = callback(null, certificate, chain, sslPolicyErrors);
+
+                // Assert
+                Assert.AreEqual(expectedValidationResult, validationResult);
+            }
+        }
+
+        [TestMethod]
+        public void ValidateServerCertificateCallback_NullCertificate_ReturnsFalse()
+        {
+            using (new EnvVariableContext())
+            using (var httpManager = new MockHttpManager())
+            {
+                // Arrange
+                SetEnvironmentVariables(
+                    ManagedIdentitySource.ServiceFabric,
+                    "https://localhost:40342/metadata/identity/oauth2/token",
+                    thumbprint: "E70C50DA4EA66F94229A594BC112CB4B4FF29EB4");
+                using var chain = new X509Chain();
+
+                var miBuilder = ManagedIdentityApplicationBuilder.Create(ManagedIdentityId.SystemAssigned)
+                    .WithHttpManager(httpManager);
+
+                var mi = miBuilder.BuildConcrete();
+                RequestContext requestContext = new RequestContext(mi.ServiceBundle, Guid.NewGuid(), null);
+
+                var sf = ServiceFabricManagedIdentitySource.Create(requestContext);
+                var callback = sf.GetValidationCallback();
+                Assert.IsNotNull(callback);
+
+                // Act
+                bool validationResult = callback(null, null, chain, SslPolicyErrors.None);
+
+                // Assert
+                Assert.IsFalse(validationResult);
             }
         }
 
@@ -150,7 +199,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
             using (new EnvVariableContext())
             using (var httpManager = new MockHttpManager())
             {
-                SetEnvironmentVariables(ManagedIdentitySource.ServiceFabric, "http://localhost:40342/metadata/identity/oauth2/token");
+                SetEnvironmentVariables(ManagedIdentitySource.ServiceFabric, "https://localhost:40342/metadata/identity/oauth2/token");
                 var miBuilder = ManagedIdentityApplicationBuilder.Create(ManagedIdentityId.SystemAssigned)
                     .WithHttpClientFactory(new MsalSFFactoryNotImplementedException());
 
