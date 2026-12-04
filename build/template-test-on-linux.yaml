@@ -141,11 +141,11 @@ steps:
   displayName: 'Verify the selected dotnet installation contains runtime 8'
 
 - task: DotNetCoreCLI@2
-  displayName: 'Test managed identity RSA platform selection on .NET 8'
+  displayName: 'Test certificate assertions and managed identity RSA platform selection on .NET 8'
   inputs:
     command: 'test'
     projects: 'tests/Microsoft.Identity.Test.Unit/Microsoft.Identity.Test.Unit.csproj'
-    arguments: '--configuration ${{ parameters.BuildConfiguration }} --framework net8.0 --filter FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests'
+    arguments: '--configuration ${{ parameters.BuildConfiguration }} --framework net8.0 --filter "FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests"'
 
 - task: CmdLine@2
   displayName: 'Clear local NuGet cache'
@@ -153,14 +153,14 @@ steps:
     script: 'nuget locals all -clear'
 
 - task: DotNetCoreCLI@2
-  displayName: 'Test portable managed identity RSA on .NET 10'
+  displayName: 'Test certificate assertions and managed identity RSA platform selection on .NET 10'
   inputs:
     command: 'test'
     projects: 'tests/Microsoft.Identity.Test.Unit/Microsoft.Identity.Test.Unit.csproj'
     arguments: >
       --configuration ${{ parameters.BuildConfiguration }}
       --framework net10.0
-      --filter FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests
+      --filter "FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests"
 
 - task: DotNetCoreCLI@2
   displayName: 'Wotnet workload restore'

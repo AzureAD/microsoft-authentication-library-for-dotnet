@@ -1,0 +1,66 @@
+name: Client assertion target frameworks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/client-assertion-targets.yml'
+      - 'src/client/Microsoft.Identity.Client/**'
+      - 'tests/Microsoft.Identity.Test.Unit/PublicApiTests/ClientAssertionCryptoAgilityTests.cs'
+      - 'tests/Microsoft.Identity.Test.Unit/PublicApiTests/ClientCredentialWithCertTest*.cs'
+      - 'tests/Microsoft.Identity.Test.Unit/Resources/ecdsa-signature-fixtures.json'
+      - 'Directory.*.props'
+      - 'build/platform_and_feature_flags.props'
+      - 'global.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Desktop and Android
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Build all desktop targets
+        run: dotnet build src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj /p:INCLUDE_MOBILE_AND_LEGACY_TFM= --verbosity minimal
+      - name: Test client assertions on .NET 8
+        run: dotnet test tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj --framework net8.0 /p:INCLUDE_MOBILE_AND_LEGACY_TFM= --filter "FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests" --verbosity minimal
+      - name: Test client assertions on .NET 10
+        run: dotnet test tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj --framework net10.0 /p:INCLUDE_MOBILE_AND_LEGACY_TFM= --filter "FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests" --verbosity minimal
+      - name: Build .NET Framework tests
+        run: dotnet build tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj --framework net48 /p:INCLUDE_MOBILE_AND_LEGACY_TFM= /p:GenerateBindingRedirectsOutputType=true --verbosity minimal
+      - name: Test client assertions on .NET Framework
+        shell: pwsh
+        run: |
+          $sdk = dotnet --list-sdks | Where-Object { $_ -match '^10\.' } | Select-Object -Last 1
+          $version = $sdk.Split(' ')[0]
+          $root = $sdk.Substring($sdk.IndexOf('[') + 1).TrimEnd(']')
+          dotnet exec (Join-Path $root "$version\vstest.console.dll") tests\Microsoft.Identity.Test.Unit\bin\Debug\net48\Microsoft.Identity.Test.Unit.dll '/TestCaseFilter:FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests' '/Logger:console;verbosity=minimal'
+      - name: Install Android workload
+        run: dotnet workload install android
+      - name: Build Android target
+        run: dotnet build src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj --framework net10.0-android /p:TargetFrameworks=net10.0-android /p:INCLUDE_MOBILE_AND_LEGACY_TFM=true --verbosity minimal
+
+  ios:
+    name: iOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.x'
+      - name: Select Xcode for the pinned Apple workload
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+      - name: Install iOS workload
+        run: dotnet workload install ios --version 10.0.202
+      - name: Build iOS target
+        shell: pwsh
+        run: |
+          $project = Join-Path src client Microsoft.Identity.Client Microsoft.Identity.Client.csproj
+          dotnet build $project --framework net10.0-ios /p:TargetFrameworks=net10.0-ios /p:INCLUDE_MOBILE_AND_LEGACY_TFM=true --verbosity minimal

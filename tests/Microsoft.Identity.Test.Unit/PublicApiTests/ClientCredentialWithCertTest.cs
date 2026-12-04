@@ -36,9 +36,9 @@ using Microsoft.Identity.Client.Platforms.netstandard;
 namespace Microsoft.Identity.Test.Unit
 {
     [TestClass]
-    [DeploymentItem(@"Resources\testCert.crtfile")]
-    [DeploymentItem(@"Resources\RSATestCertDotNet.pfx")]
-    public class ConfidentialClientWithCertTests : TestBase
+    [DeploymentItem("Resources/testCert.crtfile")]
+    [DeploymentItem("Resources/RSATestCertDotNet.pfx")]
+    public partial class ConfidentialClientWithCertTests : TestBase
     {
         private byte[] _serializedCache;
 
@@ -1370,11 +1370,13 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
-        [DataRow(false, false)]
-        [DataRow(true, false)]
-        [DataRow(false, true)]
+        [DataRow(false, false, false)]
+        [DataRow(true, false, false)]
+        [DataRow(false, true, false)]
+        [DataRow(false, false, true)]
+        [DataRow(true, false, true)]
         public async Task DynamicCertificate_AssociateTokensWithCertificate_RetryRotatesCertificateAsync(
-            bool sendCertificateOverMtls, bool mtlsPop)
+            bool sendCertificateOverMtls, bool mtlsPop, bool rotateToEcdsa)
         {
             // Arrange
             using (var harness = CreateTestHarness())
@@ -1384,7 +1386,8 @@ namespace Microsoft.Identity.Test.Unit
                     harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 }
                 var firstCertificate = CertHelper.GetOrCreateTestCert();
-                var secondCertificate = CertHelper.GetOrCreateTestCert(regenerateCert: true);
+                using var ecCertificate = rotateToEcdsa ? CreateEcdsaCertificate(384) : null;
+                var secondCertificate = ecCertificate ?? CertHelper.GetOrCreateTestCert(regenerateCert: true);
                 var currentCertificate = firstCertificate;
                 int providerCalls = 0;
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
@@ -1418,6 +1421,17 @@ namespace Microsoft.Identity.Test.Unit
                     if (sendCertificateOverMtls || mtlsPop)
                     {
                         handler.ExpectedMtlsBindingCertificate = certificate;
+                    }
+                    if (rotateToEcdsa)
+                    {
+                        var validateX5c = handler.AdditionalRequestValidation;
+                        handler.AdditionalRequestValidation = request =>
+                        {
+                            validateX5c(request);
+                            var form = CoreHelpers.ParseKeyValueList(request.Content.ReadAsStringAsync().GetAwaiter().GetResult(), '&', true, null);
+                            VerifyApplicationAssertion(form["client_assertion"], certificate,
+                                ReferenceEquals(certificate, firstCertificate) ? 0 : 384, true);
+                        };
                     }
                     return handler;
                 }
