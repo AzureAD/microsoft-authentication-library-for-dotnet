@@ -14,5 +14,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Interfaces
         string CreateSha256HashHex(string input);
         byte[] CreateSha256HashBytes(string input);
         byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding);
+        byte[] SignWithCertificate(string message, X509Certificate2 certificate, string algorithm);
     }
 }

@@ -10,6 +10,7 @@ using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
 using Microsoft.Identity.Client.Utils;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Formats.Asn1;
 
 namespace Microsoft.Identity.Client.Internal
 {
@@ -127,13 +128,20 @@ namespace Microsoft.Identity.Client.Internal
 
         public string Sign(X509Certificate2 certificate, bool sendX5C, bool useSha2AndPss)
         {
+            if (certificate is null)
+            {
+                throw new ArgumentNullException(nameof(certificate));
+            }
+
+            string algorithm = GetSigningAlgorithm(certificate, useSha2AndPss);
             string encodedPayload = Base64UrlHelpers.EncodeString(CreateJsonPayload());
 
             // Base64Url encoded header and claims
             string token = CreateJwtHeaderAndBody(
                 certificate,
                 sendX5C,
-                useSha2AndPss,
+                useSha2AndPss || algorithm.StartsWith("ES", StringComparison.Ordinal),
+                algorithm,
                 encodedPayload);
 
             try
@@ -141,11 +149,9 @@ namespace Microsoft.Identity.Client.Internal
                 return SignToken(
                     token,
                     certificate,
-                    useSha2AndPss ?
-                        RSASignaturePadding.Pss :      // ESTS added support for PSS
-                        RSASignaturePadding.Pkcs1);    // Other IdPs may only support PKCS1
+                    algorithm);
             }
-            catch (CryptographicException) when (useSha2AndPss)
+            catch (CryptographicException) when (string.Equals(algorithm, "PS256", StringComparison.Ordinal))
             {
                 // Some private key providers do not support PSS. Retry with an RS256 header
                 // so the JWT algorithm and thumbprint remain consistent with PKCS#1 signing.
@@ -153,19 +159,43 @@ namespace Microsoft.Identity.Client.Internal
                     certificate,
                     sendX5C,
                     useSha2AndPss: false,
+                    algorithm: "RS256",
                     encodedPayload);
 
                 return SignToken(
                     fallbackToken,
                     certificate,
-                    RSASignaturePadding.Pkcs1);
+                    "RS256");
             }
+        }
+
+        private static string GetSigningAlgorithm(X509Certificate2 certificate, bool useSha2AndPss)
+        {
+            if (!string.Equals(certificate.PublicKey.Oid.Value, "1.2.840.10045.2.1", StringComparison.Ordinal))
+            {
+                return useSha2AndPss ? "PS256" : "RS256";
+            }
+
+            // Read the named curve, not just the key size: other curves can have the same size.
+            var reader = new AsnReader(certificate.PublicKey.EncodedParameters.RawData, AsnEncodingRules.DER);
+            string curve = reader.ReadObjectIdentifier();
+            reader.ThrowIfNotEmpty();
+
+            return curve switch
+            {
+                "1.2.840.10045.3.1.7" => "ES256",
+                "1.3.132.0.34" => "ES384",
+                "1.3.132.0.35" => "ES512",
+                _ => throw new MsalClientException(
+                    MsalError.InvalidClientAssertion,
+                    "Client assertions support only the P-256, P-384 and P-521 elliptic curves.")
+            };
         }
 
         private string SignToken(
             string token,
             X509Certificate2 certificate,
-            RSASignaturePadding signaturePadding)
+            string algorithm)
         {
             if (MaxTokenLength < token.Length)
             {
@@ -176,16 +206,15 @@ namespace Microsoft.Identity.Client.Internal
             byte[] signature = _cryptographyManager.SignWithCertificate(
                 token,
                 certificate,
-                signaturePadding);
+                algorithm);
 
             return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
         }
 
-        private static string CreateJsonHeader(X509Certificate2 certificate, bool sendX5C, bool useSha2AndPss)
+        private static string CreateJsonHeader(X509Certificate2 certificate, bool sendX5C, bool useSha2AndPss, string alg)
         {
             string thumbprint = ComputeCertThumbprint(certificate, useSha2AndPss);
 
-            string alg = useSha2AndPss ? "PS256" : "RS256";
             string thumbprintKey = useSha2AndPss ? "x5t#S256" : "x5t";
             string header;
 
@@ -241,9 +270,10 @@ namespace Microsoft.Identity.Client.Internal
             X509Certificate2 certificate,
             bool addX5C,
             bool useSha2AndPss,
+            string algorithm,
             string encodedPayload)
         {
-            string jsonHeader = CreateJsonHeader(certificate, addX5C, useSha2AndPss);
+            string jsonHeader = CreateJsonHeader(certificate, addX5C, useSha2AndPss, algorithm);
             string encodedHeader = Base64UrlHelpers.EncodeString(jsonHeader);
 
             return string.Concat(encodedHeader, ".", encodedPayload);
