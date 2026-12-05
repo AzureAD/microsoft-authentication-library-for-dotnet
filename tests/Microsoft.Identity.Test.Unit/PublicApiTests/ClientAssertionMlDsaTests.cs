@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Formats.Asn1;
 using System.IdentityModel.Tokens.Jwt;
+using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -21,35 +22,58 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.Identity.Test.Unit
 {
     [TestClass]
+    [DeploymentItem("Resources/MlDsa", "MlDsa")]
     public class ClientAssertionMlDsaTests : TestBase
     {
         [TestMethod]
-        [DataRow("2.16.840.1.101.3.4.3.17", "ML-DSA-44", false)]
-        [DataRow("2.16.840.1.101.3.4.3.17", "ML-DSA-44", true)]
-        [DataRow("2.16.840.1.101.3.4.3.18", "ML-DSA-65", false)]
-        [DataRow("2.16.840.1.101.3.4.3.18", "ML-DSA-65", true)]
-        [DataRow("2.16.840.1.101.3.4.3.19", "ML-DSA-87", false)]
-        [DataRow("2.16.840.1.101.3.4.3.19", "ML-DSA-87", true)]
-        public void MlDsaProfileUsesParameterSetAndSha256Thumbprint(string oid, string algorithm, bool useSha2AndPss)
+        [DataRow("ML-DSA-44-rsa-issued.cer", "ML-DSA-44")]
+        [DataRow("ML-DSA-44-mldsa-issued.cer", "ML-DSA-44")]
+        [DataRow("ML-DSA-44-self-signed.cer", "ML-DSA-44")]
+        [DataRow("ML-DSA-65-rsa-issued.cer", "ML-DSA-65")]
+        [DataRow("ML-DSA-65-mldsa-issued.cer", "ML-DSA-65")]
+        [DataRow("ML-DSA-65-self-signed.cer", "ML-DSA-65")]
+        [DataRow("ML-DSA-87-rsa-issued.cer", "ML-DSA-87")]
+        [DataRow("ML-DSA-87-mldsa-issued.cer", "ML-DSA-87")]
+        [DataRow("ML-DSA-87-self-signed.cer", "ML-DSA-87")]
+        [DataRow("RSA-3072-rsa-issued.cer", "RSA")]
+        [DataRow("RSA-3072-mldsa-issued.cer", "RSA")]
+        [DataRow("ECDSA-P256-rsa-issued.cer", "ES256")]
+        [DataRow("ECDSA-P256-mldsa-issued.cer", "ES256")]
+        public void PublicCertificateFixturesUseSubjectKeyAndThumbprint(string fileName, string algorithm)
         {
             // Arrange
-            using (X509Certificate2 certificate = CreatePublicCertificate(oid, new byte[1312]))
+            using (X509Certificate2 certificate = LoadPublicCertificateFixture(fileName))
             {
-                var crypto = new RecordingCryptographyManager();
-                var jwt = new JsonWebToken(crypto, TestConstants.ClientId, "aud");
-
-                // Act
-                jwt.Sign(certificate, true, useSha2AndPss);
-
-                // Assert
-                Assert.AreEqual(algorithm, crypto.Algorithm);
-                Assert.AreEqual(1, crypto.SigningAttempts);
-                Assert.IsFalse(crypto.Headers.ContainsKey("x5t"));
-                using (SHA256 sha256 = SHA256.Create())
+                Assert.IsFalse(certificate.HasPrivateKey);
+                foreach (bool useSha2AndPss in new[] { false, true })
                 {
-                    Assert.AreEqual(Base64UrlHelpers.Encode(sha256.ComputeHash(certificate.RawData)), crypto.Headers["x5t#S256"]);
+                    foreach (bool sendX5C in new[] { false, true })
+                    {
+                        var crypto = new RecordingCryptographyManager();
+                        var jwt = new JsonWebToken(crypto, TestConstants.ClientId, "aud");
+                        bool useSha256Thumbprint = algorithm != "RSA" || useSha2AndPss;
+                        string expectedAlgorithm = algorithm == "RSA" ? (useSha2AndPss ? "PS256" : "RS256") : algorithm;
+
+                        // Act
+                        jwt.Sign(certificate, sendX5C, useSha2AndPss);
+
+                        // Assert
+                        Assert.AreEqual(expectedAlgorithm, crypto.Algorithm);
+                        Assert.AreEqual(1, crypto.SigningAttempts);
+                        Assert.AreEqual("JWT", crypto.Headers["typ"]);
+                        Assert.IsFalse(crypto.Headers.ContainsKey(useSha256Thumbprint ? "x5t" : "x5t#S256"));
+                        using (SHA256 sha256 = SHA256.Create())
+                        {
+                            byte[] thumbprint = useSha256Thumbprint ? sha256.ComputeHash(certificate.RawData) : certificate.GetCertHash();
+                            Assert.AreEqual(Base64UrlHelpers.Encode(thumbprint), crypto.Headers[useSha256Thumbprint ? "x5t#S256" : "x5t"]);
+                        }
+                        Assert.AreEqual(sendX5C, crypto.Headers.ContainsKey("x5c"));
+                        if (sendX5C)
+                        {
+                            Assert.AreEqual(Convert.ToBase64String(certificate.RawData), crypto.Headers["x5c"]);
+                        }
+                    }
                 }
-                Assert.AreEqual(Convert.ToBase64String(certificate.RawData), crypto.Headers["x5c"]);
             }
         }
 
@@ -74,13 +98,19 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
-        [DataRow("2.16.840.1.101.3.4.3.17")]
-        [DataRow("2.16.840.1.101.3.4.3.18")]
-        [DataRow("2.16.840.1.101.3.4.3.19")]
-        public void MlDsaCertificateWithoutPrivateKeyIsRejected(string oid)
+        [DataRow("ML-DSA-44-rsa-issued.cer")]
+        [DataRow("ML-DSA-44-mldsa-issued.cer")]
+        [DataRow("ML-DSA-44-self-signed.cer")]
+        [DataRow("ML-DSA-65-rsa-issued.cer")]
+        [DataRow("ML-DSA-65-mldsa-issued.cer")]
+        [DataRow("ML-DSA-65-self-signed.cer")]
+        [DataRow("ML-DSA-87-rsa-issued.cer")]
+        [DataRow("ML-DSA-87-mldsa-issued.cer")]
+        [DataRow("ML-DSA-87-self-signed.cer")]
+        public void MlDsaCertificateWithoutPrivateKeyIsRejected(string fileName)
         {
             // Arrange
-            using (X509Certificate2 certificate = CreatePublicCertificate(oid, new byte[1312]))
+            using (X509Certificate2 certificate = LoadPublicCertificateFixture(fileName))
             {
                 var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, "aud");
 
@@ -266,6 +296,11 @@ namespace Microsoft.Identity.Test.Unit
             }
         }
 #pragma warning restore SYSLIB5006
+
+        private static X509Certificate2 LoadPublicCertificateFixture(string fileName)
+        {
+            return new X509Certificate2(ResourceHelper.GetTestResourceRelativePath(Path.Combine("MlDsa", fileName)));
+        }
 
         private static X509Certificate2 CreatePublicCertificate(string oid, byte[] publicKey)
         {
