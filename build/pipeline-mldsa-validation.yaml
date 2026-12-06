@@ -1,0 +1,6 @@
+# Optional manual entry point; normal PR/main CI uses the same stage templates.
+trigger: none
+pr: none
+# Enablement comes from definition variables, like normal PR/main CI.
+stages:
+- template: template-mldsa-stages.yaml

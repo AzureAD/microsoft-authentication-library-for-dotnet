@@ -1,0 +1,16 @@
+steps:
+- task: UseDotNet@2
+  inputs:
+    packageType: sdk
+    version: 10.0.x
+- pwsh: |
+    $ErrorActionPreference = 'Stop'
+    ./build/get-symcrypt-validation-assets.ps1
+    dotnet restore src/client/Microsoft.Identity.Client/Microsoft.Identity.Client.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
+    if ($LASTEXITCODE) { throw 'Product restore failed.' }
+    ./build/prepare-mldsa-package.ps1 `
+      -OutputDirectory '$(Build.ArtifactStagingDirectory)\mldsa-package' `
+      -Version '99.0.0-mldsa-validation.ci.$(Build.BuildId)'
+  displayName: Build the exact nonshipping package once
+- publish: $(Build.ArtifactStagingDirectory)\mldsa-package
+  artifact: mldsa-package

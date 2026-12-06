@@ -170,4 +170,5 @@
     <AdditionalFiles Include="PublicAPI/$(TargetFramework)/PublicAPI.Unshipped.txt" />
   </ItemGroup>
 
+  <Import Project="../../../build/symcrypt-validation.targets" />
 </Project>

@@ -44,16 +44,36 @@ namespace Microsoft.Identity.Client.Internal
             {
                 RsaPublicKeyOid => RsaSigningProfile.Resolve(useRsaPssAndSha256Thumbprint),
                 EcPublicKeyOid => ResolveEc(certificate),
-                MlDsa44PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-44",
-                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-44")),
-                MlDsa65PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-65",
-                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-65")),
-                MlDsa87PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-87",
-                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-87")),
+                MlDsa44PublicKeyOid => ResolveMlDsa(certificate, "ML-DSA-44"),
+                MlDsa65PublicKeyOid => ResolveMlDsa(certificate, "ML-DSA-65"),
+                MlDsa87PublicKeyOid => ResolveMlDsa(certificate, "ML-DSA-87"),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,
                     "The certificate key algorithm is not supported for client assertions.")
             };
+        }
+
+        private static ClientAssertionSigningProfile ResolveMlDsa(X509Certificate2 certificate, string algorithm)
+        {
+            byte[] parameters = certificate.GetKeyAlgorithmParameters();
+            if (parameters is not null && parameters.Length != 0)
+            {
+                throw new MsalClientException(MsalError.InvalidClientAssertion, "ML-DSA subject public key parameters must be absent.");
+            }
+
+            const X509KeyUsageFlags allowed = X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation |
+                X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign;
+            foreach (X509Extension extension in certificate.Extensions)
+            {
+                if (extension is X509KeyUsageExtension usage &&
+                    ((usage.KeyUsages & allowed) == 0 || (usage.KeyUsages & ~allowed) != 0))
+                {
+                    throw new MsalClientException(MsalError.InvalidClientAssertion, "ML-DSA certificates must have signature-only key usage.");
+                }
+            }
+
+            return new ClientAssertionSigningProfile(algorithm,
+                (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, algorithm));
         }
 
         private static ClientAssertionSigningProfile ResolveEc(X509Certificate2 certificate)

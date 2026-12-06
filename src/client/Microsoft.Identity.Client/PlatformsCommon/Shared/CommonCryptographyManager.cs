@@ -135,41 +135,10 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return signature;
         }
 
-#pragma warning disable SYSLIB5006 // The BCL backport marks its ML-DSA APIs as experimental.
         internal static byte[] SignWithMlDsaPrivateKey(string message, X509Certificate2 certificate, string algorithm)
         {
-            if (!certificate.HasPrivateKey)
-            {
-                throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ML-DSA private key is required to sign the client assertion.");
-            }
-
-            try
-            {
-                using (MLDsa key = certificate.GetMLDsaPrivateKey())
-                {
-                    if (key is null)
-                    {
-                        throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ML-DSA private key is required to sign the client assertion.");
-                    }
-
-                    if (!string.Equals(key.Algorithm.Name, algorithm, StringComparison.Ordinal))
-                    {
-                        throw new ArgumentException("The signing algorithm does not match the ML-DSA key.", nameof(algorithm));
-                    }
-
-                    // RFC 9964 uses pure ML-DSA with an empty context, not HashML-DSA.
-                    return key.SignData(Encoding.UTF8.GetBytes(message));
-                }
-            }
-            catch (PlatformNotSupportedException ex)
-            {
-                throw new MsalClientException(
-                    MsalError.PlatformNotSupported,
-                    "ML-DSA certificate signing is not supported by this runtime or key provider.",
-                    ex);
-            }
+            return MlDsaCertificateSigner.Sign(message, certificate, algorithm);
         }
-#pragma warning restore SYSLIB5006
 
         /// <remarks>RSA signing shared by application assertions and the RS256 device-authentication protocol.</remarks>
         public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)

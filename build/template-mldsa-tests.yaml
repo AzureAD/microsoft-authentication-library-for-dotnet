@@ -1,0 +1,114 @@
+parameters:
+- name: layer
+  type: string
+  values: [Integration, E2E]
+  default: Integration
+
+steps:
+- checkout: self
+  clean: true
+- download: current
+  artifact: mldsa-package
+- task: UseDotNet@2
+  inputs:
+    packageType: sdk
+    version: 10.0.x
+- task: UseDotNet@2
+  inputs:
+    packageType: runtime
+    version: 8.0.x
+- powershell: |
+    $ErrorActionPreference = 'Stop'
+    dotnet restore tests\Microsoft.Identity.Test.Integration.netcore\Microsoft.Identity.Test.Integration.netcore.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
+    if ($LASTEXITCODE) { throw 'Integration driver restore failed.' }
+    dotnet build src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj -c Release --no-restore -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
+    if ($LASTEXITCODE) { throw 'Product build failed.' }
+  displayName: Prepare existing MSTest infrastructure and package-guard inputs
+- ${{ if eq(parameters.layer, 'Integration') }}:
+  - powershell: |
+      $ErrorActionPreference = 'Stop'
+      ./build/get-symcrypt-validation-assets.ps1
+      $openssl = ./build/get-mldsa-validation-openssl.ps1 -OutputDirectory '$(Agent.TempDirectory)\mldsa-tools-$(Build.BuildId)'
+      Write-Host "##vso[task.setvariable variable=MldsaValidationOpenSsl]$openssl"
+      dotnet restore tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
+      if ($LASTEXITCODE) { throw 'Provider test restore failed.' }
+      ./build/test-mldsa.ps1 -TargetFramework net48,net8.0,net10.0 -OpenSsl $openssl `
+        -ResultsDirectory '$(Agent.TempDirectory)\mldsa-provider-$(Build.BuildId)'
+    displayName: Strict real-provider and regression tests (zero skips)
+- powershell: |
+    $ErrorActionPreference = 'Stop'
+    $output = '$(Agent.TempDirectory)\mldsa-${{ parameters.layer }}-$(Build.BuildId)-$(System.JobAttempt)'
+    $config = '$(Agent.TempDirectory)\mldsa-live-$(Build.BuildId)-$(System.JobAttempt).json'
+    try {
+      if ('${{ parameters.layer }}' -eq 'E2E') {
+        foreach ($name in @('MLDSA_AUTHORITY', 'MLDSA_CLIENT_ID', 'MLDSA_SCOPE', 'MLDSA_ALGORITHM')) {
+          $value = [Environment]::GetEnvironmentVariable($name)
+          if (-not $value -or $value.StartsWith('$(')) { throw "Required E2E configuration $name is absent." }
+        }
+        if ((-not $env:MLDSA_PFX -or $env:MLDSA_PFX.StartsWith('$(')) -and
+            (-not $env:MLDSA_THUMBPRINT -or $env:MLDSA_THUMBPRINT.StartsWith('$('))) {
+          throw 'Required E2E needs an authorized provisioned PFX or an existing store credential.'
+        }
+        $manifest = Get-Content '$(Pipeline.Workspace)\mldsa-package\package-evidence.json' -Raw | ConvertFrom-Json
+        $pfx = if ($env:MLDSA_PFX -and -not $env:MLDSA_PFX.StartsWith('$(')) { $env:MLDSA_PFX } else { $null }
+        $thumbprint = if ($env:MLDSA_THUMBPRINT -and -not $env:MLDSA_THUMBPRINT.StartsWith('$(')) { $env:MLDSA_THUMBPRINT } else { $null }
+        @{
+          Algorithm = $env:MLDSA_ALGORITHM; Authority = $env:MLDSA_AUTHORITY
+          ClientId = $env:MLDSA_CLIENT_ID; Scopes = @($env:MLDSA_SCOPE)
+          CredentialId = 'configured-live-credential'; SendX5C = $env:MLDSA_X5C -eq 'true'
+          PfxPath = $pfx; Thumbprint = $thumbprint; StoreLocation = 'LocalMachine'
+          PasswordEnvironmentVariable = 'MSAL_MLDSA_LIVE_PASSWORD'; LoadingFlags = 'EphemeralKeySet'
+          Commit = $manifest.commit; PackageSha256 = $manifest.sha256
+        } | ConvertTo-Json | Set-Content $config
+        $env:MSAL_MLDSA_LIVE_CONFIG = $config
+        $env:MSAL_MLDSA_E2E_ALGORITHM = $env:MLDSA_ALGORITHM
+      }
+      $openssl = if ('${{ parameters.layer }}' -eq 'Integration') { '$(MldsaValidationOpenSsl)' } else { $null }
+      ./build/test-mldsa-integration.ps1 -Layer '${{ parameters.layer }}' -OpenSsl $openssl `
+        -ArtifactDirectory '$(Pipeline.Workspace)\mldsa-package' -OutputDirectory $output
+    }
+    finally {
+      if (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config }
+      $toolEvidence = '$(Agent.TempDirectory)\mldsa-tools-$(Build.BuildId)\tool-evidence.json'
+      if (Test-Path -LiteralPath "$output\results") {
+        if (Test-Path -LiteralPath $toolEvidence) { Copy-Item $toolEvidence "$output\results" }
+      }
+    }
+  displayName: Named ML-DSA ${{ parameters.layer }} cases with strict result counts
+  ${{ if eq(parameters.layer, 'E2E') }}:
+    env:
+      MLDSA_AUTHORITY: $(MldsaE2EAuthority)
+      MLDSA_CLIENT_ID: $(MldsaE2EClientId)
+      MLDSA_SCOPE: $(MldsaE2EScope)
+      MLDSA_ALGORITHM: $(MldsaE2EAlgorithm)
+      MLDSA_PFX: $(MldsaE2EPfxPath)
+      MLDSA_THUMBPRINT: $(MldsaE2EThumbprint)
+      MLDSA_X5C: $(MldsaE2ESendX5C)
+      MSAL_MLDSA_LIVE_PASSWORD: $(MldsaE2EPfxPassword)
+- task: PublishTestResults@2
+  condition: always()
+  displayName: Publish ML-DSA ${{ parameters.layer }} TRX and safe attachments
+  inputs:
+    testResultsFormat: VSTest
+    testResultsFiles: $(Agent.TempDirectory)/mldsa-${{ parameters.layer }}-$(Build.BuildId)-$(System.JobAttempt)/results/*.trx
+    testRunTitle: ML-DSA ${{ parameters.layer }}
+    failTaskOnFailedTests: true
+    failTaskOnFailureToPublishResults: true
+    failTaskOnMissingResultsFile: true
+    publishRunAttachments: true
+- ${{ if eq(parameters.layer, 'Integration') }}:
+  - ${{ each target in split('net48,net8.0,net10.0', ',') }}:
+    - task: PublishTestResults@2
+      condition: always()
+      displayName: Publish strict ML-DSA provider and regression tests (${{ target }})
+      inputs:
+        testResultsFormat: VSTest
+        testResultsFiles: $(Agent.TempDirectory)/mldsa-provider-$(Build.BuildId)/${{ target }}.trx
+        testRunTitle: ML-DSA provider and regression - ${{ target }}
+        failTaskOnFailedTests: true
+        failTaskOnFailureToPublishResults: true
+        failTaskOnMissingResultsFile: true
+        publishRunAttachments: true
+- publish: $(Agent.TempDirectory)\mldsa-${{ parameters.layer }}-$(Build.BuildId)-$(System.JobAttempt)\results
+  artifact: mldsa-${{ parameters.layer }}-$(System.JobAttempt)
+  condition: always()

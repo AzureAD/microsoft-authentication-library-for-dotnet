@@ -396,6 +396,7 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
+        [TestCategory("WindowsOnly")]
         public void Ecdsa_NonExportableCngKeyAndCallerLifetime()
         {
             if (!System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))

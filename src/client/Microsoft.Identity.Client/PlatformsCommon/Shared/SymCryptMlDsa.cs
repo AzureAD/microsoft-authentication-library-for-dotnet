@@ -1,0 +1,344 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT License.
+
+using System;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
+
+namespace Microsoft.Identity.Client.PlatformsCommon.Shared
+{
+#pragma warning disable SYSLIB5006 // Keep the BCL backport's experimental APIs internal.
+    internal static class SymCryptMlDsa
+    {
+        private const int PrivateKeyFormat = 2;
+        private const int PublicKeyFormat = 3;
+        private static readonly Lazy<NativeApi> s_api = new Lazy<NativeApi>(() => new NativeApi());
+
+        internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data)
+        {
+            MlDsaSigningDiagnostics.Notify("SymCryptExportPolicy");
+#if !NETSTANDARD2_0
+            if (key is MLDsaCng cng)
+            {
+                using (CngKey providerKey = cng.GetKey())
+                {
+                    if ((providerKey.ExportPolicy & (CngExportPolicies.AllowExport | CngExportPolicies.AllowPlaintextExport)) == 0)
+                    {
+                        throw new CryptographicException("The ML-DSA provider cannot sign and its private key is not exportable.");
+                    }
+                }
+            }
+#endif
+
+            MlDsaSigningDiagnostics.Notify("SymCryptLoading");
+            NativeApi api = s_api.Value;
+            using (SafeMlDsaKey imported = api.Allocate(GetParameters(key.Algorithm)))
+            {
+                byte[] privateKey = new byte[key.Algorithm.PrivateKeySizeInBytes];
+                GCHandle pin = GCHandle.Alloc(privateKey, GCHandleType.Pinned);
+                try
+                {
+                    MlDsaSigningDiagnostics.Notify("SymCryptImport");
+                    // The supported BCL API exports FIPS 204 expanded bytes, not PFX/PKCS#8 or a presumed seed.
+                    // It enforces the owning provider's export policy; MSAL never changes that policy.
+                    key.ExportMLDsaPrivateKey(privateKey.AsSpan());
+                    Check(api.SetValue(privateKey, (UIntPtr)privateKey.Length, PrivateKeyFormat, 0, imported), "key import");
+                }
+                finally
+                {
+#if NET8_0_OR_GREATER
+                    CryptographicOperations.ZeroMemory(privateKey);
+#else
+                    Array.Clear(privateKey, 0, privateKey.Length);
+#endif
+                    pin.Free();
+                }
+
+                byte[] publicKey = new byte[key.Algorithm.PublicKeySizeInBytes];
+                Check(api.GetValue(imported, publicKey, (UIntPtr)publicKey.Length, PublicKeyFormat, 0), "public key export");
+                if (!publicKey.SequenceEqual(certificatePublicKey))
+                {
+                    throw new CryptographicException("The imported ML-DSA private key does not match the certificate's public key.");
+                }
+
+                byte[] signature = new byte[key.Algorithm.SignatureSizeInBytes];
+                // RFC 9964: pure ML-DSA, complete JWS signing input, empty context, raw signature.
+                MlDsaSigningDiagnostics.Notify("SymCryptSigning");
+                Check(api.Sign(imported, data, (UIntPtr)data.Length, IntPtr.Zero, UIntPtr.Zero, 0,
+                    signature, (UIntPtr)signature.Length), "signing");
+                return signature;
+            }
+        }
+
+        private static int GetParameters(MLDsaAlgorithm algorithm) => algorithm.Name switch
+        {
+            "ML-DSA-44" => 1,
+            "ML-DSA-65" => 2,
+            "ML-DSA-87" => 3,
+            _ => throw new ArgumentException("Unsupported ML-DSA parameter set.", nameof(algorithm))
+        };
+
+        private static void Check(uint error, string operation)
+        {
+            if (error != 0)
+            {
+                throw new CryptographicException("SymCrypt " + operation + " failed (0x" + error.ToString("X8", CultureInfo.InvariantCulture) + ").");
+            }
+        }
+
+        private sealed class SafeMlDsaKey : SafeHandleZeroOrMinusOneIsInvalid
+        {
+            private readonly FreeKey _free;
+
+            internal SafeMlDsaKey(IntPtr handle, FreeKey free) : base(true)
+            {
+                _free = free;
+                SetHandle(handle);
+            }
+
+            protected override bool ReleaseHandle()
+            {
+                _free(handle);
+                return true;
+            }
+        }
+
+        // ABI: microsoft/SymCrypt v103.13.0, inc/symcrypt.h and module exports.
+        // Delegates and the loaded module live for the process; private-key handles do not.
+        private sealed class NativeApi
+        {
+            private readonly AllocateKey _allocate;
+            private readonly FreeKey _free;
+
+            internal readonly ImportKey SetValue;
+            internal readonly ExportKey GetValue;
+            internal readonly SignData Sign;
+
+            internal NativeApi()
+            {
+#if NET462
+                if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+                {
+                    throw new PlatformNotSupportedException("The .NET Framework SymCrypt binding requires Windows.");
+                }
+                GetSystemInfo(out SystemInfo systemInfo);
+                string architecture = systemInfo.ProcessorArchitecture switch
+                {
+                    9 => "x64",
+                    12 => "arm64",
+                    _ => throw new PlatformNotSupportedException("The pinned SymCrypt release has no asset for this process architecture.")
+                };
+                bool windows = true;
+#else
+                string architecture = RuntimeInformation.ProcessArchitecture switch
+                {
+                    Architecture.X64 => "x64",
+                    Architecture.Arm64 => "arm64",
+                    _ => throw new PlatformNotSupportedException("The pinned SymCrypt release has no asset for this process architecture.")
+                };
+                bool windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+                if (!windows && !RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                {
+                    throw new PlatformNotSupportedException("The pinned SymCrypt assets support Windows and glibc Linux only.");
+                }
+#endif
+
+                string fileName = windows ? "symcrypt.dll" : "libsymcrypt.so";
+                string rid = (windows ? "win-" : "linux-") + architecture;
+                string path = null;
+#if NET8_0_OR_GREATER
+                // The host supplies absolute native probe directories, including single-file extraction.
+                // Load an absolute asset from those directories; a bare-name load can fall through to
+                // ambient OS search paths on Unix, even with DllImportSearchPath restrictions.
+                foreach (string directory in ((string)AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") ?? string.Empty)
+                    .Split(new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (Path.IsPathFullyQualified(directory))
+                    {
+                        string candidate = Path.Combine(directory, fileName);
+                        if (File.Exists(candidate))
+                        {
+                            path = candidate;
+                            break;
+                        }
+                    }
+                }
+#endif
+                path ??= FindAsset(AppContext.BaseDirectory, rid, fileName);
+#if NETFRAMEWORK
+                if (path is null)
+                {
+                    // Framework shadow-copies managed assemblies, not their native assets.
+                    // Use configured original private-bin directories, never the shadow cache or working directory.
+                    string applicationBase = Path.GetFullPath(AppContext.BaseDirectory)
+                        .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    foreach (string entry in (AppDomain.CurrentDomain.RelativeSearchPath ?? string.Empty)
+                        .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        bool rooted = Path.IsPathRooted(entry);
+                        bool absolute = (entry.Length >= 3 && char.IsLetter(entry[0]) && entry[1] == ':' &&
+                            (entry[2] == '\\' || entry[2] == '/')) ||
+                            entry.StartsWith(@"\\", StringComparison.Ordinal) || entry.StartsWith("//", StringComparison.Ordinal);
+                        // A drive-relative or current-drive-rooted entry depends on ambient process state.
+                        if (rooted && !absolute)
+                        {
+                            continue;
+                        }
+
+                        string directory = Path.GetFullPath(rooted ? entry : Path.Combine(applicationBase, entry));
+                        string boundedDirectory = directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                            + Path.DirectorySeparatorChar;
+                        if (!boundedDirectory.StartsWith(applicationBase, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        path = FindAsset(directory, rid, fileName);
+                        if (path is not null)
+                        {
+                            break;
+                        }
+                    }
+                }
+#endif
+                if (path is null)
+                {
+                    throw new PlatformNotSupportedException("The packaged SymCrypt native asset is unavailable.");
+                }
+
+                IntPtr module;
+                if (windows)
+                {
+                    module = LoadLibraryEx(path, IntPtr.Zero, 0x00000100 | 0x00000800); // DLL directory and System32 only.
+                    if (module == IntPtr.Zero)
+                    {
+                        int error = Marshal.GetLastWin32Error();
+                        throw new PlatformNotSupportedException("The packaged SymCrypt native asset could not be loaded.",
+                            new Win32Exception(error));
+                    }
+                }
+                else
+                {
+#if NET8_0_OR_GREATER
+                    module = NativeLibrary.Load(path);
+#else
+                    module = Dlopen(path, 2); // RTLD_NOW | RTLD_LOCAL, absolute application-owned path.
+#endif
+                }
+                if (module == IntPtr.Zero)
+                {
+                    throw new PlatformNotSupportedException("The packaged SymCrypt native asset could not be loaded.");
+                }
+
+                T Bind<T>(string name) where T : Delegate
+                {
+                    IntPtr address;
+                    if (windows)
+                    {
+                        address = GetProcAddress(module, name);
+                    }
+                    else
+                    {
+#if NET8_0_OR_GREATER
+                        address = NativeLibrary.GetExport(module, name);
+#else
+                        address = Dlsym(module, name);
+#endif
+                    }
+                    if (address == IntPtr.Zero)
+                    {
+                        throw new EntryPointNotFoundException("The packaged SymCrypt asset does not export " + name + ".");
+                    }
+                    return Marshal.GetDelegateForFunctionPointer<T>(address);
+                }
+
+                Check(Bind<Initialize>("SymCryptModuleInitEx")(103, 13), "initialization");
+                _allocate = Bind<AllocateKey>("SymCryptMlDsakeyAllocate");
+                _free = Bind<FreeKey>("SymCryptMlDsakeyFree");
+                SetValue = Bind<ImportKey>("SymCryptMlDsakeySetValue");
+                GetValue = Bind<ExportKey>("SymCryptMlDsakeyGetValue");
+                Sign = Bind<SignData>("SymCryptMlDsaSign");
+            }
+
+            internal SafeMlDsaKey Allocate(int parameters)
+            {
+                IntPtr key = _allocate(parameters);
+                if (key == IntPtr.Zero)
+                {
+                    throw new OutOfMemoryException("SymCrypt could not allocate an ML-DSA key.");
+                }
+                return new SafeMlDsaKey(key, _free);
+            }
+
+            private static string FindAsset(string directory, string rid, string fileName)
+            {
+                string path = Path.Combine(directory, "runtimes", rid, "native", fileName);
+                if (!File.Exists(path))
+                {
+                    // Runtime-specific publish can flatten the native asset.
+                    path = Path.Combine(directory, fileName);
+                }
+                return File.Exists(path) ? path : null;
+            }
+        }
+
+        [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr GetProcAddress(IntPtr module, string name);
+
+#if NET462
+        [DllImport("kernel32.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern void GetSystemInfo(out SystemInfo info);
+
+        // GetSystemInfo describes the calling process's architecture, unlike GetNativeSystemInfo.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SystemInfo
+        {
+            internal ushort ProcessorArchitecture;
+            internal ushort Reserved;
+            internal uint PageSize;
+            internal IntPtr MinimumApplicationAddress;
+            internal IntPtr MaximumApplicationAddress;
+            internal UIntPtr ActiveProcessorMask;
+            internal uint NumberOfProcessors;
+            internal uint ProcessorType;
+            internal uint AllocationGranularity;
+            internal ushort ProcessorLevel;
+            internal ushort ProcessorRevision;
+        }
+#endif
+
+#if !NET8_0_OR_GREATER
+        [DllImport("libdl.so.2", EntryPoint = "dlopen", CharSet = CharSet.Ansi)]
+        private static extern IntPtr Dlopen(string path, int flags);
+
+        [DllImport("libdl.so.2", EntryPoint = "dlsym", CharSet = CharSet.Ansi)]
+        private static extern IntPtr Dlsym(IntPtr module, string name);
+#endif
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate uint Initialize(uint api, uint minor);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr AllocateKey(int parameters);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void FreeKey(IntPtr key);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate uint ImportKey([In] byte[] source, UIntPtr size, int format, uint flags, SafeMlDsaKey key);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate uint ExportKey(SafeMlDsaKey key, [Out] byte[] destination, UIntPtr size, int format, uint flags);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate uint SignData(SafeMlDsaKey key, [In] byte[] data, UIntPtr size, IntPtr context, UIntPtr contextSize,
+            uint flags, [Out] byte[] signature, UIntPtr signatureSize);
+    }
+#pragma warning restore SYSLIB5006
+}

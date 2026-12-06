@@ -1,0 +1,402 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT License.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Microsoft.Identity.Test.Integration.HeadlessTests
+{
+    [TestClass]
+    [TestCategory("MlDsaIntegration")]
+    [DoNotParallelize]
+    public class MlDsaPackageTests
+    {
+        private static readonly string[] s_algorithms = { "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" };
+        private static readonly string[] s_targets = { "net10.0", "net8.0", "net462", "net472" };
+        private static string s_password;
+        private static string s_fixtures;
+        public TestContext TestContext { get; set; }
+
+        public static IEnumerable<object[]> SigningCases =>
+            s_targets.SelectMany(target => s_algorithms.Select(algorithm => new object[] { target, algorithm }));
+        public static IEnumerable<object[]> HostingCases =>
+            new[] { "net462", "net472" }.SelectMany(target =>
+                new[] { "private-bin", "shadow-copy", "forward-slashes", "dotted-absolute", "outside-bin" }
+                .SelectMany(mode => s_algorithms.Select(algorithm => new object[] { target, mode, algorithm })));
+
+        [ClassInitialize]
+        public static void Initialize(TestContext context)
+        {
+            s_password = Guid.NewGuid().ToString("N");
+            s_fixtures = Path.Combine(MlDsaProcess.Work, "fixtures-" + Guid.NewGuid().ToString("N"));
+            int exit = MlDsaProcess.Run("powershell.exe", new[] { "-NoProfile", "-NonInteractive", "-File",
+                Path.Combine(MlDsaProcess.Repository, "build", "new-mldsa-validation-fixtures.ps1"),
+                "-OutputDirectory", s_fixtures, "-OpenSsl", MlDsaProcess.OpenSsl }, password: s_password);
+            Assert.AreEqual(0, exit, "ML-DSA fixture generation is a required setup step.");
+        }
+
+        [ClassCleanup]
+        public static void Cleanup()
+        {
+            if (s_fixtures is not null && Directory.Exists(s_fixtures))
+            {
+                foreach (string pfx in Directory.GetFiles(s_fixtures, "*.pfx")) { File.Delete(pfx); }
+            }
+            s_password = null;
+        }
+
+        [TestInitialize]
+        public void AttachProvenance()
+        {
+            TestContext.AddResultFile(Path.Combine(MlDsaProcess.Work, "results", "package-evidence.json"));
+            TestContext.AddResultFile(Path.Combine(MlDsaProcess.Work, "results", "platform.json"));
+        }
+
+        [TestMethod]
+        [DynamicData(nameof(SigningCases))]
+        public void PackagedCertificateSignsAndCrossVerifies(string target, string algorithm)
+        {
+            string prefix = CaseDirectory();
+            int exit = MlDsaProcess.Consumer(MlDsaProcess.ConsumerDirectory, target,
+                new[] { Fixture(algorithm), prefix, "36", "loader", "symcrypt" }, s_password);
+            using (JsonDocument report = Attach(prefix + ".json"))
+            {
+                Assert.AreEqual(0, exit, "Packaged WithCertificate/SymCrypt execution failed; see safe report.");
+                foreach (string field in new[] { "certificateLoad", "privateKeyAccess", "withCertificate", "symCryptBinding" })
+                { Assert.AreEqual("PASS", report.RootElement.GetProperty(field).GetString(), field); }
+                using (JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(
+                    Path.Combine(MlDsaProcess.Work, "results", "package-evidence.json"))))
+                {
+                    StringAssert.Contains(report.RootElement.GetProperty("msalVersion").GetString(),
+                        manifest.RootElement.GetProperty("version").GetString());
+                }
+            }
+            VerifySignatures(prefix, true);
+        }
+
+        [TestMethod]
+        [DynamicData(nameof(HostingCases))]
+        public void FrameworkHostLoadsOnlyTrustedPackagedAssets(string target, string mode, string algorithm)
+        {
+            string root = CaseDirectory();
+            string bin = Path.Combine(root, "bin");
+            string outside = root + "-outside";
+            Directory.CreateDirectory(outside);
+            MlDsaProcess.CopyTree(Path.Combine(MlDsaProcess.ConsumerDirectory, "bin", "Release", target), bin);
+            string asset = Path.Combine(bin, "runtimes", "win-x64", "native", "symcrypt.dll");
+            string hash = MlDsaProcess.Hash(asset);
+            File.Copy(asset, Path.Combine(outside, "symcrypt.dll"));
+            if (mode == "outside-bin") { RemoveSymCrypt(bin); }
+            string prefix = Path.Combine(root, "case");
+            int exit = MlDsaProcess.Run(Path.Combine(bin, "MlDsaValidation.exe"),
+                new[] { "framework-host", root, mode, Fixture(algorithm), prefix, "36", "loader", "symcrypt" },
+                outside, s_password);
+            using (JsonDocument report = Attach(prefix + ".hosting.json"))
+            {
+                Assert.AreEqual(0, exit, "Fresh-process Framework hosting failed.");
+                Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
+                if (mode != "outside-bin")
+                {
+                    string loaded = report.RootElement.GetProperty("loadedNativeAsset").GetString();
+                    Assert.AreEqual(Path.GetFullPath(asset), Path.GetFullPath(loaded), true);
+                    Assert.AreEqual(hash, MlDsaProcess.Hash(loaded));
+                }
+                else { Assert.AreEqual(JsonValueKind.Null, report.RootElement.GetProperty("loadedNativeAsset").ValueKind); }
+            }
+            using (JsonDocument ignored = Attach(prefix + ".json")) { }
+            VerifySignatures(prefix, mode != "outside-bin");
+        }
+
+        [TestMethod]
+        [DataRow("missing")]
+        [DataRow("corrupt")]
+        [DataRow("wrong-architecture")]
+        public void FailedFallbackPreservesNativeAndLoaderCauses(string mode)
+        {
+            string root = CaseDirectory();
+            MlDsaProcess.CopyTree(Path.Combine(MlDsaProcess.ConsumerDirectory, "bin", "Release", "net10.0"), root);
+            RemoveSymCrypt(root);
+            if (mode != "missing")
+            {
+                string asset = Path.Combine(root, "symcrypt.dll");
+                if (mode == "corrupt") { File.WriteAllBytes(asset, new byte[] { 1, 2, 3 }); }
+                else
+                {
+                    string package = Directory.GetDirectories(Path.Combine(MlDsaProcess.Work, "packages", "microsoft.identity.client")).Single();
+                    File.Copy(Path.Combine(package, "runtimes", "win-arm64", "native", "symcrypt.dll"), asset);
+                }
+            }
+            string ambient = Path.Combine(root, "ambient");
+            Directory.CreateDirectory(ambient);
+            File.Copy(Path.Combine(MlDsaProcess.ConsumerDirectory, "bin", "Release", "net10.0",
+                "runtimes", "win-x64", "native", "symcrypt.dll"), Path.Combine(ambient, "symcrypt.dll"));
+            string reportPath = Path.Combine(root, "error.json");
+            int exit = MlDsaProcess.Run("dotnet", new[] { Path.Combine(root, "MlDsaValidation.dll"),
+                "binding-regression", mode, Fixture("ML-DSA-44"), reportPath }, workingDirectory: ambient,
+                password: s_password, environment: new Dictionary<string, string>
+                { ["PATH"] = ambient + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") });
+            using (JsonDocument report = Attach(reportPath))
+            {
+                Assert.AreEqual(0, exit);
+                Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
+                if (mode != "missing") { Assert.AreEqual(193, report.RootElement.GetProperty("win32Error").GetInt32()); }
+            }
+        }
+
+        [TestMethod]
+        [DataRow("rejected-token", true, "net10.0")]
+        [DataRow("native-rejected-token", false, "net10.0")]
+        [DataRow("native-rejected-token", false, "net8.0")]
+        [DataRow("native-rejected-token", false, "net462")]
+        [DataRow("native-rejected-token", false, "net472")]
+        public void VerifiedAssertionSurvivesTokenEndpointRejection(string mode, bool injected, string target)
+        {
+            string reportPath = Path.Combine(CaseDirectory(), "report.json");
+            int exit = MlDsaProcess.Consumer(MlDsaProcess.ConsumerDirectory, target,
+                new[] { "binding-regression", mode, Fixture("ML-DSA-44"), reportPath }, s_password);
+            using (JsonDocument report = Attach(reportPath))
+            {
+                Assert.AreEqual(0, exit);
+                Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
+                Assert.AreEqual(injected ? "PASS" : "NOT RUN", report.RootElement.GetProperty("verifiedFallback").GetString());
+                Assert.AreEqual("FAIL", report.RootElement.GetProperty("liveEsts").GetString());
+                Assert.AreEqual("NOT RUN", report.RootElement.GetProperty("cache").GetString());
+                Assert.AreEqual("NOT RUN", report.RootElement.GetProperty("naturalFallback").GetString());
+                Assert.AreEqual(injected, report.RootElement.GetProperty("injectedCapabilityFailure").GetBoolean());
+                Assert.AreEqual(injected ? "Independent native public-key verification" : "Independent SymCrypt public-key verification",
+                    report.RootElement.GetProperty("verifier").GetString());
+                if (!injected) { Assert.AreEqual("PASS", report.RootElement.GetProperty("tamperRejection").GetString()); }
+            }
+        }
+
+        [TestMethod]
+        [DataRow("ML-DSA-44")]
+        [DataRow("ML-DSA-65")]
+        [DataRow("ML-DSA-87")]
+        public void NativeSigningDoesNotRequireSymCryptAssets(string algorithm)
+        {
+            string root = CaseDirectory();
+            MlDsaProcess.CopyTree(Path.Combine(MlDsaProcess.ConsumerDirectory, "bin", "Release", "net10.0"), root);
+            RemoveSymCrypt(root);
+            string prefix = Path.Combine(root, "case");
+            int exit = MlDsaProcess.Run("dotnet", new[] { Path.Combine(root, "MlDsaValidation.dll"),
+                Fixture(algorithm), prefix, "36", "loader", "native" }, password: s_password);
+            using (JsonDocument report = Attach(prefix + ".json"))
+            {
+                Assert.AreEqual(0, exit);
+                Assert.AreEqual("PASS", report.RootElement.GetProperty("withCertificate").GetString());
+            }
+            VerifySignatures(prefix, false);
+        }
+
+        [TestMethod]
+        [DataRow("net8.0", false)]
+        [DataRow("net8.0", true)]
+        [DataRow("net10.0", false)]
+        [DataRow("net10.0", true)]
+        public void PublishedConsumerLoadsItsNativeAsset(string target, bool singleFile)
+        {
+            string root = CaseDirectory();
+            string publish = Path.Combine(root, "publish");
+            string extraction = Path.Combine(root, "extracted");
+            using (JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(
+                Path.Combine(MlDsaProcess.Work, "results", "package-evidence.json"))))
+            {
+                Assert.AreEqual(0, MlDsaProcess.Run("dotnet", new[]
+                {
+                    "publish", Path.Combine(MlDsaProcess.ConsumerDirectory, "MlDsaValidation.csproj"),
+                    "-c", "Release", "-f", target, "-r", "win-x64", "--self-contained", "false", "-o", publish,
+                    "-p:TargetFrameworks=" + target, "-p:MsalValidationVersion=" + manifest.RootElement.GetProperty("version").GetString(),
+                    "-p:RestorePackagesPath=" + Path.Combine(MlDsaProcess.Work, "packages"),
+                    "-p:PublishSingleFile=" + singleFile, "-p:IncludeNativeLibrariesForSelfExtract=true"
+                }), "The real package-only consumer must publish successfully.");
+            }
+            if (singleFile)
+            {
+                Assert.IsEmpty(Directory.GetFiles(publish, "symcrypt.dll", SearchOption.AllDirectories));
+                Assert.IsFalse(File.Exists(Path.Combine(publish, "Microsoft.Identity.Client.dll")));
+            }
+            string prefix = Path.Combine(root, "deployment");
+            Assert.AreEqual(0, MlDsaProcess.Run(Path.Combine(publish, "MlDsaValidation.exe"),
+                new[] { "deployment", prefix }, environment: new Dictionary<string, string>
+                { ["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = extraction }));
+            using (JsonDocument report = Attach(prefix + ".json"))
+            {
+                Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
+                StringAssert.StartsWith(report.RootElement.GetProperty("nativeAsset").GetString(),
+                    (singleFile ? extraction : publish) + Path.DirectorySeparatorChar);
+            }
+            Assert.AreEqual(0, MlDsaProcess.Run(MlDsaProcess.OpenSsl, new[]
+            {
+                "pkeyutl", "-verify", "-pubin", "-keyform", "DER", "-inkey", prefix + ".public.der",
+                "-rawin", "-in", prefix + ".input", "-sigfile", prefix + ".signature"
+            }), "Independent verification of the deployed signature failed.");
+        }
+
+        [TestMethod]
+        [DataRow("4.90.0")]
+        [DataRow("99.0.0-other-mldsa-validation")]
+        [DataRow("99.0.0+mldsa-validation")]
+        public void PackageVersionOverrideCannotShipValidationAssets(string packageVersion)
+        {
+            string root = CaseDirectory();
+            int exit = Pack(root, packageVersion, true);
+            Assert.AreNotEqual(0, exit, "NuGet PackageVersion, not the assembly Version, must enforce the nonshipping guard.");
+            Assert.IsEmpty(Directory.GetFiles(root, "*.nupkg"));
+        }
+
+        [TestMethod]
+        public void ValidationPackageContainsPinnedAssets()
+        {
+            using (JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(
+                Path.Combine(MlDsaProcess.Work, "results", "package-evidence.json"))))
+            {
+                string version = manifest.RootElement.GetProperty("version").GetString();
+                string package = Path.Combine(MlDsaProcess.Work, "packages", "microsoft.identity.client", version,
+                    "microsoft.identity.client." + version + ".nupkg");
+                Assert.AreEqual(manifest.RootElement.GetProperty("sha256").GetString(), MlDsaProcess.Hash(package));
+                using (ZipArchive archive = ZipFile.OpenRead(package))
+                {
+                    foreach (string rid in new[] { "win-x64", "win-arm64", "linux-x64", "linux-arm64" })
+                    {
+                        Assert.IsTrue(archive.Entries.Any(entry => entry.FullName ==
+                            "runtimes/" + rid + "/native/" + (rid.StartsWith("win-", StringComparison.Ordinal) ? "symcrypt.dll" : "libsymcrypt.so")));
+                    }
+                    Assert.IsNotNull(archive.GetEntry("buildTransitive/Microsoft.Identity.Client.targets"));
+                }
+            }
+        }
+
+        [TestMethod]
+        public void OrdinaryPackageOmitsValidationAssets()
+        {
+            string root = CaseDirectory();
+            Assert.AreEqual(0, Pack(root, "99.0.0-ordinary-package-test", false));
+            using (ZipArchive archive = ZipFile.OpenRead(Directory.GetFiles(root, "*.nupkg").Single()))
+            {
+                Assert.IsFalse(archive.Entries.Any(entry => entry.FullName.StartsWith("runtimes/", StringComparison.Ordinal) ||
+                    entry.FullName.IndexOf("SymCrypt", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    entry.FullName == "buildTransitive/Microsoft.Identity.Client.targets"));
+            }
+        }
+
+        private int Pack(string output, string version, bool assets)
+        {
+            return MlDsaProcess.Run("dotnet", new[]
+            {
+                "pack", Path.Combine(MlDsaProcess.Repository, "src", "client", "Microsoft.Identity.Client", "Microsoft.Identity.Client.csproj"),
+                "-c", "Release", "--no-build", "--no-restore", "-o", output,
+                "-p:INCLUDE_MOBILE_AND_LEGACY_TFM=",
+                "-p:MicrosoftIdentityClientVersion=99.0.0-mldsa-validation.guard",
+                "-p:PackageVersion=" + version,
+                "-p:MsalSymCryptValidationAssets=" + (assets ? Path.Combine(MlDsaProcess.Repository, "artifacts", "symcrypt") : "")
+            }, expectedDiagnostic: assets ?
+                "GitHub SymCrypt assets are restricted to explicitly nonshipping -mldsa-validation package versions." : null);
+        }
+
+        private string CaseDirectory()
+        {
+            string path = Path.Combine(MlDsaProcess.Work, "cases", Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(path);
+            return path;
+        }
+        private static string Fixture(string algorithm) => Path.Combine(s_fixtures, algorithm + ".pfx");
+        private JsonDocument Attach(string path)
+        {
+            Assert.IsTrue(File.Exists(path), "Required case report was not produced.");
+            TestContext.AddResultFile(path);
+            return JsonDocument.Parse(File.ReadAllText(path));
+        }
+        private static void RemoveSymCrypt(string root)
+        {
+            foreach (string path in Directory.GetFiles(root, "symcrypt.dll", SearchOption.AllDirectories)) { File.Delete(path); }
+        }
+        private void VerifySignatures(string prefix, bool symCrypt)
+        {
+            Assert.AreEqual(0, MlDsaProcess.Run(MlDsaProcess.OpenSsl,
+                new[] { "x509", "-inform", "DER", "-in", prefix + ".cer", "-pubkey", "-noout", "-out", prefix + ".pub.pem" }));
+            foreach (string suffix in symCrypt ? new[] { "thumbprint", "x5c", "thumbprint-symcrypt", "x5c-symcrypt" } : new[] { "thumbprint", "x5c" })
+            {
+                Assert.AreEqual(0, MlDsaProcess.Run(MlDsaProcess.OpenSsl, new[]
+                { "pkeyutl", "-verify", "-pubin", "-inkey", prefix + ".pub.pem", "-rawin", "-in", prefix + "-" + suffix + ".input",
+                    "-sigfile", prefix + "-" + suffix + ".signature" }), "Independent OpenSSL verification failed.");
+            }
+            string evidence = prefix + ".verification.json";
+            File.WriteAllText(evidence, JsonSerializer.Serialize(new { independentVerification = "PASS", symCrypt }));
+            TestContext.AddResultFile(evidence);
+        }
+    }
+
+    internal static class MlDsaProcess
+    {
+        internal static string Work => Required("MSAL_MLDSA_WORK");
+        internal static string Repository => Required("MSAL_MLDSA_REPOSITORY");
+        internal static string OpenSsl => Required("MSAL_MLDSA_OPENSSL");
+        internal static string ConsumerDirectory => Path.Combine(Work, "consumer");
+        internal static string Required(string name)
+        {
+            string value = Environment.GetEnvironmentVariable(name);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(value), name + " is required setup; this case cannot skip.");
+            return value;
+        }
+        internal static int Consumer(string consumer, string target, string[] arguments, string password = null)
+        {
+            string app = Path.Combine(consumer, "bin", "Release", target, "MlDsaValidation");
+            return target.StartsWith("net4", StringComparison.Ordinal) ? Run(app + ".exe", arguments, password: password) :
+                Run("dotnet", new[] { app + ".dll" }.Concat(arguments).ToArray(), password: password);
+        }
+        internal static int Run(string executable, string[] arguments, string workingDirectory = null, string password = null,
+            string expectedDiagnostic = null, IDictionary<string, string> environment = null)
+        {
+            var start = new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                WorkingDirectory = workingDirectory ?? Work
+            };
+            foreach (string argument in arguments) { start.ArgumentList.Add(argument); }
+            if (password is not null) { start.Environment["MSAL_MLDSA_TEST_PASSWORD"] = password; }
+            if (environment is not null)
+            {
+                foreach (var variable in environment) { start.Environment[variable.Key] = variable.Value; }
+            }
+            using (var process = Process.Start(start))
+            {
+                var output = process.StandardOutput.ReadToEndAsync();
+                var error = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(600000))
+                {
+                    process.Kill(entireProcessTree: true);
+                    Assert.Fail("Isolated validation process exceeded its bounded timeout.");
+                }
+                System.Threading.Tasks.Task.WaitAll(output, error);
+                if (expectedDiagnostic is not null)
+                {
+                    bool expectedDiagnosticFound = (output.Result + error.Result).Contains(expectedDiagnostic, StringComparison.Ordinal);
+                    Assert.IsTrue(expectedDiagnosticFound,
+                        "The expected package guard diagnostic was not produced.");
+                }
+                // Reports are deliberately safer than raw subprocess/service output.
+                return process.ExitCode;
+            }
+        }
+        internal static string Hash(string path)
+        {
+            using (var stream = File.OpenRead(path))
+            using (SHA256 sha = SHA256.Create()) { return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", ""); }
+        }
+        internal static void CopyTree(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            foreach (string file in Directory.GetFiles(source)) { File.Copy(file, Path.Combine(destination, Path.GetFileName(file))); }
+            foreach (string directory in Directory.GetDirectories(source))
+            { CopyTree(directory, Path.Combine(destination, Path.GetFileName(directory))); }
+        }
+    }
+}
