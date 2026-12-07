@@ -21,58 +21,122 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
         internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data)
         {
-            MlDsaSigningDiagnostics.Notify("SymCryptExportPolicy");
-#if !NETSTANDARD2_0
-            if (key is MLDsaCng cng)
+            string stage = "export";
+            try
             {
-                using (CngKey providerKey = cng.GetKey())
+                MlDsaSigningDiagnostics.Notify("SymCryptExportPolicy");
+#if !NETSTANDARD2_0
+                // MLDsaCng is absent from the netstandard reference surface. Export below still
+                // goes through the owning provider and never changes its export policy.
+                if (key is MLDsaCng cng)
                 {
-                    if ((providerKey.ExportPolicy & (CngExportPolicies.AllowExport | CngExportPolicies.AllowPlaintextExport)) == 0)
+                    using (CngKey providerKey = cng.GetKey())
                     {
-                        throw new CryptographicException("The ML-DSA provider cannot sign and its private key is not exportable.");
+                        if ((providerKey.ExportPolicy & (CngExportPolicies.AllowExport | CngExportPolicies.AllowPlaintextExport)) == 0)
+                        {
+                            throw new CryptographicException("The ML-DSA provider cannot sign and its private key is not exportable.");
+                        }
                     }
                 }
-            }
 #endif
 
-            MlDsaSigningDiagnostics.Notify("SymCryptLoading");
-            NativeApi api = s_api.Value;
-            using (SafeMlDsaKey imported = api.Allocate(GetParameters(key.Algorithm)))
-            {
-                byte[] privateKey = new byte[key.Algorithm.PrivateKeySizeInBytes];
-                GCHandle pin = GCHandle.Alloc(privateKey, GCHandleType.Pinned);
-                try
+                MlDsaSigningDiagnostics.Notify("SymCryptLoading");
+                stage = "native_load";
+                NativeApi api = s_api.Value;
+                stage = "key_import";
+                using (SafeMlDsaKey imported = api.Allocate(GetParameters(key.Algorithm)))
                 {
-                    MlDsaSigningDiagnostics.Notify("SymCryptImport");
-                    // The supported BCL API exports FIPS 204 expanded bytes, not PFX/PKCS#8 or a presumed seed.
-                    // It enforces the owning provider's export policy; MSAL never changes that policy.
-                    key.ExportMLDsaPrivateKey(privateKey.AsSpan());
-                    Check(api.SetValue(privateKey, (UIntPtr)privateKey.Length, PrivateKeyFormat, 0, imported), "key import");
-                }
-                finally
-                {
+                    byte[] privateKey = new byte[key.Algorithm.PrivateKeySizeInBytes];
+                    GCHandle pin = GCHandle.Alloc(privateKey, GCHandleType.Pinned);
+                    try
+                    {
+                        MlDsaSigningDiagnostics.Notify("SymCryptImport");
+                        // The supported BCL API exports FIPS 204 expanded bytes, not PFX/PKCS#8 or a presumed seed.
+                        // It enforces the owning provider's export policy; MSAL never changes that policy.
+                        stage = "export";
+                        key.ExportMLDsaPrivateKey(privateKey.AsSpan());
+                        stage = "key_import";
+                        Check(api.SetValue(privateKey, (UIntPtr)privateKey.Length, PrivateKeyFormat, 0, imported), "key_import");
+                    }
+                    finally
+                    {
 #if NET8_0_OR_GREATER
                     CryptographicOperations.ZeroMemory(privateKey);
 #else
-                    Array.Clear(privateKey, 0, privateKey.Length);
+                        Array.Clear(privateKey, 0, privateKey.Length);
 #endif
-                    pin.Free();
-                }
+                        pin.Free();
+                    }
 
-                byte[] publicKey = new byte[key.Algorithm.PublicKeySizeInBytes];
-                Check(api.GetValue(imported, publicKey, (UIntPtr)publicKey.Length, PublicKeyFormat, 0), "public key export");
-                if (!publicKey.SequenceEqual(certificatePublicKey))
-                {
-                    throw new CryptographicException("The imported ML-DSA private key does not match the certificate's public key.");
-                }
+                    byte[] publicKey = new byte[key.Algorithm.PublicKeySizeInBytes];
+                    Check(api.GetValue(imported, publicKey, (UIntPtr)publicKey.Length, PublicKeyFormat, 0), "key_import");
+                    if (!publicKey.SequenceEqual(certificatePublicKey))
+                    {
+                        throw new CryptographicException("The imported ML-DSA private key does not match the certificate's public key.");
+                    }
 
-                byte[] signature = new byte[key.Algorithm.SignatureSizeInBytes];
-                // RFC 9964: pure ML-DSA, complete JWS signing input, empty context, raw signature.
-                MlDsaSigningDiagnostics.Notify("SymCryptSigning");
-                Check(api.Sign(imported, data, (UIntPtr)data.Length, IntPtr.Zero, UIntPtr.Zero, 0,
-                    signature, (UIntPtr)signature.Length), "signing");
-                return signature;
+                    byte[] signature = new byte[key.Algorithm.SignatureSizeInBytes];
+                    // RFC 9964: pure ML-DSA, complete JWS signing input, empty context, raw signature.
+                    MlDsaSigningDiagnostics.Notify("SymCryptSigning");
+                    stage = "signing";
+                    Check(api.Sign(imported, data, (UIntPtr)data.Length, IntPtr.Zero, UIntPtr.Zero, 0,
+                        signature, (UIntPtr)signature.Length), "signing");
+                    return signature;
+                }
             }
+            catch (Exception exception) when (exception is not MsalClientException)
+            {
+                throw Failure(stage, exception);
+            }
+        }
+
+        internal static string DescribeFailure(string errorCode) => errorCode switch
+        {
+            "mldsa_symcrypt_platform" => "SymCrypt does not support this operating system; packaged assets target Windows and glibc Linux.",
+            "mldsa_symcrypt_architecture" => "SymCrypt has no packaged asset for this process architecture.",
+            "mldsa_symcrypt_asset_missing" => "The packaged SymCrypt native asset is missing. Check the application's native asset deployment.",
+            "mldsa_symcrypt_native_load" => "The SymCrypt native library could not load. Check its architecture and native dependencies.",
+            "mldsa_symcrypt_abi" => "SymCrypt exports or ABI are incompatible with the required 103.13 contract.",
+            "mldsa_symcrypt_export" => "The certificate provider denied or does not support private-key export for SymCrypt fallback.",
+            "mldsa_symcrypt_key_import" => "SymCrypt could not import a signing key matching the certificate.",
+            "mldsa_symcrypt_signing" => "SymCrypt failed while signing the ML-DSA assertion.",
+            _ => "SymCrypt fallback failed unexpectedly."
+        };
+
+        internal static string DescribeFailure(Exception failure)
+        {
+            string description = DescribeFailure((failure as MsalClientException)?.ErrorCode);
+            if (failure.Data["SymCryptNativeError"] is uint nativeError)
+            {
+                description += " Native error: 0x" + nativeError.ToString("X8", CultureInfo.InvariantCulture) + ".";
+            }
+            if (failure.InnerException is Win32Exception win32)
+            {
+                description += " Win32 error: " + win32.NativeErrorCode.ToString(CultureInfo.InvariantCulture) + ".";
+            }
+            return description;
+        }
+
+        private static MsalClientException Failure(string stage, Exception cause = null, uint? nativeError = null)
+        {
+            string code = "mldsa_symcrypt_" + stage;
+            string detail = nativeError.HasValue ? " Native error: 0x" + nativeError.Value.ToString("X8", CultureInfo.InvariantCulture) + "." :
+                cause is null ? string.Empty : " HRESULT: 0x" + cause.HResult.ToString("X8", CultureInfo.InvariantCulture) + ".";
+            if (cause is Win32Exception win32)
+            { detail += " Win32 error: " + win32.NativeErrorCode.ToString(CultureInfo.InvariantCulture) + "."; }
+            var failure = new MsalClientException(code, DescribeFailure(code) + detail, cause);
+            if (nativeError.HasValue)
+            { failure.Data["SymCryptNativeError"] = nativeError.Value; }
+            return failure;
+        }
+
+        internal static string GetRuntimeIdentifier(bool windows, bool linux, string architecture)
+        {
+            if (!windows && !linux)
+            { throw Failure("platform"); }
+            if (architecture != "x64" && architecture != "arm64")
+            { throw Failure("architecture"); }
+            return (windows ? "win-" : "linux-") + architecture;
         }
 
         private static int GetParameters(MLDsaAlgorithm algorithm) => algorithm.Name switch
@@ -83,11 +147,11 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             _ => throw new ArgumentException("Unsupported ML-DSA parameter set.", nameof(algorithm))
         };
 
-        private static void Check(uint error, string operation)
+        internal static void Check(uint error, string operation)
         {
             if (error != 0)
             {
-                throw new CryptographicException("SymCrypt " + operation + " failed (0x" + error.ToString("X8", CultureInfo.InvariantCulture) + ").");
+                throw Failure(operation, nativeError: error);
             }
         }
 
@@ -124,32 +188,30 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 #if NET462
                 if (Environment.OSVersion.Platform != PlatformID.Win32NT)
                 {
-                    throw new PlatformNotSupportedException("The .NET Framework SymCrypt binding requires Windows.");
+                    throw Failure("platform");
                 }
                 GetSystemInfo(out SystemInfo systemInfo);
                 string architecture = systemInfo.ProcessorArchitecture switch
                 {
                     9 => "x64",
                     12 => "arm64",
-                    _ => throw new PlatformNotSupportedException("The pinned SymCrypt release has no asset for this process architecture.")
+                    _ => "unsupported"
                 };
                 bool windows = true;
+                bool linux = false;
 #else
                 string architecture = RuntimeInformation.ProcessArchitecture switch
                 {
                     Architecture.X64 => "x64",
                     Architecture.Arm64 => "arm64",
-                    _ => throw new PlatformNotSupportedException("The pinned SymCrypt release has no asset for this process architecture.")
+                    _ => "unsupported"
                 };
                 bool windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-                if (!windows && !RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                {
-                    throw new PlatformNotSupportedException("The pinned SymCrypt assets support Windows and glibc Linux only.");
-                }
+                bool linux = RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
 #endif
 
                 string fileName = windows ? "symcrypt.dll" : "libsymcrypt.so";
-                string rid = (windows ? "win-" : "linux-") + architecture;
+                string rid = GetRuntimeIdentifier(windows, linux, architecture);
                 string path = null;
 #if NET8_0_OR_GREATER
                 // The host supplies absolute native probe directories, including single-file extraction.
@@ -208,56 +270,63 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 #endif
                 if (path is null)
                 {
-                    throw new PlatformNotSupportedException("The packaged SymCrypt native asset is unavailable.");
+                    throw Failure("asset_missing");
                 }
 
                 IntPtr module;
-                if (windows)
+                try
                 {
-                    module = LoadLibraryEx(path, IntPtr.Zero, 0x00000100 | 0x00000800); // DLL directory and System32 only.
-                    if (module == IntPtr.Zero)
-                    {
-                        int error = Marshal.GetLastWin32Error();
-                        throw new PlatformNotSupportedException("The packaged SymCrypt native asset could not be loaded.",
-                            new Win32Exception(error));
-                    }
-                }
-                else
-                {
-#if NET8_0_OR_GREATER
-                    module = NativeLibrary.Load(path);
-#else
-                    module = Dlopen(path, 2); // RTLD_NOW | RTLD_LOCAL, absolute application-owned path.
-#endif
-                }
-                if (module == IntPtr.Zero)
-                {
-                    throw new PlatformNotSupportedException("The packaged SymCrypt native asset could not be loaded.");
-                }
-
-                T Bind<T>(string name) where T : Delegate
-                {
-                    IntPtr address;
                     if (windows)
                     {
-                        address = GetProcAddress(module, name);
+                        module = LoadLibraryEx(path, IntPtr.Zero, 0x00000100 | 0x00000800); // DLL directory and System32 only.
+                        if (module == IntPtr.Zero)
+                        {
+                            int error = Marshal.GetLastWin32Error();
+                            throw new Win32Exception(error);
+                        }
                     }
                     else
                     {
 #if NET8_0_OR_GREATER
-                        address = NativeLibrary.GetExport(module, name);
+                        module = NativeLibrary.Load(path);
 #else
-                        address = Dlsym(module, name);
+                        module = Dlopen(path, 2); // RTLD_NOW | RTLD_LOCAL, absolute application-owned path.
 #endif
                     }
-                    if (address == IntPtr.Zero)
+                    if (module == IntPtr.Zero)
                     {
-                        throw new EntryPointNotFoundException("The packaged SymCrypt asset does not export " + name + ".");
+                        throw new DllNotFoundException();
                     }
-                    return Marshal.GetDelegateForFunctionPointer<T>(address);
+                }
+                catch (Exception exception) { throw Failure("native_load", exception); }
+
+                T Bind<T>(string name) where T : Delegate
+                {
+                    try
+                    {
+                        IntPtr address;
+                        if (windows)
+                        {
+                            address = GetProcAddress(module, name);
+                        }
+                        else
+                        {
+#if NET8_0_OR_GREATER
+                            address = NativeLibrary.GetExport(module, name);
+#else
+                            address = Dlsym(module, name);
+#endif
+                        }
+                        if (address == IntPtr.Zero)
+                        {
+                            throw new EntryPointNotFoundException("The packaged SymCrypt asset does not export " + name + ".");
+                        }
+                        return Marshal.GetDelegateForFunctionPointer<T>(address);
+                    }
+                    catch (Exception exception) { throw Failure("abi", exception); }
                 }
 
-                Check(Bind<Initialize>("SymCryptModuleInitEx")(103, 13), "initialization");
+                Check(Bind<Initialize>("SymCryptModuleInitEx")(103, 13), "abi");
                 _allocate = Bind<AllocateKey>("SymCryptMlDsakeyAllocate");
                 _free = Bind<FreeKey>("SymCryptMlDsakeyFree");
                 SetValue = Bind<ImportKey>("SymCryptMlDsakeySetValue");

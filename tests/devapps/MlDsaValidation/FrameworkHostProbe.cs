@@ -135,8 +135,9 @@ public sealed class FrameworkHostProbe : MarshalByRefObject
                         error = inner;
                     }
                     if (result == 0 || binding != "FAIL" || loadedAsset is not null ||
-                        error.GetProperty("type").GetString() != typeof(PlatformNotSupportedException).FullName ||
-                        error.GetProperty("message").GetString() != "The packaged SymCrypt native asset is unavailable.")
+                        error.GetProperty("type").GetString() != typeof(Microsoft.Identity.Client.MsalClientException).FullName ||
+                        error.GetProperty("message").GetString() !=
+                            "The packaged SymCrypt native asset is missing. Check the application's native asset deployment.")
                     {
                         throw new InvalidOperationException("An outside-bin/current-directory asset was loaded or failed for an unexpected reason.");
                     }

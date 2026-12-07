@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -48,11 +47,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
         internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data)
         {
-            if (!key.ExportMLDsaPublicKey().SequenceEqual(certificatePublicKey))
-            {
-                throw new CryptographicException("The ML-DSA private key does not match the certificate's public key.");
-            }
-
             Exception nativeFailure;
             try
             {
@@ -81,7 +75,9 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             }
             catch (Exception fallbackFailure)
             {
-                throw new CryptographicException("Neither the native provider nor SymCrypt could sign the ML-DSA assertion.",
+                throw new CryptographicException(
+                    "Native ML-DSA signing failed (0x" + nativeFailure.HResult.ToString("X8") + "). " +
+                    SymCryptMlDsa.DescribeFailure(fallbackFailure),
                     new AggregateException("ML-DSA signing failures.", nativeFailure, fallbackFailure));
             }
         }

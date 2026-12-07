@@ -118,6 +118,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [DataRow("missing")]
         [DataRow("corrupt")]
         [DataRow("wrong-architecture")]
+        [DataRow("missing-exports")]
         public void FailedFallbackPreservesNativeAndLoaderCauses(string mode)
         {
             string root = CaseDirectory();
@@ -127,6 +128,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             {
                 string asset = Path.Combine(root, "symcrypt.dll");
                 if (mode == "corrupt") { File.WriteAllBytes(asset, new byte[] { 1, 2, 3 }); }
+                else if (mode == "missing-exports") { File.Copy(Path.Combine(Environment.SystemDirectory, "kernel32.dll"), asset); }
                 else
                 {
                     string package = Directory.GetDirectories(Path.Combine(MlDsaProcess.Work, "packages", "microsoft.identity.client")).Single();
@@ -146,7 +148,74 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             {
                 Assert.AreEqual(0, exit);
                 Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
-                if (mode != "missing") { Assert.AreEqual(193, report.RootElement.GetProperty("win32Error").GetInt32()); }
+                string code = mode == "missing" ? "mldsa_symcrypt_asset_missing" :
+                    mode == "missing-exports" ? "mldsa_symcrypt_abi" : "mldsa_symcrypt_native_load";
+                Assert.AreEqual(code, report.RootElement.GetProperty("fallbackErrorCode").GetString());
+                if (mode == "corrupt" || mode == "wrong-architecture")
+                { Assert.AreEqual(193, report.RootElement.GetProperty("win32Error").GetInt32()); }
+            }
+        }
+
+        [TestMethod]
+        public void LiveFailureReportRetainsBothCausesWithoutMessages()
+        {
+            string path = Path.Combine(CaseDirectory(), "errors.json");
+            Assert.AreEqual(0, MlDsaProcess.Consumer(MlDsaProcess.ConsumerDirectory, "net10.0",
+                new[] { "binding-regression", "error-report", "unused", path }));
+            using (JsonDocument report = Attach(path))
+            {
+                Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
+                Assert.AreEqual(5, report.RootElement.GetProperty("errorChain").GetArrayLength());
+                Assert.DoesNotContain("NEVER_REPORT", report.RootElement.GetRawText());
+            }
+        }
+
+        [TestMethod]
+        [DataRow("net8.0")]
+        [DataRow("net10.0")]
+        public void InstalledNetstandardAssetRetainsNativeSigningAndProviderExportPolicy(string target)
+        {
+            string root = CaseDirectory();
+            string output = Path.Combine(root, "consumer");
+            using (JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(
+                Path.Combine(MlDsaProcess.Work, "results", "package-evidence.json"))))
+            {
+                string version = manifest.RootElement.GetProperty("version").GetString();
+                Assert.AreEqual(0, MlDsaProcess.Run("dotnet", new[]
+                {
+                    "build", Path.Combine(MlDsaProcess.ConsumerDirectory, "MlDsaValidation.csproj"),
+                    "-c", "Release", "-f", target, "-o", output, "-p:TargetFrameworks=" + target,
+                    "-p:MsalValidationVersion=" + version, "-p:MsalValidationForceNetstandard=true",
+                    "-p:RestorePackagesPath=" + Path.Combine(MlDsaProcess.Work, "packages")
+                }));
+                Assert.AreEqual(MlDsaProcess.Hash(Path.Combine(MlDsaProcess.Work, "packages", "microsoft.identity.client",
+                    version, "lib", "netstandard2.0", "Microsoft.Identity.Client.dll")),
+                    MlDsaProcess.Hash(Path.Combine(output, "Microsoft.Identity.Client.dll")));
+            }
+            foreach (string algorithm in s_algorithms)
+            {
+                string prefix = Path.Combine(root, algorithm);
+                Assert.AreEqual(0, MlDsaProcess.Run("dotnet", new[]
+                { Path.Combine(output, "MlDsaValidation.dll"), Fixture(algorithm), prefix, "36", "loader", "symcrypt" }, password: s_password));
+                using (JsonDocument report = Attach(prefix + ".json"))
+                {
+                    Assert.AreEqual(".NETStandard,Version=v2.0", report.RootElement.GetProperty("msalTarget").GetString());
+                    Assert.AreEqual("PASS", report.RootElement.GetProperty("withCertificate").GetString());
+                    Assert.AreEqual("PASS", report.RootElement.GetProperty("symCryptBinding").GetString());
+                }
+                VerifySignatures(prefix, true);
+            }
+            string denial = Path.Combine(root, "export-denied.json");
+            Assert.AreEqual(0, MlDsaProcess.Run("dotnet", new[]
+            { Path.Combine(output, "MlDsaValidation.dll"), "binding-regression", "export-denied", Fixture("ML-DSA-44"), denial },
+                password: s_password));
+            using (JsonDocument report = Attach(denial))
+            {
+                Assert.AreEqual(".NETStandard,Version=v2.0", report.RootElement.GetProperty("msalTarget").GetString());
+                Assert.AreEqual("PASS", report.RootElement.GetProperty("nativeSigning").GetString());
+                Assert.AreEqual("PASS", report.RootElement.GetProperty("exportDenial").GetString());
+                Assert.AreEqual(1, report.RootElement.GetProperty("providerExportAttempts").GetInt32());
+                Assert.IsFalse(report.RootElement.GetProperty("injectedExportDenial").GetBoolean());
             }
         }
 

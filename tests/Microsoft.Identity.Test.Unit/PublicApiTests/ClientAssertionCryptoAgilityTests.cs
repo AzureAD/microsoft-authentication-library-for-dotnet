@@ -368,11 +368,11 @@ namespace Microsoft.Identity.Test.Unit
         {
             public int SigningAttempts { get; private set; }
 
-            public override byte[] SignWithCertificate(
+            public override byte[] SignWithRsa(
                 string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
             {
                 SigningAttempts++;
-                return base.SignWithCertificate(message, certificate, signaturePadding);
+                return base.SignWithRsa(message, certificate, signaturePadding);
             }
         }
 

@@ -7,7 +7,7 @@ certificate-associated native key. Only `NotSupportedException` or
 can be exported under its existing policy. There is no RSA/ECDSA downgrade,
 replacement signer, customer-managed DLL loading, or runtime asset download.
 
-This remains **draft, nonshipping validation**. Native-only work overlaps
+This remains **nonshipping validation**. Native-only work overlaps
 [#6317](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6317);
 reconcile that change before merging #6322. A focused fallback delta can follow
 when the native change is merged.
@@ -17,7 +17,7 @@ when the native change is merged.
 | Layer | Test ownership | Execution and contract |
 | --- | --- | --- |
 | Functional/unit | `ClientAssertionMlDsaTests`, excluding `MlDsaProvider`, plus existing crypto-agility/RSA/ECDSA tests | Ordinary PR unit jobs; deterministic policy/error tests do not require ML-DSA support. |
-| Provider/package/hosting integration | `MlDsaProvider` unit cases and `MlDsaPackageTests` (`MlDsaIntegration`) | Named **ML-DSA Integration** stage; strict provider runner and 62 individually discoverable package/deployment/hosting cases, published as TRX. Required cases cannot skip. |
+| Provider/package/hosting integration | `MlDsaProvider` unit cases and `MlDsaPackageTests` (`MlDsaIntegration`) | Named **ML-DSA Integration** stage; strict provider runner and 66 individually discoverable package/deployment/hosting cases, published as TRX. Required cases cannot skip. |
 | Real E2E | `MlDsaEndToEndTests` (`MlDsaE2E`) | Separate **ML-DSA E2E** stage; four target cases using an authorized real credential, actual token exchange, and subsequent cache hit. Enabled runs fail missing configuration or service rejection. |
 
 The one small `tests/devapps/MlDsaValidation` consumer explicitly references only
@@ -38,6 +38,24 @@ The product adapter only binds signing operations. Verification uses BCL/OpenSSL
 in package tests; the independent SymCrypt verifier for native live assertions
 is confined to the test consumer and keeps assertion input in memory. The minimal
 internal diagnostic observer remains fault-isolated and contains no key material.
+
+Callback tests use public token acquisition for all three variants, certificate
+rotation, ML-DSA/ECDSA transitions, cache hits, service retries and pre-POST signing
+failures. Only injected cases replace the test profile's signing delegate; callback
+resolution and JWT construction remain the shared product implementation.
+
+The `netstandard2.0` reference surface does not expose `MLDsaCng`, so its optional
+CNG policy precheck is not compiled. `ExportMLDsaPrivateKey` still calls the owning
+provider; no target changes export policy. The installed-package consumer can set
+`MsalValidationForceNetstandard=true` to select that exact assembly, verified by
+its target-framework attribute and package-file hash. This exercises runtime
+behavior, rather than treating compilation as proof of provider support.
+
+Fallback errors identify unsupported OS/architecture, missing assets, native load,
+ABI/exports, provider export, key import and signing. The outer message uses fixed
+descriptions, not provider text; the original causes remain in `AggregateException`.
+Live reports traverse both branches within five entries and retain safe native
+codes, never exception messages.
 
 The injected rejection regression performs a real SymCrypt signature and independent
 verification before a simulated HTTP 401. Expected evidence is verified fallback
@@ -106,13 +124,17 @@ service responses.
 | --- | --- |
 | Server 2025, Framework 4.8.1, .NET 8/10 | Native and explicit SymCrypt package signing and Framework hosting succeeded. |
 | Server 2022, Framework 4.8, .NET 8/10 | PFX loading failed with `NTE_BAD_ALGID` before key access/MSAL signing. SymCrypt cannot repair this earlier failure. |
+| Installed `netstandard2.0` asset, Windows x64, .NET 8/10 | All three variants signed natively and through explicit SymCrypt. A real CNG key with export policy `None` signed natively and refused provider export after an injected native capability failure; policy remained unchanged. |
+| Installed `netstandard2.0` asset, Debian 13 x64, OpenSSL 3.5.10, .NET 10 | All three variants signed natively and through explicit SymCrypt; 12 signatures verified with OpenSSL. Injected capability failure exercised automatic fallback. Export-denial coverage is test-injected, not a Linux nonexportable-key claim. |
+| Same Debian image, .NET 8 | The same PFX failed certificate loading before MSAL signing. No successful signing or fallback is claimed for this runtime/provider combination. |
 | Supplied live credential | Correct native signature; ESTS returned HTTP 401 / `AADSTS5002738` (unsupported JWT algorithm). Matching app registration and an accepting authorized slice remain prerequisites. |
 | Natural automatic fallback | Not demonstrated. Explicit SymCrypt and injected capability failures are distinct evidence. |
 | Shipping fallback packaging | Blocked on approved official package integration. Pinned validation assets are not a shipping dependency. |
 
 Framework targets `net462` and `net472` execute on the installed Framework; they
 are not evidence of execution on Framework 4.6.2 or 4.7.2. macOS is outside this
-validation matrix.
+validation matrix. ARM64 assets are packaged but execution is not established;
+one tested glibc Linux environment does not establish support for other distributions.
 
 Historical server evidence is retained in
 [build 1735714](https://identitydivision.visualstudio.com/IDDP/_build/results?buildId=1735714)

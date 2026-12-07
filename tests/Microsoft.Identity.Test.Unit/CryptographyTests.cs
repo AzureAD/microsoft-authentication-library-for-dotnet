@@ -19,14 +19,14 @@ namespace Microsoft.Identity.Test.Unit
         [TestMethod]
         [TestCategory("CryptographyTests")]
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Internal.Analyzers", "IA5352:DoNotMisuseCryptographicApi", Justification = "Suppressing RoslynAnalyzers: Rule: IA5352 - Do Not Misuse Cryptographic APIs in test only code")]
-        public void SignWithCertificate()
+        public void SignWithRsa()
         {
             var serviceBundle = TestCommon.CreateDefaultServiceBundle();
             // Tests the cryptography libraries used by MSAL to sign with certificates
             string resource = ResourceHelper.GetTestResourceRelativePath("testCert.crtfile");
             var cert = new X509Certificate2(resource, TestConstants.TestPlaceholderCredential);
             var crypto = serviceBundle.PlatformProxy.CryptographyManager;
-            byte[] result = crypto.SignWithCertificate("TEST", cert, RSASignaturePadding.Pkcs1);
+            byte[] result = crypto.SignWithRsa("TEST", cert, RSASignaturePadding.Pkcs1);
             string value = Base64UrlHelpers.Encode(result);
             Assert.IsNotNull(value);
             Assert.AreEqual("MrknKHbOAVu2iuLHMFSk2SK773H1ysxaAjAPcTXYSfH4P2fUfvzP6aIb9MkBknjoE_aBYtTnQ7jOAvyQETvogdeSH7pRDPhCk2aX_8VIQw0bjo_zBZj5yJYVWQDLIu8XvbuzIGEvVaXKz4jJ1nYM6toun4tM74rEHvwa0ferafmqHWOd5puPhlKH1VVK2RPuNOoKNLWBprVBaAQVJVFOdRcd3iR0INBHykxtOsG0pgo0Q2uQBlKP7KQb7Ox8i_sw-M21BuUzdIdGs_oeUYh0B8s-eIGf34JmHRWMwWCnRWzZgY9YuIjRoaWNqlWYb8ASjKOxzvk99x8eFEYKOjgAcA", value);
@@ -45,7 +45,7 @@ namespace Microsoft.Identity.Test.Unit
 
             MsalClientException ex = AssertException.Throws<MsalClientException>(() =>
             {
-                crypto.SignWithCertificate("TEST", cert, RSASignaturePadding.Pkcs1);
+                crypto.SignWithRsa("TEST", cert, RSASignaturePadding.Pkcs1);
             });
 
             Assert.AreEqual(MsalError.CertificateNotRsa, ex.ErrorCode);

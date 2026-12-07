@@ -6,14 +6,18 @@ using System.Collections.Generic;
 using System.Formats.Asn1;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Client.AppConfig;
+using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.PlatformsCommon.Shared;
+using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
 using Microsoft.Identity.Client.Utils;
 using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
@@ -352,12 +356,15 @@ namespace Microsoft.Identity.Test.Unit
         [TestMethod]
         [TestCategory("SymCrypt")]
         [TestCategory("MlDsaProvider")]
-        public void FallbackExportFailurePreservesBothCauses()
+        [DataRow(false)]
+        [DataRow(true)]
+        public void FallbackExportFailurePreservesBothCauses(bool unsupportedExport)
         {
             // Arrange
             RequireSymCryptSupport();
             var nativeFailure = new PlatformNotSupportedException("Injected capability failure.");
-            var exportFailure = new CryptographicException(unchecked((int)0x80090010));
+            Exception exportFailure = unsupportedExport ? new NotSupportedException("SENSITIVE_PROVIDER_MESSAGE") :
+                new CryptographicException("SENSITIVE_PROVIDER_MESSAGE");
             using (var key = new PolicyTestKey(nativeFailure, exportFailure))
             {
                 // Act
@@ -367,10 +374,12 @@ namespace Microsoft.Identity.Test.Unit
                 // Assert
                 var causes = (AggregateException)error.InnerException;
                 Assert.AreSame(nativeFailure, causes.InnerExceptions[0]);
-                Assert.AreSame(exportFailure, causes.InnerExceptions[1]);
+                Assert.AreSame(exportFailure, causes.InnerExceptions[1].InnerException);
+                Assert.AreEqual("mldsa_symcrypt_export", ((MsalClientException)causes.InnerExceptions[1]).ErrorCode);
+                StringAssert.Contains(error.Message, "private-key export");
+                Assert.DoesNotContain("SENSITIVE_PROVIDER_MESSAGE", error.Message);
                 Assert.AreEqual(1, key.SignAttempts);
                 Assert.AreEqual(1, key.PrivateExports);
-                Assert.DoesNotContain("PRIVATE KEY", error.ToString());
             }
         }
 
@@ -388,10 +397,11 @@ namespace Microsoft.Identity.Test.Unit
                 byte[] publicKey = different.ExportMLDsaPublicKey();
 
                 // Act / Assert
-                Assert.ThrowsExactly<CryptographicException>(() => SymCryptMlDsa.Sign(key, publicKey, data));
-                Assert.ThrowsExactly<CryptographicException>(() => MlDsaCertificateSigner.Sign(key, publicKey, data));
+                MsalClientException mismatch = Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.Sign(key, publicKey, data));
+                Assert.AreEqual("mldsa_symcrypt_key_import", mismatch.ErrorCode);
                 key.Dispose();
-                Assert.Throws<ObjectDisposedException>(() => SymCryptMlDsa.Sign(key, publicKey, data));
+                MsalClientException disposed = Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.Sign(key, publicKey, data));
+                Assert.IsInstanceOfType<ObjectDisposedException>(disposed.InnerException);
             }
         }
 
@@ -472,13 +482,207 @@ namespace Microsoft.Identity.Test.Unit
                 byte[] data = new byte[] { 1, 2, 3 };
 
                 // Act / Assert
-                Assert.ThrowsExactly<CryptographicException>(() => SymCryptMlDsa.Sign(
+                Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.Sign(
                     fixture.Key, fixture.Certificate.GetPublicKey(), data));
                 using (CngKey key = cng.GetKey())
                 {
                     Assert.AreEqual(CngExportPolicies.None, key.ExportPolicy);
                 }
                 Assert.IsTrue(fixture.Key.VerifyData(data, MlDsaCertificateSigner.Sign(fixture.Key, fixture.Certificate.GetPublicKey(), data)));
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("MlDsaProvider")]
+        [DataRow("2.16.840.1.101.3.4.3.17", "ML-DSA-44", false, false)]
+        [DataRow("2.16.840.1.101.3.4.3.18", "ML-DSA-65", false, false)]
+        [DataRow("2.16.840.1.101.3.4.3.19", "ML-DSA-87", false, false)]
+        [DataRow("2.16.840.1.101.3.4.3.17", "ML-DSA-44", true, false)]
+        [DataRow("2.16.840.1.101.3.4.3.18", "ML-DSA-65", true, false)]
+        [DataRow("2.16.840.1.101.3.4.3.19", "ML-DSA-87", true, false)]
+        [DataRow("2.16.840.1.101.3.4.3.17", "ML-DSA-44", false, true)]
+        [DataRow("2.16.840.1.101.3.4.3.18", "ML-DSA-65", false, true)]
+        [DataRow("2.16.840.1.101.3.4.3.19", "ML-DSA-87", false, true)]
+        [DataRow("2.16.840.1.101.3.4.3.17", "ML-DSA-44", true, true)]
+        [DataRow("2.16.840.1.101.3.4.3.18", "ML-DSA-65", true, true)]
+        [DataRow("2.16.840.1.101.3.4.3.19", "ML-DSA-87", true, true)]
+        public async Task CertificateCallbackRotatesRequestProfileAsync(string oid, string algorithm, bool sendX5C, bool injectedCapabilityFailure)
+        {
+            // Arrange: injection replaces only the test profile's signing delegate, never callback resolution or JWT construction.
+            if (injectedCapabilityFailure) { RequireSymCryptSupport(); } else { RequireMlDsaSupport(); }
+            using (var harness = CreateTestHarness())
+            using (var first = new MlDsaCertificateFixture(oid, algorithm, exportable: injectedCapabilityFailure))
+            using (var replacement = new MlDsaCertificateFixture(oid, algorithm, exportable: injectedCapabilityFailure))
+            using (ECDsa ecKey = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            using (X509Certificate2 ecCertificate = new CertificateRequest("CN=Callback rotation", ecKey, HashAlgorithmName.SHA256)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
+            {
+                harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                var crypto = new CallbackTestCryptographyManager(injectedCapabilityFailure ? unchecked((int)0x80090029) : (int?)null);
+                X509Certificate2 current = first.Certificate;
+                int callbacks = 0;
+                int posts = 0;
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithAuthority(TestConstants.AuthorityTenant)
+                    .WithHttpManager(harness.HttpManager)
+                    .WithPlatformProxy(new ConfidentialClientWithCertTests.TestCryptographyPlatformProxy(crypto))
+                    .WithCertificate(_ => { callbacks++; return Task.FromResult(current); }, new CertificateOptions())
+                    .OnMsalServiceFailure((_, failure) =>
+                    {
+                        Assert.AreSame(first.Certificate, failure.ClientCertificate);
+                        current = replacement.Certificate;
+                        return Task.FromResult(true);
+                    })
+                    .Build();
+
+                MockHttpMessageHandler Handler(X509Certificate2 certificate, MLDsa key)
+                {
+                    return new MockHttpMessageHandler
+                    {
+                        ExpectedMethod = System.Net.Http.HttpMethod.Post,
+                        ResponseMessage = MockHelpers.CreateSuccessfulClientCredentialTokenResponseMessage(),
+                        AdditionalRequestValidation = request =>
+                        {
+                            posts++;
+                            var form = CoreHelpers.ParseKeyValueList(request.Content.ReadAsStringAsync().GetAwaiter().GetResult(), '&', true, null);
+                            string assertion = form[OAuth2Parameter.ClientAssertion];
+                            if (key is not null)
+                            {
+                                AssertMlDsaAssertion(certificate, key, assertion, algorithm, key.Algorithm.SignatureSizeInBytes, sendX5C);
+                            }
+                            else
+                            {
+                                string[] segments = assertion.Split('.');
+                                var jwt = new JwtSecurityToken(assertion);
+                                Assert.AreEqual("ES256", jwt.Header.Alg);
+                                Assert.AreEqual(sendX5C, jwt.Header.ContainsKey("x5c"));
+                                if (sendX5C) { Assert.AreEqual(Convert.ToBase64String(certificate.RawData), jwt.Header["x5c"]); }
+                                using (SHA256 sha = SHA256.Create())
+                                { Assert.AreEqual(Base64UrlHelpers.Encode(sha.ComputeHash(certificate.RawData)), jwt.Header["x5t#S256"]); }
+                                Assert.IsTrue(ecKey.VerifyData(Encoding.ASCII.GetBytes(segments[0] + "." + segments[1]),
+                                    Base64UrlHelpers.DecodeBytes(segments[2]), HashAlgorithmName.SHA256));
+                            }
+                        }
+                    };
+                }
+
+                // Act / Assert: cache hits do not re-invoke the callback; refresh uses the replacement key.
+                harness.HttpManager.AddMockHandler(Handler(first.Certificate, first.Key));
+                await app.AcquireTokenForClient(TestConstants.s_scope).WithSendX5C(sendX5C).ExecuteAsync().ConfigureAwait(false);
+                var cached = await app.AcquireTokenForClient(TestConstants.s_scope).WithSendX5C(sendX5C).ExecuteAsync().ConfigureAwait(false);
+                Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(1, callbacks);
+                current = replacement.Certificate;
+                harness.HttpManager.AddMockHandler(Handler(replacement.Certificate, replacement.Key));
+                await app.AcquireTokenForClient(TestConstants.s_scope).WithSendX5C(sendX5C).WithForceRefresh(true).ExecuteAsync().ConfigureAwait(false);
+                current = ecCertificate;
+                harness.HttpManager.AddMockHandler(Handler(ecCertificate, null));
+                await app.AcquireTokenForClient(TestConstants.s_scope).WithSendX5C(sendX5C).WithForceRefresh(true).ExecuteAsync().ConfigureAwait(false);
+
+                // A service retry resolves the callback again, including after an ECDSA -> ML-DSA transition.
+                current = first.Certificate;
+                var rejected = harness.HttpManager.AddFailureTokenEndpointResponse("invalid_client", TestConstants.AuthorityTenant);
+                rejected.ExpectedUrl = null;
+                rejected.AdditionalRequestValidation = Handler(first.Certificate, first.Key).AdditionalRequestValidation;
+                harness.HttpManager.AddMockHandler(Handler(replacement.Certificate, replacement.Key));
+                await app.AcquireTokenForClient(TestConstants.s_scope).WithSendX5C(sendX5C).WithForceRefresh(true).ExecuteAsync().ConfigureAwait(false);
+                Assert.AreEqual(5, callbacks);
+                Assert.AreEqual(5, posts);
+                Assert.AreEqual(injectedCapabilityFailure ? 4 : 0, crypto.PrivateExports);
+                Assert.IsTrue(first.Certificate.HasPrivateKey);
+                Assert.IsTrue(replacement.Certificate.HasPrivateKey);
+                Assert.IsTrue(first.Key.VerifyData(new byte[] { 1 }, first.Key.SignData(new byte[] { 1 })));
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("MlDsaProvider")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task CallbackInjectedSigningFailurePreventsTokenPostAsync(bool fallbackExportDenied)
+        {
+            // Arrange
+            RequireSymCryptSupport();
+            using (var harness = CreateTestHarness())
+            using (var fixture = new MlDsaCertificateFixture("2.16.840.1.101.3.4.3.17", "ML-DSA-44"))
+            {
+                harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                var crypto = new CallbackTestCryptographyManager(fallbackExportDenied ?
+                    unchecked((int)0x80090029) : unchecked((int)0x80090010), fallbackExportDenied);
+                int callbacks = 0;
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithHttpManager(harness.HttpManager)
+                    .WithPlatformProxy(new ConfidentialClientWithCertTests.TestCryptographyPlatformProxy(crypto))
+                    .WithCertificate(_ => { callbacks++; return Task.FromResult(fixture.Certificate); }, new CertificateOptions()).Build();
+
+                // Act / Assert: no token handler is queued; any POST fails the mock instead of satisfying this assertion.
+                await Assert.ThrowsAsync<CryptographicException>(() => app.AcquireTokenForClient(TestConstants.s_scope).ExecuteAsync()).ConfigureAwait(false);
+                Assert.AreEqual(1, callbacks);
+                Assert.AreEqual(fallbackExportDenied ? 1 : 0, crypto.PrivateExports);
+            }
+        }
+
+        [TestMethod]
+        public void NativeSigningDoesNotRequirePublicKeyExport()
+        {
+            // Arrange
+            using (var key = new PolicyTestKey { RejectPublicExport = true })
+            {
+                // Act
+                MlDsaCertificateSigner.Sign(key, new byte[MLDsaAlgorithm.MLDsa44.PublicKeySizeInBytes], new byte[] { 1 });
+                // Assert
+                Assert.AreEqual(1, key.SignAttempts);
+                Assert.AreEqual(0, key.PrivateExports);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(false, false, "x64", "mldsa_symcrypt_platform")]
+        [DataRow(true, false, "x86", "mldsa_symcrypt_architecture")]
+        public void UnsupportedSymCryptTargetsHaveActionableErrors(bool windows, bool linux, string architecture, string code)
+        {
+            MsalClientException error = Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.GetRuntimeIdentifier(windows, linux, architecture));
+            Assert.AreEqual(code, error.ErrorCode);
+        }
+
+        [TestMethod]
+        [DataRow("abi")]
+        [DataRow("key_import")]
+        [DataRow("signing")]
+        public void SymCryptNativeErrorsIdentifyTheirStage(string stage)
+        {
+            // Deterministic native error injection uses the same result-checking boundary as real native calls.
+            MsalClientException error = Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.Check(0x8001, stage));
+            Assert.AreEqual("mldsa_symcrypt_" + stage, error.ErrorCode);
+            StringAssert.Contains(error.Message, "00008001");
+            StringAssert.Contains(SymCryptMlDsa.DescribeFailure(error), "00008001");
+        }
+
+        private sealed class CallbackTestCryptographyManager : CommonCryptographyManager
+        {
+            private readonly int? _failure;
+            private readonly bool _denyExport;
+            internal int PrivateExports { get; private set; }
+            internal CallbackTestCryptographyManager(int? failure, bool denyExport = false)
+            { _failure = failure; _denyExport = denyExport; }
+            public override string CreateClientAssertion(string payload, X509Certificate2 certificate,
+                ClientAssertionSigningProfile profile, IDictionary<string, object> headers)
+            {
+                if (_failure.HasValue && profile.Algorithm.StartsWith("ML-DSA-", StringComparison.Ordinal))
+                {
+                    Func<ICryptographyManager, string, X509Certificate2, byte[]> signer = (_, input, cert) =>
+                    {
+                        using (MLDsa native = cert.GetMLDsaPrivateKey())
+                        using (var injected = new CapabilityTestKey(native, new CryptographicException(_failure.Value),
+                            _denyExport ? new CryptographicException("Injected provider export denial.") : null))
+                        {
+                            try { return MlDsaCertificateSigner.Sign(injected, cert.GetPublicKey(), Encoding.UTF8.GetBytes(input)); }
+                            finally { PrivateExports += injected.PrivateExports; }
+                        }
+                    };
+                    typeof(ClientAssertionSigningProfile).GetField("_signer", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(profile, signer);
+                }
+                return base.CreateClientAssertion(payload, certificate, profile, headers);
             }
         }
 
@@ -526,6 +730,7 @@ namespace Microsoft.Identity.Test.Unit
             private readonly Exception _exportFailure;
             internal int SignAttempts { get; private set; }
             internal int PrivateExports { get; private set; }
+            internal bool RejectPublicExport { get; set; }
 
             internal PolicyTestKey(Exception signingFailure = null, Exception exportFailure = null) : base(MLDsaAlgorithm.MLDsa44)
             {
@@ -539,7 +744,11 @@ namespace Microsoft.Identity.Test.Unit
                 if (_signingFailure is not null) { throw _signingFailure; }
                 destination.Clear();
             }
-            protected override void ExportMLDsaPublicKeyCore(Span<byte> destination) => destination.Clear();
+            protected override void ExportMLDsaPublicKeyCore(Span<byte> destination)
+            {
+                if (RejectPublicExport) { throw new NotSupportedException("The native signing path does not need public-key export."); }
+                destination.Clear();
+            }
             protected override void ExportMLDsaPrivateKeyCore(Span<byte> destination)
             {
                 PrivateExports++;
@@ -558,13 +767,15 @@ namespace Microsoft.Identity.Test.Unit
         {
             private readonly MLDsa _key;
             private readonly Exception _signingFailure;
+            private readonly Exception _exportFailure;
             internal int SignAttempts { get; private set; }
             internal int PrivateExports { get; private set; }
 
-            internal CapabilityTestKey(MLDsa key, Exception signingFailure) : base(key.Algorithm)
+            internal CapabilityTestKey(MLDsa key, Exception signingFailure, Exception exportFailure = null) : base(key.Algorithm)
             {
                 _key = key;
                 _signingFailure = signingFailure;
+                _exportFailure = exportFailure;
             }
 
             protected override void SignDataCore(ReadOnlySpan<byte> data, ReadOnlySpan<byte> context, Span<byte> destination)
@@ -577,6 +788,7 @@ namespace Microsoft.Identity.Test.Unit
             protected override void ExportMLDsaPrivateKeyCore(Span<byte> destination)
             {
                 PrivateExports++;
+                if (_exportFailure is not null) { throw _exportFailure; }
                 _key.ExportMLDsaPrivateKey(destination);
             }
             protected override void ExportMLDsaPrivateSeedCore(Span<byte> destination) => throw new InvalidOperationException("Seed export must not be requested.");

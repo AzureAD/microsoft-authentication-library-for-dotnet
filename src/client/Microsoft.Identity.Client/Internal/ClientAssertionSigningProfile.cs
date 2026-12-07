@@ -170,12 +170,12 @@ namespace Microsoft.Identity.Client.Internal
         private sealed class RsaSigningProfile : ClientAssertionSigningProfile
         {
             private static readonly ClientAssertionSigningProfile s_legacy = new ClientAssertionSigningProfile("RS256",
-                (crypto, message, cert) => crypto.SignWithCertificate(message, cert, RSASignaturePadding.Pkcs1),
+                (crypto, message, cert) => crypto.SignWithRsa(message, cert, RSASignaturePadding.Pkcs1),
                 useX5TS256ClaimInHeader: false);
             private static readonly RsaSigningProfile s_modern = new RsaSigningProfile();
 
             private RsaSigningProfile() : base("PS256",
-                (crypto, message, cert) => crypto.SignWithCertificate(message, cert, RSASignaturePadding.Pss))
+                (crypto, message, cert) => crypto.SignWithRsa(message, cert, RSASignaturePadding.Pss))
             {
             }
 

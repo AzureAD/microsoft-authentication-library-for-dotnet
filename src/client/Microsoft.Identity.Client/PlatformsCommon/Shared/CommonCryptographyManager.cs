@@ -141,7 +141,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         }
 
         /// <remarks>RSA signing shared by application assertions and the RS256 device-authentication protocol.</remarks>
-        public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
+        public virtual byte[] SignWithRsa(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
         {
             // MSAL used to check min key size by looking at certificate.GetRSAPublicKey().KeySize
             // but this causes sporadic failures in the crypto stack. Rely on AAD to perform key size validations.

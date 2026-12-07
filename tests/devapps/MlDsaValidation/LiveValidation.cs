@@ -250,12 +250,7 @@ internal static class LiveValidation
             // Exception messages and service bodies can contain assertions or other credentials.
             report["errorType"] = exception.GetType().FullName;
             report["hresult"] = "0x" + exception.HResult.ToString("X8");
-            var errors = new List<object>();
-            for (Exception current = exception; current is not null && errors.Count < 5; current = current.InnerException)
-            {
-                errors.Add(new { type = current.GetType().FullName, hresult = "0x" + current.HResult.ToString("X8") });
-            }
-            report["errorChain"] = errors;
+            report["errorChain"] = SafeErrorChain(exception);
             if (exception is MsalException msal)
             {
                 report["msalErrorCode"] = SafeIdentifier(msal.ErrorCode);
@@ -448,6 +443,32 @@ internal static class LiveValidation
             }
             return response;
         }
+    }
+
+    internal static List<Dictionary<string, object>> SafeErrorChain(Exception exception)
+    {
+        const int Limit = 5;
+        var errors = new List<Dictionary<string, object>>();
+        var pending = new Queue<Exception>();
+        pending.Enqueue(exception);
+        while (pending.Count != 0 && errors.Count < Limit)
+        {
+            Exception current = pending.Dequeue();
+            var error = new Dictionary<string, object>
+            {
+                ["type"] = current.GetType().FullName,
+                ["hresult"] = "0x" + current.HResult.ToString("X8")
+            };
+            if (current is System.ComponentModel.Win32Exception win32) { error["win32Error"] = win32.NativeErrorCode; }
+            if (current.InnerException is System.ComponentModel.Win32Exception innerWin32) { error["win32Error"] = innerWin32.NativeErrorCode; }
+            if (current is MsalException msal) { error["msalErrorCode"] = SafeIdentifier(msal.ErrorCode); }
+            if (current.Data["SymCryptNativeError"] is uint nativeError) { error["symCryptError"] = "0x" + nativeError.ToString("X8"); }
+            errors.Add(error);
+            IEnumerable<Exception> children = current is AggregateException aggregate ? aggregate.InnerExceptions :
+                current.InnerException is null ? Array.Empty<Exception>() : new[] { current.InnerException };
+            foreach (Exception child in children.Take(Limit - errors.Count - pending.Count)) { pending.Enqueue(child); }
+        }
+        return errors;
     }
 
     private static string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
