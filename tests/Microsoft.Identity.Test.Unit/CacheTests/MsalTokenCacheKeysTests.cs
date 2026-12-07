@@ -15,6 +15,26 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
     public class MsalTokenCacheKeysTests : TestBase
     {
         [TestMethod]
+        [DataRow("https://identity.example/Realm-A", "https://identity.example/Realm-A")]
+        [DataRow("https://identity.example:8443/Realms/A%2FB", "https://identity.example:8443/Realms/A%2FB")]
+        [DataRow("IDENTITY.EXAMPLE", "identity.example")]
+        [DataRow(null, "")]
+        public void CredentialKey_PreservesUriEnvironmentAndNormalizesOtherFields(
+            string environment, string expectedEnvironment)
+        {
+            // Arrange
+            string expectedKey = $"uid.utid-{expectedEnvironment}-accesstoken_with_authscheme-clientid-tenant-api.read api.write-pop-key-id";
+
+            // Act
+            string key = MsalCacheKeys.GetCredentialKey(
+                "UID.UTID", environment, "AccessToken_With_AuthScheme", "ClientId",
+                "TENANT", "API.Read API.Write", "PoP", "KEY-ID");
+
+            // Assert
+            Assert.AreEqual(expectedKey, key);
+        }
+
+        [TestMethod]
         public void MsalAccessTokenCacheKey()
         {
             var tokenResponse = new MsalTokenResponse();

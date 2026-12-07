@@ -27,7 +27,12 @@ namespace Microsoft.Identity.Client.Cache.Keys
             stringBuilder.Append(CacheKeyDelimiter);
 
             int environmentOffset = stringBuilder.Length;
-            stringBuilder.Append(environment); // guaranteed not null
+            bool preserveEnvironmentCase = environment is not null &&
+                environment.StartsWith("https://", StringComparison.Ordinal);
+            if (!preserveEnvironmentCase)
+            {
+                stringBuilder.Append(environment);
+            }
             stringBuilder.Append(CacheKeyDelimiter);
 
             stringBuilder.Append(keyDescriptor); // a constant
@@ -47,16 +52,9 @@ namespace Microsoft.Identity.Client.Cache.Keys
                 stringBuilder.Append(additionalKey);
             }
 
-            string key = stringBuilder.ToString();
-            if (environment is not null && environment.StartsWith("https://", StringComparison.Ordinal))
-            {
-                // Generic OIDC cache environments contain a URI with a case-sensitive path.
-                return key.Substring(0, environmentOffset).ToLowerInvariant() +
-                    environment +
-                    key.Substring(environmentOffset + environment.Length).ToLowerInvariant();
-            }
-
-            return key.ToLowerInvariant();
+            string key = stringBuilder.ToString().ToLowerInvariant();
+            // Insert URI environments after casing the other fields, without slicing the key.
+            return preserveEnvironmentCase ? key.Insert(environmentOffset, environment) : key;
         }
 
         public static string GetiOSAccountKey(string homeAccountId, string environment)

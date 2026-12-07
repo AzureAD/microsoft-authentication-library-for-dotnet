@@ -68,14 +68,15 @@ namespace Microsoft.Identity.Client
             // so that the PreferredNetwork environment is up to date.
             InstanceDiscoveryMetadataEntry instanceDiscoveryMetadata =
                 await requestParams.AuthorityManager.GetInstanceDiscoveryEntryAsync().ConfigureAwait(false);
-            string genericOidcAuthority = GetGenericOidcAppAuthority(requestParams);
+            var accessTokenCacheMetadata = requestParams.AuthorityManager.GetAccessTokenCacheMetadata(
+                instanceDiscoveryMetadata, forApplicationCache: requestParams.IsClientCredentialRequest);
 
             #region Create Cache Objects
             if (!string.IsNullOrEmpty(response.AccessToken))
             {
                 msalAccessTokenCacheItem =
                     new MsalAccessTokenCacheItem(
-                        genericOidcAuthority ?? instanceDiscoveryMetadata.PreferredCache,
+                        accessTokenCacheMetadata.PreferredCache,
                         requestParams.AppConfig.ClientId,
                         response,
                         tenantId,
@@ -240,7 +241,7 @@ namespace Microsoft.Identity.Client
                         logger.Info("[SaveTokenResponseAsync] Saving AT in cache and removing overlapping ATs...");
                         DeleteAccessTokensWithIntersectingScopes(
                             requestParams,
-                            genericOidcAuthority is null ? instanceDiscoveryMetadata.Aliases : new[] { genericOidcAuthority },
+                            accessTokenCacheMetadata.Aliases,
                             tenantId,
                             msalAccessTokenCacheItem.ScopeSet,
                             msalAccessTokenCacheItem.HomeAccountId,
@@ -502,21 +503,9 @@ namespace Microsoft.Identity.Client
             }
 
             FilterTokensByHomeAccountTenantOrAssertion(accessTokens, requestParams);
-            string genericOidcAuthority = GetGenericOidcAppAuthority(requestParams);
-            if (genericOidcAuthority is not null)
-            {
-                accessTokens.FilterWithLogging(
-                    item => string.Equals(item.Environment, genericOidcAuthority, StringComparison.Ordinal),
-                    logger,
-                    "Filtering AT by generic OIDC authority");
-            }
-
             FilterTokensByTokenType(accessTokens, requestParams);
             FilterTokensByScopes(accessTokens, requestParams);
-            if (genericOidcAuthority is null)
-            {
-                accessTokens = await FilterTokensByEnvironmentAsync(accessTokens, requestParams).ConfigureAwait(false);
-            }
+            accessTokens = await FilterTokensByEnvironmentAsync(accessTokens, requestParams).ConfigureAwait(false);
             FilterTokensByClientId(accessTokens);
             FilterTokensByAdditionalKeyComponents(accessTokens, requestParams);
 
@@ -541,23 +530,6 @@ namespace Microsoft.Identity.Client
             requestParams.RequestContext.ApiEvent.CacheInfo = cacheInfoTelemetry;
 
             return msalAccessTokenCacheItem;
-        }
-
-        private static string GetGenericOidcAppAuthority(AuthenticationRequestParameters requestParams)
-        {
-            var authorityInfo = requestParams.AuthorityManager.OriginalAuthority.AuthorityInfo;
-            if (requestParams.ApiId != ApiEvent.ApiIds.AcquireTokenForClient ||
-                authorityInfo.AuthorityType != AuthorityType.Generic)
-            {
-                return null;
-            }
-
-            var authority = new UriBuilder(authorityInfo.CanonicalAuthority)
-            {
-                Path = authorityInfo.CanonicalAuthority.AbsolutePath.TrimEnd('/'),
-                Fragment = string.Empty
-            };
-            return authority.Uri.AbsoluteUri;
         }
 
         // Symmetric filter for AdditionalCacheKeyComponents (GH #5963):
@@ -801,15 +773,10 @@ namespace Microsoft.Identity.Client
             }
 
             // at this point we need environment aliases, try to get them without a discovery call
-            // Use OriginalAuthority so that mTLS-transformed authorities (mtlsauth.microsoft.com) don't
-            // propagate into alias resolution. After ResolveAuthorityAsync, requestParams.AuthorityInfo
-            // may reflect the mtlsauth host; passing that to GetMetadataEntryTryAvoidNetworkAsync causes
-            // RegionAndMtlsDiscoveryProvider to throw MtlsPopNotSupportedForEnvironment. Using the
-            // original login.* authority ensures alias lookup always succeeds via instance discovery.
-            var instanceMetadata = await ServiceBundle.InstanceDiscoveryManager.GetMetadataEntryTryAvoidNetworkAsync(
-                                     requestParams.AuthorityManager.OriginalAuthority.AuthorityInfo,
-                                     tokenCacheItems.Select(at => at.Environment),  // if all environments are known, a network call can be avoided
-                                     requestParams.RequestContext)
+            // AuthorityManager uses the original authority, not an mTLS-transformed network host.
+            var instanceMetadata = await requestParams.AuthorityManager.GetCacheMetadataAsync(
+                                     tokenCacheItems.Select(at => at.Environment),
+                                     forApplicationCache: requestParams.IsClientCredentialRequest)
                             .ConfigureAwait(false);
 
             FilterAmbiguousAccountIdentities(tokenCacheItems, instanceMetadata.Aliases, logger);
@@ -818,9 +785,9 @@ namespace Microsoft.Identity.Client
             // it's possible (but unlikely), that we have multiple ATs from the same alias family.
             // To overcome some of these use cases, try to filter just by preferred cache alias
             var itemsFilteredByAlias = tokenCacheItems.FilterWithLogging(
-                item => item.Environment.Equals(instanceMetadata.PreferredCache, StringComparison.OrdinalIgnoreCase),
+                item => instanceMetadata.EnvironmentComparer.Equals(item.Environment, instanceMetadata.PreferredCache),
                 requestParams.RequestContext.Logger,
-                $"Filtering AT by preferred environment {instanceMetadata.PreferredCache}",
+                "Filtering AT by preferred environment",
                 updateOriginalCollection: false);
 
             if (itemsFilteredByAlias.Count > 0)
@@ -834,7 +801,7 @@ namespace Microsoft.Identity.Client
             }
 
             return tokenCacheItems.FilterWithLogging(
-                item => instanceMetadata.Aliases.ContainsOrdinalIgnoreCase(item.Environment),
+                item => instanceMetadata.Aliases.Contains(item.Environment, instanceMetadata.EnvironmentComparer),
                 requestParams.RequestContext.Logger,
                 $"Filtering AT by environment");
         }

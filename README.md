@@ -60,6 +60,8 @@ and non-default port. Paths remain case-sensitive, so `/realms/realm-a` and
 `/realms/realm-b` stay distinct. Generic authorities remain tenantless: the
 serialized `realm` stays empty and no path-derived `TenantId` is returned.
 Network discovery and `Account.Environment` continue to use hostnames.
+The authority's application-cache metadata is computed at configuration time
+and reused for cache lookup and storage; cache hits do not reconstruct the URI.
 
 Existing tokens with hostname-only environments are not reused; the first
 acquisition fetches a new token. External `SuggestedCacheKey` values are
