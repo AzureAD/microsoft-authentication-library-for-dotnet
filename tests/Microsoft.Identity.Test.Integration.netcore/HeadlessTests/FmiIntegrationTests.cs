@@ -12,7 +12,6 @@ using Microsoft.Identity.Test.Common.Core.Helpers;
 using System;
 using System.IdentityModel.Tokens.Jwt;
 using System.Collections.Generic;
-using Microsoft.Identity.Test.Integration.NetFx.Infrastructure;
 using OpenTelemetry.Logs;
 
 namespace Microsoft.Identity.Test.Integration.HeadlessTests
@@ -76,7 +75,8 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                           confidentialApp,
                           expectedInternalCacheKey,
                           ExpectedFmiCredentialAudience,
-                          "SomeFmiPath/FmiCredentialPath");
+                          "SomeFmiPath/FmiCredentialPath",
+                          validateClaims: false);
         }
 
         [TestMethod]
@@ -152,7 +152,8 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                           confidentialApp,
                           expectedInternalCacheKey,
                           ExpectedFmiCredentialAudience,
-                          "SomeFmiPath/Path");
+                          "SomeFmiPath/Path",
+                          validateClaims: false);
         }
 
         [TestMethod]
@@ -239,15 +240,14 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         private static async Task<string> GetFmiCredentialFromRma(AssertionRequestOptions options)
         {
             //Fmi app/scenario parameters
-            var clientId = "4df2cbbb-8612-49c1-87c8-f334d6d065ad";
             var scope = "api://AzureFMITokenExchange/.default";
 
             X509Certificate2 cert = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
 
             //Create application
             var confidentialApp = ConfidentialClientApplicationBuilder
-                        .Create(clientId)
-                        .WithAuthority("https://login.microsoftonline.com/f645ad92-e38d-4d1a-b510-d1b09a74a8ca", true)
+                        .Create(RmaClientId)
+                        .WithAuthority("https://login.microsoftonline.com/", TenantId)
                         .WithCertificate(cert, sendX5C: true) //sendX5c enables SN+I auth which is required for FMI flows
                         .WithAzureRegion(AzureRegion)
                         .BuildConcrete();
@@ -276,21 +276,28 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             ConfidentialClientApplication confidentialApp,
             string expectedInternalCacheKey,
             string expectedAudience,
-            string expectedFmiPath)
+            string expectedFmiPath,
+            bool validateClaims = true)
         {
-            var handler = new JwtSecurityTokenHandler();
-            var jsonToken = handler.ReadToken(authResult.AccessToken) as JwtSecurityToken;
-            var subject = jsonToken.Payload["sub"].ToString();
-            var audience = jsonToken.Payload["aud"].ToString();
             var token = confidentialApp.AppTokenCacheInternal.Accessor.GetAllAccessTokens().First();
 
             Assert.IsNotNull(authResult);
-            if (audience.EndsWith("/.default"))
+            Assert.IsFalse(string.IsNullOrEmpty(authResult.AccessToken));
+            // FMI credentials are opaque; only resource access tokens can be inspected as JWTs.
+            if (validateClaims)
             {
-                audience = audience.Substring(0, audience.Length - "/.default".Length);
+                var handler = new JwtSecurityTokenHandler();
+                var jsonToken = handler.ReadToken(authResult.AccessToken) as JwtSecurityToken;
+                var subject = jsonToken.Payload["sub"].ToString();
+                var audience = jsonToken.Payload["aud"].ToString();
+                if (audience.EndsWith("/.default"))
+                {
+                    audience = audience.Substring(0, audience.Length - "/.default".Length);
+                }
+
+                Assert.AreEqual(expectedAudience, audience);
+                Assert.IsTrue(subject.Contains(expectedFmiPath));
             }
-            Assert.AreEqual(expectedAudience, audience);
-            Assert.IsTrue(subject.Contains(expectedFmiPath));
             Assert.AreEqual(expectedInternalCacheKey, token.CacheKey);
         }
 
@@ -324,20 +331,13 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                                                     .WithFmiPath("SomeFmiPath/FmiCredentialPath")
                                                     .ExecuteAsync()
                                                     .ConfigureAwait(false);
-            var handler = new JwtSecurityTokenHandler();
-            var jsonToken = handler.ReadToken(authResult.AccessToken) as JwtSecurityToken;
-            Assert.IsTrue(jsonToken.Payload.ContainsKey("xms_attr"), "xms_attr claim should exist in the token");
-            var xmsAttr = jsonToken.Payload["xms_attr"].ToString();
-            Assert.IsTrue(xmsAttr.Contains("FavoriteColor"), "xms_attr claim should contain 'FavoriteColor' attribute");
-            Assert.IsTrue(xmsAttr.Contains("Blue"), "xms_attr claim should contain 'Blue' value");
-            Assert.IsTrue(xmsAttr.Contains("file:/c/users/foobar/documents/info.txt"), "xms_attr claim should contain file path attribute");
-           
             var expectedInternalCacheKey = $"-login.microsoftonline.com-atext-{RmaClientId}-{TenantId}-{"api://AzureFMITokenExchange/.default"}-{expectedFmiPathHash}".ToLowerInvariant();
             AssertResults(authResult,
                           confidentialApp,
                           expectedInternalCacheKey,
                           "a9dd8a2a-df54-4ae0-84f9-38c8d57e5265", // this is app id for the audience for api://AzureFMITokenExchange/.defaul
-                          "SomeFmiPath/FmiCredentialPath");
+                          "SomeFmiPath/FmiCredentialPath",
+                          validateClaims: false);
         }
     }
 }
