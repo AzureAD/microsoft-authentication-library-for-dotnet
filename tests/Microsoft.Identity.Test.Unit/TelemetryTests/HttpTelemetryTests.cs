@@ -470,6 +470,193 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task CallerSdk_NotInCacheKey_Obo_BothOrdersAsync(bool telemetryFirst)
+        {
+            using (_harness = CreateTestHarness())
+            {
+                // Arrange
+                _harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                var tokenHandler = _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
+                var cca = CreateTenantedConfidentialClientApp();
+                var userAssertion = new UserAssertion(TestConstants.DefaultAccessToken);
+
+                // Act
+                var first = await cca.AcquireTokenOnBehalfOf(TestConstants.s_scope, userAssertion)
+                    .WithExtraQueryParameters(CallerSdkParameters(telemetryFirst))
+                    .ExecuteAsync().ConfigureAwait(false);
+                var second = await cca.AcquireTokenOnBehalfOf(TestConstants.s_scope, userAssertion)
+                    .WithExtraQueryParameters(CallerSdkParameters(!telemetryFirst))
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, second.AuthenticationResultMetadata.TokenSource);
+                AssertSinglePlainAccessToken(cca.UserTokenCacheInternal);
+                if (telemetryFirst)
+                {
+                    AssertCallerSdkSentOnWire(tokenHandler);
+                }
+            }
+        }
+
+        [TestMethod]
+        public async Task CallerSdk_NotInCacheKey_LongRunningOboAsync()
+        {
+            using (_harness = CreateTestHarness())
+            {
+                // Arrange
+                _harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                var tokenHandler = _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
+                var cca = CreateTenantedConfidentialClientApp();
+                string oboCacheKey = "bridge-long-running-obo-key";
+
+                // Act
+                var first = await cca.InitiateLongRunningProcessInWebApi(TestConstants.s_scope, TestConstants.DefaultAccessToken, ref oboCacheKey)
+                    .WithExtraQueryParameters(CallerSdkParameters(true))
+                    .ExecuteAsync().ConfigureAwait(false);
+                var second = await cca.AcquireTokenInLongRunningProcess(TestConstants.s_scope, oboCacheKey)
+                    .WithExtraQueryParameters(CallerSdkParameters(false))
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, second.AuthenticationResultMetadata.TokenSource);
+                AssertSinglePlainAccessToken(cca.UserTokenCacheInternal);
+                AssertCallerSdkSentOnWire(tokenHandler);
+            }
+        }
+
+        [TestMethod]
+        public async Task CallerSdk_NotInCacheKey_SilentAfterAuthCodeAsync()
+        {
+            using (_harness = CreateTestHarness())
+            {
+                // Arrange
+                _harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                var tokenHandler = _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
+                var cca = CreateTenantedConfidentialClientApp();
+
+                // Act
+                var first = await cca.AcquireTokenByAuthorizationCode(TestConstants.s_scope, "some-code")
+                    .WithExtraQueryParameters(CallerSdkParameters(true))
+                    .ExecuteAsync().ConfigureAwait(false);
+                var account = await cca.GetAccountAsync(first.Account.HomeAccountId.Identifier).ConfigureAwait(false);
+                var second = await cca.AcquireTokenSilent(TestConstants.s_scope, account)
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, second.AuthenticationResultMetadata.TokenSource);
+                AssertSinglePlainAccessToken(cca.UserTokenCacheInternal);
+                AssertCallerSdkSentOnWire(tokenHandler);
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task CallerSdk_NotInCacheKey_ClientCredentials_BothOrdersAsync(bool telemetryFirst)
+        {
+            using (_harness = CreateTestHarness())
+            {
+                // Arrange
+                _harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
+                var cca = CreateTenantedConfidentialClientApp();
+                var suggestedCacheKeys = new List<string>();
+                cca.AppTokenCache.SetBeforeAccess(args => suggestedCacheKeys.Add(args.SuggestedCacheKey));
+
+                // Act
+                var first = await cca.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithExtraQueryParameters(CallerSdkParameters(telemetryFirst))
+                    .ExecuteAsync().ConfigureAwait(false);
+                var second = await cca.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithExtraQueryParameters(CallerSdkParameters(!telemetryFirst))
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, second.AuthenticationResultMetadata.TokenSource);
+                AssertSinglePlainAccessToken(cca.AppTokenCacheInternal);
+                Assert.IsTrue(suggestedCacheKeys.Count >= 2);
+                string expectedKey = CacheKeyFactory.GetAppTokenCacheItemKey(TestConstants.ClientId, TestConstants.Utid, null);
+                Assert.IsTrue(suggestedCacheKeys.All(key => key == expectedKey), string.Join(", ", suggestedCacheKeys));
+            }
+        }
+
+        [TestMethod]
+        public async Task CallerSdk_WithCustomComponent_DownstreamApiShapeAsync()
+        {
+            using (_harness = CreateTestHarness())
+            {
+                // Arrange
+                _harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                var tokenHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
+                var cca = CreateTenantedConfidentialClientApp();
+                var withTelemetry = CallerSdkParameters(true);
+                withTelemetry["custom"] = ("v", true);
+
+                // Act
+                var first = await cca.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithExtraQueryParameters(withTelemetry)
+                    .ExecuteAsync().ConfigureAwait(false);
+                var second = await cca.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithExtraQueryParameters(new Dictionary<string, (string, bool)> { { "custom", ("v", true) } })
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, second.AuthenticationResultMetadata.TokenSource);
+                var cachedAccessToken = cca.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single();
+                CollectionAssert.AreEquivalent(new[] { "custom" }, cachedAccessToken.AdditionalCacheKeyComponents.Keys.ToArray());
+                Assert.AreEqual("v", cachedAccessToken.AdditionalCacheKeyComponents["custom"]);
+                AssertCallerSdkSentOnWire(tokenHandler);
+            }
+        }
+
+        private static Dictionary<string, (string, bool)> CallerSdkParameters(bool includeCallerSdk)
+        {
+            // Same shape as a caller that marks every extra query parameter as part of the cache key.
+            var parameters = new Dictionary<string, (string, bool)>();
+            if (includeCallerSdk)
+            {
+                parameters[Constants.CallerSdkIdKey] = ("IdWeb_1", true);
+                parameters[Constants.CallerSdkVersionKey] = ("4.9.1.0", true);
+            }
+
+            return parameters;
+        }
+
+        private static void AssertSinglePlainAccessToken(ITokenCacheInternal cache)
+        {
+            var accessToken = cache.Accessor.GetAllAccessTokens().Single();
+            Assert.IsNull(accessToken.AdditionalCacheKeyComponents);
+            Assert.AreEqual(StorageJsonValues.CredentialTypeAccessToken, accessToken.CredentialType);
+        }
+
+        private static void AssertCallerSdkSentOnWire(MockHttpMessageHandler tokenHandler)
+        {
+            // Caller SDK details are sent to the token endpoint in the current-request telemetry header.
+            string[] platformFields = tokenHandler.ActualRequestMessage.Headers
+                .GetValues(TelemetryConstants.XClientCurrentTelemetry).Single()
+                .Split('|')[2]
+                .Split(',');
+            Assert.AreEqual("IdWeb_1", platformFields[3]);
+            Assert.AreEqual("4.9.1.0", platformFields[4]);
+        }
+
+        private ConfidentialClientApplication CreateTenantedConfidentialClientApp()
+        {
+            return ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithClientSecret(TestConstants.ClientSecret)
+                .WithAuthority(TestConstants.AuthorityUtidTenant)
+                .WithHttpManager(_harness.HttpManager)
+                .BuildConcrete();
+        }
+
         [TestMethod]
         public async Task CallerSdkDetailsWithClientNameTestAsync()
         {

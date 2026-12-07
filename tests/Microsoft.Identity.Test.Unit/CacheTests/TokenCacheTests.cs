@@ -123,6 +123,368 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             }
         }
 
+        #region Cache bridge component matching
+
+        public enum BridgeFlow
+        {
+            Obo,
+            LongRunningObo,
+            Silent,
+            ClientCredentials
+        }
+
+        private const string BridgeMmt = "MMT";
+        private const string BridgeAssertion = "bridge-assertion";
+        private const string BridgeLongRunningOboKey = "bridge-long-running-obo-key";
+
+        [DataTestMethod]
+        [DataRow(null, "plain")]
+        [DataRow("", "plain")]
+        [DataRow("A", "A")]
+        [DataRow("A+B", "AB")]
+        [DataRow("B", null)]
+        public Task Bridge_MultipleComponentSets_SelectsExactAsync(string request, string expected)
+        {
+            return AssertBridgeLookupAsync(BridgeFlow.Obo, "plain:|A:A|AB:A+B", request, expected);
+        }
+
+        [TestMethod]
+        public Task Bridge_DuplicateComponentBearingTokens_ThrowsMmtAsync()
+        {
+            // The legacy telemetry-keyed token must not be consulted when the exact match is ambiguous.
+            return AssertBridgeLookupAsync(BridgeFlow.Obo, "A1:A|A2:A:extrascope|legacy:A+tel0", "A", BridgeMmt);
+        }
+
+        [DataTestMethod]
+        [DataRow("plain:|A:A|AB:A+B", null, "plain")]
+        [DataRow("plain:|A:A|AB:A+B", "", "plain")]
+        [DataRow("plain:|A:A|AB:A+B", "A", "A")]
+        [DataRow("plain:|A:A|AB:A+B", "A+B", "AB")]
+        [DataRow("plain:|A:A|AB:A+B", "B", null)]
+        [DataRow("A:A|plain:", null, "plain")]
+        [DataRow("A:A|plain:", "", "plain")]
+        [DataRow("A:A|plain:", "A", "A")]
+        [DataRow("A:A|plain:", "A'", null)]
+        [DataRow("A:A", null, null)]
+        [DataRow("A:A", "", null)]
+        [DataRow("A:A", "A", "A")]
+        [DataRow("A:A|plain:|another-plain::extrascope", null, BridgeMmt)]
+        public Task Bridge_LongRunningObo_ComponentMatchingAsync(string seeds, string request, string expected)
+        {
+            return AssertBridgeLookupAsync(BridgeFlow.LongRunningObo, seeds, request, expected);
+        }
+
+        [DataTestMethod]
+        [DataRow(null, "plain")]
+        [DataRow("A", "A")]
+        [DataRow("B", null)]
+        public Task Bridge_Silent_ComponentMatchingAsync(string request, string expected)
+        {
+            return AssertBridgeLookupAsync(BridgeFlow.Silent, "plain:|A:A", request, expected);
+        }
+
+        [DataTestMethod]
+        [DataRow(null, "plain")]
+        [DataRow("A", "A")]
+        [DataRow("B", null)]
+        public Task Bridge_ClientCredentials_ComponentIsolationAsync(string request, string expected)
+        {
+            return AssertBridgeLookupAsync(BridgeFlow.ClientCredentials, "plain:|A:A", request, expected);
+        }
+
+        [DataTestMethod]
+        [DataRow(BridgeFlow.Obo, "x0:tel0", null, "x0")]
+        [DataRow(BridgeFlow.LongRunningObo, "x0:tel0", null, "x0")]
+        [DataRow(BridgeFlow.Silent, "x0:tel0", null, "x0")]
+        [DataRow(BridgeFlow.Obo, "x1:tel1", "", "x1")]
+        [DataRow(BridgeFlow.Obo, "plain:|x0:tel0", null, "plain")]
+        [DataRow(BridgeFlow.Obo, "x0:tel0|x1:tel1:extrascope", null, null)]
+        [DataRow(BridgeFlow.LongRunningObo, "x0:tel0|x1:tel1:extrascope", null, null)]
+        [DataRow(BridgeFlow.Obo, "Atel:A+tel0", "A", "Atel")]
+        [DataRow(BridgeFlow.Obo, "Atel:A+tel0|A:A", "A", "A")]
+        [DataRow(BridgeFlow.Obo, "Atel:A+tel0", null, null)]
+        [DataRow(BridgeFlow.Obo, "Atel:A+tel0", "B", null)]
+        [DataRow(BridgeFlow.Obo, "x0:tel0", "A", null)]
+        [DataRow(BridgeFlow.Obo, "x0:tel0:expired", null, null)]
+        [DataRow(BridgeFlow.Obo, "x0:tel0:otheruser", null, null)]
+        [DataRow(BridgeFlow.Obo, "x0:tel0:othertenant", null, null)]
+        [DataRow(BridgeFlow.Silent, "x0:tel0:otheruser", null, null)]
+        [DataRow(BridgeFlow.Silent, "x0:tel0:othertenant", null, null)]
+        public Task Bridge_TelemetryTolerant_ReadsLegacyTelemetryKeyedTokensAsync(
+            BridgeFlow flow, string seeds, string request, string expected)
+        {
+            return AssertBridgeLookupAsync(flow, seeds, request, expected);
+        }
+
+        [TestMethod]
+        public async Task Bridge_TelemetryTolerant_AmbiguousLegacyTokens_LogsWarningAsync()
+        {
+            // Arrange
+            var warnings = new List<string>();
+            using (var harness = CreateTestHarness(logCallback: (level, message, _) =>
+            {
+                if (level == LogLevel.Warning)
+                {
+                    warnings.Add(message);
+                }
+            }))
+            {
+                ITokenCacheInternal cache = CreateBridgeCache(harness, BridgeFlow.Obo, "x0:tel0|x1:tel1:extrascope");
+
+                // Act
+                var result = await cache.FindAccessTokenAsync(
+                    CreateBridgeRequest(harness, cache, BridgeFlow.Obo, null)).ConfigureAwait(false);
+
+                // Assert
+                Assert.IsNull(result);
+                Assert.IsTrue(warnings.Any(w => w.Contains("Multiple legacy telemetry-keyed tokens match")));
+            }
+        }
+
+        [TestMethod]
+        public void CallerSdkOnlyComponents_ProduceSameKeyAsNone()
+        {
+            // Arrange: request components after caller SDK telemetry is stripped.
+            var stripped = new SortedList<string, string>
+            {
+                { Constants.CallerSdkIdKey, "IdWeb_1" },
+                { Constants.CallerSdkVersionKey, "4.9.0.0" }
+            };
+            stripped.Remove(Constants.CallerSdkIdKey);
+            stripped.Remove(Constants.CallerSdkVersionKey);
+
+            // Act
+            var strippedItem = CreateBridgeItem("secret", stripped);
+            var plainItem = CreateBridgeItem("secret", null);
+
+            // Assert
+            Assert.AreEqual(
+                CacheKeyFactory.GetAppTokenCacheItemKey(TestConstants.ClientId, TestConstants.Utid, null, null),
+                CacheKeyFactory.GetAppTokenCacheItemKey(TestConstants.ClientId, TestConstants.Utid, null, stripped));
+            Assert.AreEqual(plainItem.CacheKey, strippedItem.CacheKey);
+            Assert.AreEqual(plainItem.CredentialType, strippedItem.CredentialType);
+            Assert.IsNull(strippedItem.AdditionalCacheKeyComponents);
+        }
+
+        [TestMethod]
+        public async Task Bridge_Writer_DeletesIntersectingRegardlessOfComponentsAsync()
+        {
+            using (var httpManager = new MockHttpManager())
+            {
+                // Arrange
+                httpManager.AddInstanceDiscoveryMockHandler();
+                httpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityTestTenant);
+
+                var cca = ConfidentialClientApplicationBuilder
+                    .Create(TestConstants.ClientId)
+                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithAuthority(TestConstants.AuthorityTestTenant)
+                    .WithHttpManager(httpManager)
+                    .BuildConcrete();
+
+                var userAssertion = new UserAssertion(TestConstants.DefaultAccessToken);
+                string intersectingScopes = TestConstants.s_scope.AsSingleString() + " extra-scope";
+                void Seed(string secret, SortedList<string, string> components)
+                {
+                    cca.UserTokenCacheInternal.Accessor.SaveAccessToken(CreateBridgeItem(
+                        secret, components, intersectingScopes, oboCacheKey: userAssertion.AssertionHash));
+                }
+
+                Seed("A", BridgeComponents("A"));
+                Seed("x0", BridgeComponents("tel0"));
+                Seed("plain-prime", null);
+                Assert.AreEqual(3, cca.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Count);
+
+                // Act
+                var result = await cca.AcquireTokenOnBehalfOf(TestConstants.s_scope, userAssertion)
+                    .WithForceRefresh(true)
+                    .ExecuteAsync()
+                    .ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+                var remaining = cca.UserTokenCacheInternal.Accessor.GetAllAccessTokens();
+                Assert.AreEqual(1, remaining.Count);
+                Assert.AreEqual(TestConstants.ATSecret, remaining[0].Secret);
+                Assert.IsNull(remaining[0].AdditionalCacheKeyComponents);
+            }
+        }
+
+        private async Task AssertBridgeLookupAsync(BridgeFlow flow, string seeds, string request, string expected)
+        {
+            using (var harness = CreateTestHarness())
+            {
+                // Arrange
+                ITokenCacheInternal cache = CreateBridgeCache(harness, flow, seeds);
+                var requestParams = CreateBridgeRequest(harness, cache, flow, request);
+
+                // Act / Assert
+                if (expected == BridgeMmt)
+                {
+                    var exception = await Assert.ThrowsExceptionAsync<MsalClientException>(
+                        () => cache.FindAccessTokenAsync(requestParams)).ConfigureAwait(false);
+                    Assert.AreEqual(MsalError.MultipleTokensMatchedError, exception.ErrorCode);
+                }
+                else
+                {
+                    var result = await cache.FindAccessTokenAsync(requestParams).ConfigureAwait(false);
+                    Assert.AreEqual(expected, result?.Secret);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Seeds are separated by '|'. Each seed is "secret:components[:modifier]", where components are
+        /// '+'-separated tokens (see <see cref="BridgeComponents"/>) and the modifier is one of
+        /// extrascope, expired, otheruser or othertenant.
+        /// </summary>
+        private ITokenCacheInternal CreateBridgeCache(MockHttpAndServiceBundle harness, BridgeFlow flow, string seeds)
+        {
+            ITokenCacheInternal cache = new TokenCache(harness.ServiceBundle, flow == BridgeFlow.ClientCredentials);
+
+            foreach (string seed in seeds.Split('|'))
+            {
+                string[] parts = seed.Split(':');
+                string modifier = parts.Length > 2 ? parts[2] : null;
+
+                string scopes = TestConstants.s_scope.AsSingleString() + (modifier == "extrascope" ? " extra-scope" : string.Empty);
+                string tenantId = modifier == "othertenant" ? "other-tenant" : TestConstants.Utid;
+                bool otherUser = modifier == "otheruser";
+                string homeAccountId = flow == BridgeFlow.ClientCredentials ? null : (otherUser ? "other-uid." + TestConstants.Utid : _homeAccountId);
+                string oboCacheKey = null;
+
+                if (flow == BridgeFlow.Obo)
+                {
+                    oboCacheKey = new UserAssertion(otherUser ? "other-assertion" : BridgeAssertion).AssertionHash;
+                }
+                else if (flow == BridgeFlow.LongRunningObo)
+                {
+                    oboCacheKey = otherUser ? "other-long-running-obo-key" : BridgeLongRunningOboKey;
+                }
+
+                cache.Accessor.SaveAccessToken(CreateBridgeItem(
+                    parts[0],
+                    BridgeComponents(parts[1]),
+                    scopes,
+                    tenantId,
+                    homeAccountId,
+                    oboCacheKey,
+                    expired: modifier == "expired"));
+            }
+
+            return cache;
+        }
+
+        private MsalAccessTokenCacheItem CreateBridgeItem(
+            string secret,
+            SortedList<string, string> components,
+            string scopes = null,
+            string tenantId = TestConstants.Utid,
+            string homeAccountId = null,
+            string oboCacheKey = null,
+            bool expired = false)
+        {
+            DateTimeOffset expiresOn = expired ? DateTimeOffset.UtcNow.AddMinutes(-5) : DateTimeOffset.UtcNow.AddHours(1);
+
+            return new MsalAccessTokenCacheItem(
+                TestConstants.ProductionPrefNetworkEnvironment,
+                TestConstants.ClientId,
+                scopes ?? TestConstants.s_scope.AsSingleString(),
+                tenantId,
+                secret,
+                DateTimeOffset.UtcNow.AddHours(-1),
+                expiresOn,
+                expiresOn,
+                _clientInfo,
+                homeAccountId ?? _homeAccountId,
+                oboCacheKey: oboCacheKey,
+                cacheKeyComponents: components);
+        }
+
+        private AuthenticationRequestParameters CreateBridgeRequest(
+            MockHttpAndServiceBundle harness, ITokenCacheInternal cache, BridgeFlow flow, string request)
+        {
+            ApiEvent.ApiIds apiId = flow switch
+            {
+                BridgeFlow.Obo => ApiEvent.ApiIds.AcquireTokenOnBehalfOf,
+                BridgeFlow.LongRunningObo => ApiEvent.ApiIds.AcquireTokenInLongRunningObo,
+                BridgeFlow.Silent => ApiEvent.ApiIds.AcquireTokenSilent,
+                _ => ApiEvent.ApiIds.AcquireTokenForClient
+            };
+
+            var requestParams = new AuthenticationRequestParameters(
+                harness.ServiceBundle, cache,
+                new AcquireTokenCommonParameters
+                {
+                    Scopes = TestConstants.s_scope,
+                    ApiId = apiId
+                },
+                new RequestContext(harness.ServiceBundle, Guid.NewGuid(), null)
+                {
+                    ApiEvent = new ApiEvent(Guid.NewGuid())
+                },
+                Authority.CreateAuthority(TestConstants.AuthorityTestTenant),
+                cacheKeyComponents: request == null ? null : BridgeComponents(request) ?? new SortedList<string, string>());
+
+            switch (flow)
+            {
+                case BridgeFlow.Obo:
+                    requestParams.UserAssertion = new UserAssertion(BridgeAssertion);
+                    break;
+                case BridgeFlow.LongRunningObo:
+                    requestParams.LongRunningOboCacheKey = BridgeLongRunningOboKey;
+                    break;
+                case BridgeFlow.Silent:
+                    requestParams.Account = new Account(_homeAccountId, TestConstants.DisplayableId, TestConstants.ProductionPrefNetworkEnvironment);
+                    break;
+            }
+
+            return requestParams;
+        }
+
+        /// <summary>
+        /// Tokens: A = extra_client_assertion_claims:A, A' = extra_client_assertion_claims:B, B = custom-component:B,
+        /// tel0 / tel1 = caller SDK telemetry written by an older / newer caller version.
+        /// </summary>
+        private static SortedList<string, string> BridgeComponents(string spec)
+        {
+            if (string.IsNullOrEmpty(spec))
+            {
+                return null;
+            }
+
+            var components = new SortedList<string, string>();
+            foreach (string token in spec.Split('+'))
+            {
+                switch (token)
+                {
+                    case "A":
+                        components.Add("extra_client_assertion_claims", "A");
+                        break;
+                    case "A'":
+                        components.Add("extra_client_assertion_claims", "B");
+                        break;
+                    case "B":
+                        components.Add("custom-component", "B");
+                        break;
+                    case "tel0":
+                        components.Add(Constants.CallerSdkIdKey, "IdWeb_1");
+                        components.Add(Constants.CallerSdkVersionKey, "4.9.0.0");
+                        break;
+                    case "tel1":
+                        components.Add(Constants.CallerSdkIdKey, "IdWeb_1");
+                        components.Add(Constants.CallerSdkVersionKey, "4.9.1.0");
+                        break;
+                    default:
+                        throw new ArgumentException($"Unknown component token '{token}'.", nameof(spec));
+                }
+            }
+
+            return components;
+        }
+
+        #endregion
+
         [DataTestMethod]
         [DataRow(true, true, true)]
         [DataRow(true, false, false)]
