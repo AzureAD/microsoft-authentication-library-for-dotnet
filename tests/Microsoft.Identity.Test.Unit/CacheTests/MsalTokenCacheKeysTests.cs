@@ -54,34 +54,82 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             tokenResponse.Scope = "user.read user.write";
             tokenResponse.TokenType = "bearer";
 
-            var item = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse, "contoso.com", "uid.utid",
-                isClientIdCaseSensitive: true);
+            var item = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse, "contoso.com", "uid.utid");
             var iOSKey = item.iOSCacheKey;
-            Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken-clientId-contoso.com-user.read user.write", item.CacheKey);
+            Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken-clientid-contoso.com-user.read user.write", item.CacheKey);
 
             Assert.AreEqual("uid.utid-login.microsoftonline.com", iOSKey.iOSAccount);
-            Assert.AreEqual("accesstoken-clientId-contoso.com-user.read user.write", iOSKey.iOSService);
-            Assert.AreEqual("accesstoken-clientId-contoso.com", iOSKey.iOSGeneric);
+            Assert.AreEqual("accesstoken-clientid-contoso.com-user.read user.write", iOSKey.iOSService);
+            Assert.AreEqual("accesstoken-clientid-contoso.com", iOSKey.iOSGeneric);
             Assert.AreEqual((int)MsalCacheKeys.iOSCredentialAttrType.AccessToken, iOSKey.iOSType);
+
+            var genericOidcItem = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse,
+                "contoso.com", "uid.utid", isClientIdCaseSensitive: true);
+            IiOSKey genericOidcKey = genericOidcItem.iOSCacheKey;
+            Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken-clientId-contoso.com-user.read user.write",
+                genericOidcItem.CacheKey);
+            Assert.AreEqual("accesstoken-clientId-contoso.com-user.read user.write", genericOidcKey.iOSService);
+            Assert.AreEqual("accesstoken-clientId-contoso.com", genericOidcKey.iOSGeneric);
         }
 
-            [TestMethod]
+        [TestMethod]
         public void MsalPOPAccessTokenCacheKey()
         {
             var tokenResponse = new MsalTokenResponse();
             tokenResponse.Scope = "user.read user.write";
             tokenResponse.TokenType = "pop";
 
-            var item = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse, "contoso.com", "uid.utid",
-                isClientIdCaseSensitive: true);
+            var item = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse, "contoso.com", "uid.utid");
             var iOSKey = item.iOSCacheKey;
 
-            Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken_with_authscheme-clientId-contoso.com-user.read user.write-pop", item.CacheKey);
+            Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken_with_authscheme-clientid-contoso.com-user.read user.write-pop", item.CacheKey);
 
             Assert.AreEqual("uid.utid-login.microsoftonline.com", iOSKey.iOSAccount);
-            Assert.AreEqual("accesstoken_with_authscheme-clientId-contoso.com-user.read user.write-pop", iOSKey.iOSService);
-            Assert.AreEqual("accesstoken_with_authscheme-clientId-contoso.com", iOSKey.iOSGeneric);
+            Assert.AreEqual("accesstoken_with_authscheme-clientid-contoso.com-user.read user.write-pop", iOSKey.iOSService);
+            Assert.AreEqual("accesstoken_with_authscheme-clientid-contoso.com", iOSKey.iOSGeneric);
             Assert.AreEqual((int)MsalCacheKeys.iOSCredentialAttrType.AccessToken, iOSKey.iOSType);
+
+            var genericOidcItem = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse,
+                "contoso.com", "uid.utid", isClientIdCaseSensitive: true);
+            IiOSKey genericOidcKey = genericOidcItem.iOSCacheKey;
+            Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken_with_authscheme-clientId-contoso.com-user.read user.write-pop",
+                genericOidcItem.CacheKey);
+            Assert.AreEqual("accesstoken_with_authscheme-clientId-contoso.com-user.read user.write-pop",
+                genericOidcKey.iOSService);
+            Assert.AreEqual("accesstoken_with_authscheme-clientId-contoso.com", genericOidcKey.iOSGeneric);
+        }
+
+        [TestMethod]
+        public void GenericOidcRefreshTokensWithFamilyId_AreClientScopedAcrossHydration()
+        {
+            // Arrange
+            var first = new MsalRefreshTokenCacheItem("login.microsoftonline.com", "HighClient",
+                new MsalTokenResponse { RefreshToken = "first-token", FamilyId = "1" }, "uid.utid",
+                isClientIdCaseSensitive: true);
+            var second = new MsalRefreshTokenCacheItem("login.microsoftonline.com", "highclient",
+                new MsalTokenResponse { RefreshToken = "second-token", FamilyId = "1" }, "uid.utid",
+                isClientIdCaseSensitive: true);
+
+            var legacyFirst = new MsalRefreshTokenCacheItem("login.microsoftonline.com", "HighClient", "first-token",
+                null, "1", "uid.utid");
+            var legacySecond = new MsalRefreshTokenCacheItem("login.microsoftonline.com", "highclient", "second-token",
+                null, "1", "uid.utid");
+            var firstLegacyCache = new CacheSerializationContract(null);
+            firstLegacyCache.RefreshTokens.Add(legacyFirst.CacheKey, legacyFirst);
+            var secondLegacyCache = new CacheSerializationContract(null);
+            secondLegacyCache.RefreshTokens.Add(legacySecond.CacheKey, legacySecond);
+            var hydratedFirst = CacheSerializationContract.FromJsonString(
+                firstLegacyCache.ToJsonString(), "HighClient", "login.microsoftonline.com").RefreshTokens.Values.Single();
+            var hydratedSecond = CacheSerializationContract.FromJsonString(
+                secondLegacyCache.ToJsonString(), "highclient", "login.microsoftonline.com").RefreshTokens.Values.Single();
+
+            // Assert
+            Assert.IsFalse(first.IsFRT);
+            Assert.IsFalse(second.IsFRT);
+            Assert.AreNotEqual(first.CacheKey, second.CacheKey);
+            Assert.IsFalse(hydratedFirst.IsFRT);
+            Assert.IsFalse(hydratedSecond.IsFRT);
+            Assert.AreNotEqual(hydratedFirst.CacheKey, hydratedSecond.CacheKey);
         }
 
         [TestMethod]

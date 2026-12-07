@@ -156,6 +156,49 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        public void IosPreservationFailure_ThrowsMsalClientExceptionWithStatus()
+        {
+            // Arrange
+            var store = CreateStore(true, "accessToken");
+            var accessor = store.CreateAccessor();
+            var upper = CreateItem("accessToken", "HighClient", "old", withClientInfo: true);
+            var lower = CreateItem("accessToken", "highclient", "new", withClientInfo: true);
+            store.SeedLegacy(upper);
+            SecKeyChain.AddStatusOverride = _ => SecStatusCode.Failure;
+
+            // Act
+            var exception = Assert.ThrowsException<MsalClientException>(() => Save(accessor, lower));
+
+            // Assert
+            Assert.AreEqual(MsalError.CannotAccessPublisherKeyChain, exception.ErrorCode);
+            StringAssert.Contains(exception.Message, "OSStatus: -1");
+            Assert.AreEqual("old", Secret(store.Read(lower)));
+        }
+
+        [TestMethod]
+        public void IosFailedLegacyReplacementWrite_RemovesPreservedDuplicate()
+        {
+            // Arrange
+            var store = CreateStore(true, "accessToken");
+            var accessor = store.CreateAccessor();
+            var upper = CreateItem("accessToken", "HighClient", "old", withClientInfo: true);
+            var lower = CreateItem("accessToken", "highclient", "new", withClientInfo: true);
+            store.SeedLegacy(upper);
+            SecKeyChain.UpdateStatusOverride = _ => SecStatusCode.Failure;
+
+            // Act
+            Save(accessor, lower);
+            var cached = accessor.GetAllAccessTokens();
+
+            // Assert
+            Assert.HasCount(1, cached);
+            Assert.AreEqual("HighClient", cached.Single().ClientId);
+            Assert.AreEqual("old", cached.Single().Secret);
+            Assert.IsNull(store.Read(upper));
+            Assert.AreEqual("old", Secret(store.Read(lower)));
+        }
+
+        [TestMethod]
         [DataRow("accessToken", false)]
         [DataRow("refreshToken", false)]
         [DataRow("idToken", false)]

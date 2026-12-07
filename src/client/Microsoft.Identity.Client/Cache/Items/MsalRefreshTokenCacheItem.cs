@@ -53,7 +53,7 @@ namespace Microsoft.Identity.Client.Cache.Items
             Environment = preferredCacheEnv;
             Secret = secret;
             RawClientInfo = rawClientInfo;
-            FamilyId = familyId;
+            FamilyId = isClientIdCaseSensitive ? null : familyId;
             HomeAccountId = homeAccountId;
 
             // Do not partition FRTs — they are shared across apps by design
@@ -242,6 +242,10 @@ namespace Microsoft.Identity.Client.Cache.Items
 
             item.PopulateFieldsFromJObject(j);
             item.IsClientIdCaseSensitive |= isClientIdCaseSensitive;
+            if (item.IsClientIdCaseSensitive)
+            {
+                item.FamilyId = null;
+            }
             item.InitCacheKey();
 
             return item;

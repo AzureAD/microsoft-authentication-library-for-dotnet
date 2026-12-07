@@ -24,7 +24,7 @@ namespace Security
 {
     internal enum SecKind { GenericPassword }
     internal enum SecAccessible { Always, AfterFirstUnlockThisDeviceOnly }
-    internal enum SecStatusCode { Success = 0, DuplicateItem = -25299, ItemNotFound = -25300, MissingEntitlement = -34018 }
+    internal enum SecStatusCode { Failure = -1, Success = 0, DuplicateItem = -25299, ItemNotFound = -25300, MissingEntitlement = -34018 }
 
     internal sealed class SecRecord
     {
@@ -48,6 +48,8 @@ namespace Security
         private static readonly List<SecRecord> s_records = new List<SecRecord>();
         internal static Action<SecRecord> AfterQuery { get; set; }
         internal static Action<SecRecord> AfterAdd { get; set; }
+        internal static Func<SecRecord, SecStatusCode> AddStatusOverride { get; set; }
+        internal static Func<SecRecord, SecStatusCode> UpdateStatusOverride { get; set; }
 
         internal static void Reset()
         {
@@ -56,6 +58,8 @@ namespace Security
                 s_records.Clear();
                 AfterQuery = null;
                 AfterAdd = null;
+                AddStatusOverride = null;
+                UpdateStatusOverride = null;
             }
         }
 
@@ -80,6 +84,11 @@ namespace Security
 
         internal static SecStatusCode Add(SecRecord record)
         {
+            SecStatusCode? overriddenStatus = AddStatusOverride?.Invoke(record);
+            if (overriddenStatus is not null && overriddenStatus != SecStatusCode.Success)
+            {
+                return overriddenStatus.Value;
+            }
             lock (s_lock)
             {
                 var stored = record.Copy();
@@ -96,6 +105,11 @@ namespace Security
 
         internal static SecStatusCode Update(SecRecord query, SecRecord attributes)
         {
+            SecStatusCode? overriddenStatus = UpdateStatusOverride?.Invoke(query);
+            if (overriddenStatus is not null && overriddenStatus != SecStatusCode.Success)
+            {
+                return overriddenStatus.Value;
+            }
             lock (s_lock)
             {
                 var record = s_records.SingleOrDefault(existing => Matches(existing, query));

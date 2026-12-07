@@ -296,6 +296,7 @@ namespace Microsoft.Identity.Client.Platforms.iOS
             lock (s_cacheLock)
             {
                 IiOSKey key = getCacheKey(item);
+                IiOSKey preservedKey = null;
                 string existingPayload = item.IsClientIdCaseSensitive ? GetPayload(key) : null;
                 var existing = string.IsNullOrWhiteSpace(existingPayload) ? null : deserializeExact(existingPayload);
                 if (existing is not null && existing.MatchesAccountIdentity(item.HomeAccountId, item.RawClientInfo))
@@ -309,16 +310,58 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                         var status = Save(destination, existing.ToJObject().ToString(), onlyIfMissing: true);
                         if (status != SecStatusCode.Success && status != SecStatusCode.DuplicateItem)
                         {
-                            throw new InvalidOperationException(
-                                "Unable to preserve a legacy keychain credential. OSStatus: " + status);
+                            throw new MsalClientException(
+                                MsalError.CannotAccessPublisherKeyChain,
+                                string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "Unable to preserve a legacy keychain credential. OSStatus: {0}",
+                                    status));
+                        }
+                        if (status == SecStatusCode.Success)
+                        {
+                            preservedKey = destination;
                         }
                     }
                 }
-                if (Save(key, item.ToJObject().ToString()) == SecStatusCode.Success &&
+
+                SecStatusCode saveStatus;
+                try
+                {
+                    saveStatus = Save(key, item.ToJObject().ToString());
+                }
+                catch
+                {
+                    if (preservedKey is not null)
+                    {
+                        RollbackPreservedCredential(preservedKey);
+                    }
+                    throw;
+                }
+
+                if (saveStatus != SecStatusCode.Success && preservedKey is not null)
+                {
+                    RollbackPreservedCredential(preservedKey);
+                }
+
+                if (saveStatus == SecStatusCode.Success &&
                     ReadLegacy(item, key, deserialize, out IiOSKey legacyKey) is not null)
                 {
                     Remove(legacyKey);
                 }
+            }
+        }
+
+        private void RollbackPreservedCredential(IiOSKey key)
+        {
+            SecStatusCode status = Remove(key);
+            if (status != SecStatusCode.Success && status != SecStatusCode.ItemNotFound)
+            {
+                throw new MsalClientException(
+                    MsalError.CannotAccessPublisherKeyChain,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Unable to roll back a preserved legacy keychain credential. OSStatus: {0}",
+                        status));
             }
         }
 
