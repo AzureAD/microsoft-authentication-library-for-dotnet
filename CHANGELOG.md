@@ -10,6 +10,21 @@ Servicing preview for applications that share a distributed token cache across a
 * **Strict additional cache key component matching applies to all user-token reads** (on-behalf-of, long-running on-behalf-of and silent), not only on-behalf-of: a request without components only matches tokens without components, and a request with components only matches tokens with exactly the same components.
 * **Legacy telemetry-keyed tokens remain readable.** When no exact component match exists, a token whose components differ from the request only by caller SDK telemetry is returned. More than one such token is treated as a cache miss, never as an error.
 * Packing a stable version from this servicing branch is blocked; package versions must contain `-cache-bridge-`.
+
+### Deployment guidance
+
+This preview is a bridge for applications whose instances share one distributed token cache while they move from an older MSAL version (OLD) to a current one (TARGET).
+
+* **TARGET must be MSAL 4.85.0 or later.** 4.85.0 is the first release that both deletes intersecting tokens regardless of cache key components and excludes caller SDK telemetry from cache keys ([#6074](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6074)). MSAL 4.84.x has the first behavior but not the second, so it can leave a telemetry-keyed token next to a plain token for the same scopes. The bridge treats that as a cache miss, but an OLD reader sharing the cache can fail with `multiple_matching_tokens_detected`. Do not run 4.84.x against a cache shared with the bridge or with OLD.
+* **Enforce the exact version.** When this package is consumed through Microsoft.Identity.Web `4.9.1-cache-bridge-preview.2`, that package pins `[4.83.4-cache-bridge-preview.2]` exactly. A direct reference to a different MSAL version only raises NuGet warning NU1608 and wins, so add `<WarningsAsErrors>$(WarningsAsErrors);NU1608</WarningsAsErrors>` to the application and check at startup that the loaded `Microsoft.Identity.Client` `AssemblyInformationalVersion` starts with `4.83.4-cache-bridge-preview.2`.
+* **Microsoft.Identity.Web build guard.** The Microsoft.Identity.Web bridge branch fails its own build when the MSAL version is not the bridge version. `-p:CacheBridgeVersionGuardEnabled=false` disables that guard for local experiments only and must never be used for release builds. Projects that do not import the repository root build props (for example `tests/DevApps`) are outside the guard's scope.
+* **Rollout.**
+  1. Deploy the bridge to every instance that shares the cache. OLD and bridge instances can run side by side.
+  2. Start rolling out TARGET only after no OLD instance remains. Bridge and TARGET instances can run side by side.
+* **Rollback.**
+  * TARGET to bridge is safe at any time.
+  * Bridge to OLD is safe only if no TARGET instance has ever written to the shared cache.
+  * Never run OLD and TARGET against the same cache. If TARGET has written and OLD must come back, stop every TARGET instance and roll back to the bridge instead, or clear the token cache entries in the distributed cache before starting OLD. Cache entry expiry is not a reliable cleanup.
 4.83.0
 ======
 
