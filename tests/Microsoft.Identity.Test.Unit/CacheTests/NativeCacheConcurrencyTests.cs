@@ -18,6 +18,8 @@ using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NSubstitute;
 using Security;
+using MsalClientException = Microsoft.Identity.Client.MsalClientException;
+using IosMsalError = Microsoft.Identity.Client.Platforms.iOS.MsalError;
 
 namespace Microsoft.Identity.Test.Unit.CacheTests
 {
@@ -167,11 +169,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             SecKeyChain.AddStatusOverride = _ => SecStatusCode.Failure;
 
             // Act
-            var exception = Assert.ThrowsException<MsalClientException>(() => Save(accessor, lower));
+            var exception = Assert.ThrowsExactly<MsalClientException>(() => Save(accessor, lower));
 
             // Assert
-            Assert.AreEqual(MsalError.CannotAccessPublisherKeyChain, exception.ErrorCode);
-            StringAssert.Contains(exception.Message, "OSStatus: -1");
+            Assert.AreEqual(IosMsalError.CannotAccessPublisherKeyChain, exception.ErrorCode);
+            StringAssert.Contains(exception.Message, $"OSStatus: {SecStatusCode.Failure}");
             Assert.AreEqual("old", Secret(store.Read(lower)));
         }
 

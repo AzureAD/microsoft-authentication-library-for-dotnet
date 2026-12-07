@@ -103,25 +103,28 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         public void GenericOidcRefreshTokensWithFamilyId_AreClientScopedAcrossHydration()
         {
             // Arrange
-            var first = new MsalRefreshTokenCacheItem("login.microsoftonline.com", "HighClient",
-                new MsalTokenResponse { RefreshToken = "first-token", FamilyId = "1" }, "uid.utid",
+            const string environment = "issuer.example.test";
+            const string firstPayload = "synthetic-cache-fixture-one";
+            const string secondPayload = "synthetic-cache-fixture-two";
+            var first = new MsalRefreshTokenCacheItem(environment, "HighClient",
+                new MsalTokenResponse { RefreshToken = firstPayload, FamilyId = "1" }, "uid.utid",
                 isClientIdCaseSensitive: true);
-            var second = new MsalRefreshTokenCacheItem("login.microsoftonline.com", "highclient",
-                new MsalTokenResponse { RefreshToken = "second-token", FamilyId = "1" }, "uid.utid",
+            var second = new MsalRefreshTokenCacheItem(environment, "highclient",
+                new MsalTokenResponse { RefreshToken = secondPayload, FamilyId = "1" }, "uid.utid",
                 isClientIdCaseSensitive: true);
 
-            var legacyFirst = new MsalRefreshTokenCacheItem("login.microsoftonline.com", "HighClient", "first-token",
+            var legacyFirst = new MsalRefreshTokenCacheItem(environment, "HighClient", firstPayload,
                 null, "1", "uid.utid");
-            var legacySecond = new MsalRefreshTokenCacheItem("login.microsoftonline.com", "highclient", "second-token",
+            var legacySecond = new MsalRefreshTokenCacheItem(environment, "highclient", secondPayload,
                 null, "1", "uid.utid");
             var firstLegacyCache = new CacheSerializationContract(null);
             firstLegacyCache.RefreshTokens.Add(legacyFirst.CacheKey, legacyFirst);
             var secondLegacyCache = new CacheSerializationContract(null);
             secondLegacyCache.RefreshTokens.Add(legacySecond.CacheKey, legacySecond);
             var hydratedFirst = CacheSerializationContract.FromJsonString(
-                firstLegacyCache.ToJsonString(), "HighClient", "login.microsoftonline.com").RefreshTokens.Values.Single();
+                firstLegacyCache.ToJsonString(), "HighClient", environment).RefreshTokens.Values.Single();
             var hydratedSecond = CacheSerializationContract.FromJsonString(
-                secondLegacyCache.ToJsonString(), "highclient", "login.microsoftonline.com").RefreshTokens.Values.Single();
+                secondLegacyCache.ToJsonString(), "highclient", environment).RefreshTokens.Values.Single();
 
             // Assert
             Assert.IsFalse(first.IsFRT);
