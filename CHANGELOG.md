@@ -1,3 +1,15 @@
+4.83.4-cache-bridge-preview.2
+=============================
+
+Servicing preview for applications that share a distributed token cache across application versions.
+
+### Changes
+
+* **Caller SDK telemetry is no longer part of access token cache keys** (backport of [#6074](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6074)). `caller-sdk-id` and `caller-sdk-ver` are still reported to the token endpoint in the telemetry header, but are removed from cache key components even when passed with `includeInCacheKey: true`.
+* **Write-shape change.** Tokens acquired with caller SDK telemetry are now stored as plain access tokens (no `ext` hash and no `ext` components), and app-token cache partition keys no longer include telemetry. Serialization format, key algorithms and deletion semantics are unchanged.
+* **Strict additional cache key component matching applies to all user-token reads** (on-behalf-of, long-running on-behalf-of and silent), not only on-behalf-of: a request without components only matches tokens without components, and a request with components only matches tokens with exactly the same components.
+* **Legacy telemetry-keyed tokens remain readable.** When no exact component match exists, a token whose components differ from the request only by caller SDK telemetry is returned. More than one such token is treated as a cache miss, never as an error.
+* Packing a stable version from this servicing branch is blocked; package versions must contain `-cache-bridge-`.
 4.83.0
 ======
 
