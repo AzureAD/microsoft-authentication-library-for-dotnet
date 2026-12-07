@@ -547,6 +547,13 @@ var confidentialApp = ConfidentialClientApplicationBuilder
                 .WithAuthority(authority, true)
                 .WithTestLogging();
 
+            var authorityUri = new Uri(authority);
+            bool isAdfs = authorityUri.AbsolutePath.Equals("/adfs", StringComparison.OrdinalIgnoreCase) ||
+                authorityUri.AbsolutePath.StartsWith("/adfs/", StringComparison.OrdinalIgnoreCase);
+            string assertionAudience = isAdfs ?
+                authority + "/oauth2/token" :
+                authority + "/oauth2/v2.0/token";
+
             switch (credentialType)
             {
                 case CredentialType.Cert:
@@ -556,27 +563,18 @@ var confidentialApp = ConfidentialClientApplicationBuilder
                     builder.WithClientSecret(secret);
                     break;
                 case CredentialType.ClientAssertion_Manual:
-
-                    var aud = authority.Contains("/adfs/") ?
-                        authority + "/oauth2/token" :
-                        authority + "/oauth2/v2.0/token";
-
                     builder.WithClientAssertion(() => GetSignedClientAssertionManual(
                       clientId,
-                      aud, // for AAD use v2.0, but not for ADFS
+                      assertionAudience,
                       cert,
                       useSha2AndPssForAssertion));
                     break;
 
                 case CredentialType.ClientAssertion_Wilson:
-                    var aud2 = authority.Contains("/adfs/") ?
-                       authority + "/oauth2/token" :
-                       authority + "/oauth2/v2.0/token";
-
                     builder.WithClientAssertion(
                         () => GetSignedClientAssertionUsingWilson(
                             clientId,
-                            aud2,
+                            assertionAudience,
                             cert));
                     break;
 #pragma warning disable CS0618 // Type or member is obsolete

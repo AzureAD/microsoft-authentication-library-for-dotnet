@@ -206,6 +206,7 @@ namespace Microsoft.Identity.Test.Integration.Broker
             }
         }
 
+        [DoNotRunOnLinux]
         [IgnoreOnOneBranch]
         [TestMethod]
         public async Task WamUsernamePasswordRequestAsync()
@@ -305,6 +306,7 @@ namespace Microsoft.Identity.Test.Integration.Broker
             Assert.AreEqual("SshCert", result.TokenType);
         }
 
+        [DoNotRunOnLinux]
         [IgnoreOnOneBranch]
         [TestMethod]
         public async Task WamUsernamePasswordWithForceRefreshAsync()
@@ -358,6 +360,7 @@ namespace Microsoft.Identity.Test.Integration.Broker
             Assert.AreNotEqual(ropcToken, result.AccessToken);
         }
 
+        [DoNotRunOnLinux]
         [IgnoreOnOneBranch]
         [TestMethod]
         [ExpectedException(typeof(MsalUiRequiredException))]
@@ -455,6 +458,7 @@ namespace Microsoft.Identity.Test.Integration.Broker
             Assert.AreEqual(user.Upn, account.Username);
         }
 
+        [DoNotRunOnLinux]
         [IgnoreOnOneBranch]
         [DataTestMethod]
         [DataRow(null)]
