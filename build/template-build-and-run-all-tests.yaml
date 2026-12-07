@@ -110,7 +110,7 @@ jobs: #Build and stage projects
   displayName: 'Managed Identity E2E Tests – Azure ARC Agent'
   dependsOn: ['BuildAndStageProjects']
   pool:
-    name: 'MSALMSIAZUREARC'
+    name: 'MISEAZUREARC'
   condition: and(succeeded(), eq(variables['RunManagedIdentityE2EArcTests'], 'true'))
 
   steps:
@@ -123,7 +123,7 @@ jobs: #Build and stage projects
   displayName: 'Managed Identity E2E Tests – VM / IMDS'
   dependsOn: ['BuildAndStageProjects']
   pool:
-    name: 'ID4SMSIHostedAgent'
+    name: 'MISEManagedIdentity'
   condition: and(succeeded(), eq(variables['RunManagedIdentityE2EVmTests'], 'true'))
 
   steps:
@@ -136,7 +136,7 @@ jobs: #Build and stage projects
   displayName: 'Managed Identity E2E Tests – VM / IMDS V2'
   dependsOn: ['BuildAndStageProjects']
   pool:
-    name: 'MSALMSIV2'
+    name: 'MISEManagedIdentity'
   condition: and(succeeded(), eq(variables['RunManagedIdentityE2EVmTests'], 'true'))
 
   steps:
