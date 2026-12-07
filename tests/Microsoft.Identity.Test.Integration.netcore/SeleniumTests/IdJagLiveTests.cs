@@ -858,7 +858,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         {
             var safeResponseFields = new HashSet<string>(StringComparer.Ordinal)
             {
-                "error", "error_description", "timestamp", "trace_id", "correlation_id", "error_uri", "suberror",
+                "error", "timestamp", "trace_id", "correlation_id", "error_uri", "suberror",
                 "token_type", "issued_token_type", "scope", "idjag_scope", "expires_in", "ext_expires_in"
             };
             var body = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -916,7 +916,10 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             string response = JsonSerializer.Serialize(new
             {
                 error = "access_denied",
-                error_description = "Rejected private-state private-code user@example.test eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcml2YXRlIn0.c2ln"
+                error_description = "Rejected private-state private-code user@example.test eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcml2YXRlIn0.c2ln Casey Example +1-202-555-0143 user object 00000000-0000-0000-0000-000000000123",
+                error_codes = new[] { 70011 },
+                trace_id = "11111111-1111-1111-1111-111111111111",
+                correlation_id = "22222222-2222-2222-2222-222222222222"
             });
 
             var body = RedactResponseBody(response, new[] { "private-state", "private-code" });
@@ -926,6 +929,13 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             Assert.DoesNotContain("private-", diagnostic);
             Assert.DoesNotContain("user@example.test", diagnostic);
             Assert.DoesNotContain("eyJ", diagnostic);
+            Assert.AreEqual("<redacted>", body["error_description"]);
+            Assert.DoesNotContain("Casey Example", diagnostic);
+            Assert.DoesNotContain("+1-202-555-0143", diagnostic);
+            Assert.DoesNotContain("00000000-0000-0000-0000-000000000123", diagnostic);
+            CollectionAssert.AreEqual(new long[] { 70011 }, (long[])body["error_codes"]);
+            Assert.AreEqual("11111111-1111-1111-1111-111111111111", body["trace_id"]);
+            Assert.AreEqual("22222222-2222-2222-2222-222222222222", body["correlation_id"]);
         }
 
         [TestMethod]
@@ -953,8 +963,10 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             string responseBody = JsonSerializer.Serialize(new
             {
                 error = "invalid_request",
-                error_description = "Rejected private-client-assertion private-refresh-token private-code private-verifier private-user-token private-claims user@example.test",
+                error_description = "Rejected private-client-assertion private-refresh-token private-code private-verifier private-user-token private-claims user@example.test Casey Example +1-202-555-0143 user object 00000000-0000-0000-0000-000000000123",
                 error_codes = new[] { 901002 },
+                trace_id = "11111111-1111-1111-1111-111111111111",
+                correlation_id = "22222222-2222-2222-2222-222222222222",
                 access_token = "private-access-token",
                 refresh_token = "private-response-refresh-token",
                 claims = "private-response-claims"
@@ -968,6 +980,9 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             Assert.DoesNotContain("private-", capture);
             Assert.DoesNotContain("user@example.test", capture);
             Assert.DoesNotContain("Set-Cookie", capture);
+            Assert.DoesNotContain("Casey Example", capture);
+            Assert.DoesNotContain("+1-202-555-0143", capture);
+            Assert.DoesNotContain("00000000-0000-0000-0000-000000000123", capture);
             using var document = JsonDocument.Parse(capture);
             Assert.AreEqual("refresh_token", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("grant_type").GetString());
             Assert.AreEqual("https://ras.example.test/.default openid profile offline_access", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("scope").GetString());
@@ -975,6 +990,9 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             Assert.AreEqual("https://resource.example.test/api", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("idjag_resource").GetString());
             Assert.AreEqual("<redacted>", document.RootElement.GetProperty("request").GetProperty("body").GetProperty("refresh_token").GetString());
             Assert.AreEqual(901002, document.RootElement.GetProperty("response").GetProperty("body").GetProperty("error_codes")[0].GetInt32());
+            Assert.AreEqual("<redacted>", document.RootElement.GetProperty("response").GetProperty("body").GetProperty("error_description").GetString());
+            Assert.AreEqual("11111111-1111-1111-1111-111111111111", document.RootElement.GetProperty("response").GetProperty("body").GetProperty("trace_id").GetString());
+            Assert.AreEqual("22222222-2222-2222-2222-222222222222", document.RootElement.GetProperty("response").GetProperty("body").GetProperty("correlation_id").GetString());
         }
 
         [TestMethod]
