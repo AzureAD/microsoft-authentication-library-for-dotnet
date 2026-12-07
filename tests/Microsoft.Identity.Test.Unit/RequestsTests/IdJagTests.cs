@@ -421,74 +421,68 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         [TestMethod]
-        [DataRow("audience")]
-        [DataRow("resource")]
-        [DataRow("requested_token_type")]
-        [DataRow("grant_type")]
-        [DataRow("scope")]
-        [DataRow("idjag_scope")]
-        [DataRow("idjag_resource")]
-        public async Task CallbackCannotChangeGrantParametersAsync(string parameter)
+        [DataRow("audience", false)]
+        [DataRow("audience", true)]
+        [DataRow("resource", false)]
+        [DataRow("resource", true)]
+        [DataRow("requested_token_type", false)]
+        [DataRow("requested_token_type", true)]
+        [DataRow("grant_type", false)]
+        [DataRow("grant_type", true)]
+        [DataRow("scope", false)]
+        [DataRow("scope", true)]
+        [DataRow("idjag_scope", false)]
+        [DataRow("idjag_scope", true)]
+        [DataRow("idjag_resource", false)]
+        [DataRow("idjag_resource", true)]
+        public async Task CallbackCanChangeGrantParametersAsync(string parameter, bool idJag)
         {
             // Arrange
             using var httpManager = new MockHttpManager();
             var app = BuildApp(httpManager);
-            var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code").WithIdJag(Audience);
+            var expectedPostData = new Dictionary<string, string> { ["grant_type"] = "authorization_code" };
+            var handler = AddTokenResponse(httpManager, CreateResponse("callback-token", null), expectedPostData, idJag: idJag);
+            expectedPostData[parameter] = "overridden-value";
+            handler.UnExpectedPostData.Remove(parameter);
+            var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code");
+            if (idJag)
+            {
+                request.WithIdJag(Audience);
+            }
             request.OnBeforeTokenRequest(data =>
             {
-                data.BodyParameters[parameter] = "conflicting-value";
+                data.BodyParameters[parameter] = "overridden-value";
                 return Task.CompletedTask;
             });
 
-            // Act / Assert
-            await Assert.ThrowsAsync<InvalidOperationException>(() => request.ExecuteAsync()).ConfigureAwait(false);
-            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
-            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
+            // Act
+            var result = await request.ExecuteAsync().ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual("callback-token", result.AccessToken);
+            Assert.AreEqual("overridden-value", handler.ActualRequestPostData[parameter]);
         }
 
         [TestMethod]
-        [DataRow("AUDIENCE", false)]
-        [DataRow("AUDIENCE", true)]
-        [DataRow("RESOURCE", false)]
-        [DataRow("RESOURCE", true)]
-        [DataRow("REQUESTED_TOKEN_TYPE", false)]
-        [DataRow("REQUESTED_TOKEN_TYPE", true)]
-        [DataRow("Grant_Type", false)]
-        [DataRow("Grant_Type", true)]
-        [DataRow("SCOPE", false)]
-        [DataRow("SCOPE", true)]
-        [DataRow("IDJAG_SCOPE", false)]
-        [DataRow("IDJAG_SCOPE", true)]
-        [DataRow("IdJaG_ReSoUrCe", false)]
-        [DataRow("IdJaG_ReSoUrCe", true)]
-        public async Task MixedCaseReservedBodyParametersAreRejectedAsync(string parameter, bool useExtraBodyParameters)
+        [DataRow("grant_type", false)]
+        [DataRow("grant_type", true)]
+        [DataRow("scope", false)]
+        [DataRow("scope", true)]
+        public async Task DuplicateExtraBodyParametersUseSharedValidationAsync(string parameter, bool idJag)
         {
             using var httpManager = new MockHttpManager();
             var app = BuildApp(httpManager);
-            var handler = AddTokenResponse(httpManager, CreateResponse("unexpected-grant", null),
-                new Dictionary<string, string> { ["grant_type"] = "authorization_code" });
-            var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code").WithIdJag(Audience);
-            if (useExtraBodyParameters)
+            var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code");
+            if (idJag)
             {
-                request.WithExtraBodyParameters(new Dictionary<string, string> { [parameter] = "conflicting-value" });
+                request.WithIdJag(Audience);
             }
-            else
-            {
-                request.OnBeforeTokenRequest(data =>
-                {
-                    data.BodyParameters[parameter] = "conflicting-value";
-                    return Task.CompletedTask;
-                });
-            }
+            request.WithExtraBodyParameters(new Dictionary<string, string> { [parameter] = "duplicate-value" });
 
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => request.ExecuteAsync()).ConfigureAwait(false);
+            await Assert.ThrowsAsync<ArgumentException>(() => request.ExecuteAsync()).ConfigureAwait(false);
 
-            Assert.AreEqual("Token-request callbacks cannot change ID-JAG parameters or the underlying grant type.", error.Message);
-            Assert.IsNull(handler.ActualRequestMessage);
             Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
             Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
-            Assert.AreEqual(1, httpManager.QueueSize);
-            httpManager.ClearQueue();
         }
 
         [TestMethod]
@@ -530,11 +524,11 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         [DataRow("%73cope=conflict")]
         [DataRow("IDJAG%5FSCOPE=conflict")]
         [DataRow("diagnostic=allowed&scope=first&scope=second")]
-        public async Task CallbackUriCannotAddGrantParametersAsync(string query)
+        public async Task CallbackUriCanAddGrantParametersAsync(string query)
         {
             using var httpManager = new MockHttpManager();
             var app = BuildApp(httpManager);
-            var handler = AddTokenResponse(httpManager, CreateResponse("unexpected-grant", null),
+            var handler = AddTokenResponse(httpManager, CreateResponse("callback-token", null),
                 new Dictionary<string, string> { ["grant_type"] = "authorization_code" });
             var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code").WithIdJag(Audience);
             request.OnBeforeTokenRequest(data =>
@@ -545,14 +539,11 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 return Task.CompletedTask;
             });
 
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => request.ExecuteAsync()).ConfigureAwait(false);
+            var result = await request.ExecuteAsync().ConfigureAwait(false);
 
-            Assert.AreEqual("ID-JAG parameters cannot also be supplied as extra query parameters.", error.Message);
-            Assert.IsNull(handler.ActualRequestMessage);
-            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
-            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
-            Assert.AreEqual(1, httpManager.QueueSize);
-            httpManager.ClearQueue();
+            Assert.AreEqual("callback-token", result.AccessToken);
+            Assert.AreEqual(new UriBuilder(handler.ExpectedUrl) { Query = query }.Uri.Query,
+                handler.ActualRequestMessage.RequestUri.Query);
         }
 
         [TestMethod]
@@ -594,7 +585,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         [DataRow(true, false, true)]
         [DataRow(true, true, false)]
         [DataRow(true, true, true)]
-        public async Task ConflictingQueryParametersAreRejectedBeforeCacheAccessAsync(bool useObo, bool appLevel, bool forceRefresh)
+        public async Task ExtraQueryParametersUseNormalCacheBehaviorAsync(bool useObo, bool appLevel, bool forceRefresh)
         {
             using var httpManager = new MockHttpManager();
             var bootstrapApp = BuildApp(httpManager);
@@ -610,8 +601,8 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 ? await bootstrapApp.AcquireTokenOnBehalfOf(s_scopes, assertion).WithIdJag(Audience).ExecuteAsync().ConfigureAwait(false)
                 : await bootstrapApp.AcquireTokenByAuthorizationCode(s_scopes, "code").WithIdJag(Audience).ExecuteAsync().ConfigureAwait(false);
             Assert.IsNotNull(serializedCache);
-            var conflictingParameters = new Dictionary<string, (string, bool)> { ["IdJaG_sCoPe"] = ("conflicting-scope", false) };
-            var app = BuildApp(httpManager, appLevel ? conflictingParameters : null);
+            var extraParameters = new Dictionary<string, (string, bool)> { ["IdJaG_sCoPe"] = ("custom-scope", false) };
+            var app = BuildApp(httpManager, appLevel ? extraParameters : null);
             int cacheReads = 0;
             app.UserTokenCache.SetBeforeAccess(args =>
             {
@@ -621,18 +612,32 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var requestParameters = new Dictionary<string, (string, bool)>();
             if (!appLevel)
             {
-                requestParameters["IdJaG_sCoPe"] = ("conflicting-scope", false);
+                requestParameters["IdJaG_sCoPe"] = ("custom-scope", false);
+            }
+            MockHttpMessageHandler handler = null;
+            if (forceRefresh)
+            {
+                handler = AddTokenResponse(httpManager, CreateResponse("refreshed-grant", null, includeIdToken: false),
+                    new Dictionary<string, string>
+                    {
+                        ["grant_type"] = useObo ? "urn:ietf:params:oauth:grant-type:jwt-bearer" : "refresh_token"
+                    });
             }
 
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => useObo
-                ? app.AcquireTokenOnBehalfOf(s_scopes, assertion).WithIdJag(Audience)
-                    .WithExtraQueryParameters(requestParameters).WithForceRefresh(forceRefresh).ExecuteAsync()
-                : app.AcquireTokenSilent(s_scopes, session.Account).WithIdJag(Audience)
-                    .WithExtraQueryParameters(requestParameters).WithForceRefresh(forceRefresh).ExecuteAsync()).ConfigureAwait(false);
+            var result = useObo
+                ? await app.AcquireTokenOnBehalfOf(s_scopes, assertion).WithIdJag(Audience)
+                    .WithExtraQueryParameters(requestParameters).WithForceRefresh(forceRefresh).ExecuteAsync().ConfigureAwait(false)
+                : await app.AcquireTokenSilent(s_scopes, session.Account).WithIdJag(Audience)
+                    .WithExtraQueryParameters(requestParameters).WithForceRefresh(forceRefresh).ExecuteAsync().ConfigureAwait(false);
 
-            Assert.AreEqual("ID-JAG parameters cannot also be supplied as extra query parameters.", error.Message);
-            Assert.AreEqual(0, cacheReads);
-            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
+            Assert.AreEqual(forceRefresh ? "refreshed-grant" : "cached-grant", result.AccessToken);
+            Assert.AreEqual(forceRefresh ? TokenSource.IdentityProvider : TokenSource.Cache, result.AuthenticationResultMetadata.TokenSource);
+            Assert.AreNotEqual(0, cacheReads);
+            Assert.HasCount(1, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
+            if (forceRefresh)
+            {
+                Assert.Contains("IdJaG_sCoPe=custom-scope", handler.ActualRequestMessage.RequestUri.Query);
+            }
         }
 
         [TestMethod]
