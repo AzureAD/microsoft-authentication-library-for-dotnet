@@ -3,9 +3,13 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
@@ -17,6 +21,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
     [Preserve(AllMembers = true)]
     internal class CommonCryptographyManager : ICryptographyManager
     {
+        private const int MaxTokenLength = 65536;
         private static readonly ConcurrentDictionary<string, RSA> s_certificateToRsaMap = new ConcurrentDictionary<string, RSA>();
         private static readonly int s_maximumMapSize = 1000;
 
@@ -69,7 +74,104 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
         }
 
-        /// <remarks>AAD only supports RSA certs for client credentials </remarks>
+        public virtual string CreateClientAssertion(
+            string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims)
+        {
+            string encodedHeader;
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("alg", signingProfile.Algorithm);
+                    foreach (var header in headerClaims)
+                    {
+                        writer.WriteString(header.Key, (string)header.Value);
+                    }
+                    writer.WriteEndObject();
+                }
+
+                encodedHeader = Base64UrlHelpers.Encode(stream.ToArray());
+            }
+
+            string token = string.Concat(encodedHeader, ".", Base64UrlHelpers.EncodeString(payload));
+            if (token.Length > MaxTokenLength)
+            {
+                throw new MsalClientException(MsalError.EncodedTokenTooLong);
+            }
+
+            byte[] signature = signingProfile.SignData(this, token, certificate);
+            return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
+        }
+
+        internal static byte[] SignWithEcdsaCertificate(
+            string message, X509Certificate2 certificate, HashAlgorithmName hashAlgorithm, int signatureSize)
+        {
+            using (ECDsa ecdsa = certificate.GetECDsaPrivateKey())
+            {
+                if (ecdsa is null)
+                {
+                    throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ECDSA private key is required to sign the client assertion.");
+                }
+
+                return SignWithEcdsa(ecdsa, message, hashAlgorithm, signatureSize);
+            }
+        }
+
+        internal static byte[] SignWithEcdsa(ECDsa ecdsa, string message, HashAlgorithmName hashAlgorithm, int signatureSize)
+        {
+            byte[] data = Encoding.UTF8.GetBytes(message);
+#if NET8_0_OR_GREATER
+            byte[] signature = ecdsa.SignData(data, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+#else
+            // The legacy byte-array ECDsa APIs return IEEE P1363, not DER.
+            byte[] signature = ecdsa.SignData(data, hashAlgorithm);
+#endif
+            if (signature.Length != signatureSize)
+            {
+                throw new CryptographicException("The ECDSA provider did not return a fixed-width JOSE signature.");
+            }
+
+            return signature;
+        }
+
+#pragma warning disable SYSLIB5006 // The BCL backport marks its ML-DSA APIs as experimental.
+        internal static byte[] SignWithMlDsaPrivateKey(string message, X509Certificate2 certificate, string algorithm)
+        {
+            if (!certificate.HasPrivateKey)
+            {
+                throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ML-DSA private key is required to sign the client assertion.");
+            }
+
+            try
+            {
+                using (MLDsa key = certificate.GetMLDsaPrivateKey())
+                {
+                    if (key is null)
+                    {
+                        throw new MsalClientException(MsalError.CertWithoutPrivateKey, "An ML-DSA private key is required to sign the client assertion.");
+                    }
+
+                    if (!string.Equals(key.Algorithm.Name, algorithm, StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException("The signing algorithm does not match the ML-DSA key.", nameof(algorithm));
+                    }
+
+                    // RFC 9964 uses pure ML-DSA with an empty context, not HashML-DSA.
+                    return key.SignData(Encoding.UTF8.GetBytes(message));
+                }
+            }
+            catch (PlatformNotSupportedException ex)
+            {
+                throw new MsalClientException(
+                    MsalError.PlatformNotSupported,
+                    "ML-DSA certificate signing is not supported by this runtime or key provider.",
+                    ex);
+            }
+        }
+#pragma warning restore SYSLIB5006
+
+        /// <remarks>RSA signing shared by application assertions and the RS256 device-authentication protocol.</remarks>
         public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
         {
             // MSAL used to check min key size by looking at certificate.GetRSAPublicKey().KeySize
