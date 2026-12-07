@@ -176,7 +176,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     Assert.AreEqual(string.Empty, resultA.TenantId);
                     Assert.IsNull(appA.AuthorityInfo.CreateAuthority().TenantId);
                     Assert.AreEqual(
-                        $"-{AuthorityA}-accesstoken-{TestConstants.ClientId}--api",
+                        $"-{AuthorityA.Replace("-", "%2D")}-accesstoken-{TestConstants.ClientId}--api",
                         entryA.CacheKey);
                     Assert.AreEqual(0, httpManager.QueueSize);
 
@@ -196,7 +196,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     Assert.AreEqual(string.Empty, entryB.TenantId);
                     Assert.AreEqual(string.Empty, resultB.TenantId);
                     Assert.AreEqual(
-                        $"-{authorityB}-accesstoken-{TestConstants.ClientId}--api",
+                        $"-{authorityB.Replace("-", "%2D")}-accesstoken-{TestConstants.ClientId}--api",
                         entryB.CacheKey);
                     entryA = appB.AppTokenCacheInternal.Accessor.GetAllAccessTokens().Single(item => item.Secret == TokenA);
                     Assert.AreEqual(AuthorityA, entryA.Environment);
@@ -287,7 +287,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 Assert.AreEqual(Authority, refreshedEntry.Environment);
                 Assert.AreEqual(string.Empty, refreshedEntry.TenantId);
                 Assert.AreEqual(
-                    $"-{Authority}-accesstoken-{TestConstants.ClientId}--api",
+                    $"-{Authority.Replace("-", "%2D")}-accesstoken-{TestConstants.ClientId}--api",
                     refreshedEntry.CacheKey);
 
                 // Act

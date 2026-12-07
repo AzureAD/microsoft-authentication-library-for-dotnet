@@ -15,8 +15,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
     public class MsalTokenCacheKeysTests : TestBase
     {
         [TestMethod]
-        [DataRow("https://identity.example/Realm-A", "https://identity.example/Realm-A")]
-        [DataRow("https://identity.example:8443/Realms/A%2FB", "https://identity.example:8443/Realms/A%2FB")]
+        [DataRow("https://identity.example/Realm-A", "https://identity.example/Realm%2DA")]
+        [DataRow("https://identity.example:8443/Realms/A%2FB", "https://identity.example:8443/Realms/A%252FB")]
+        [DataRow("https://identity.example/Realm%2DA", "https://identity.example/Realm%252DA")]
         [DataRow("IDENTITY.EXAMPLE", "identity.example")]
         [DataRow(null, "")]
         public void CredentialKey_PreservesUriEnvironmentAndNormalizesOtherFields(
@@ -32,6 +33,40 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
             // Assert
             Assert.AreEqual(expectedKey, key);
+        }
+
+        [TestMethod]
+        public void CredentialKey_UriEnvironmentContainingDelimiter_DoesNotCollide()
+        {
+            // Arrange
+            const string ClientId = "client";
+
+            // Act
+            string keyA = MsalCacheKeys.GetCredentialKey(
+                "", "https://identity.example/realm-a", "AccessToken", ClientId, "", "read-accesstoken-client--write");
+            string keyB = MsalCacheKeys.GetCredentialKey(
+                "", "https://identity.example/realm-a-accesstoken-client--read", "AccessToken", ClientId, "", "write");
+
+            // Assert
+            Assert.AreNotEqual(keyA, keyB);
+        }
+
+        [TestMethod]
+        public void AccessTokenLogString_UriEnvironment_LogsOnlyHostWithoutPii()
+        {
+            // Arrange
+            var item = new MsalAccessTokenCacheItem(
+                "https://identity.example/user-specific-realm?x=y", "clientId", "api", "", "secret",
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddHours(1), null, null);
+
+            // Act
+            string withoutPii = item.ToLogString(piiEnabled: false);
+            string withPii = item.ToLogString(piiEnabled: true);
+
+            // Assert
+            Assert.AreEqual("-identity.example-accesstoken-clientid--api", withoutPii);
+            Assert.DoesNotContain("user-specific-realm", withoutPii);
+            Assert.Contains("user%2Dspecific%2Drealm", withPii);
         }
 
         [TestMethod]
