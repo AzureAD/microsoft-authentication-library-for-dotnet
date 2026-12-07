@@ -1,0 +1,8 @@
+<Project>
+  <!-- Cache-bridge servicing branch: stable package versions must never be produced from this branch. -->
+  <Target Name="CacheBridgeVersionGuard" BeforeTargets="GenerateNuspec;_GetPackageFiles"
+          Condition="'$(IsPackable)' != 'false'">
+    <Error Condition="!$(PackageVersion.Contains('-cache-bridge-'))"
+           Text="This is the cache-bridge servicing branch. Package version '$(PackageVersion)' must contain '-cache-bridge-' (e.g. 4.83.4-cache-bridge-preview.2)." />
+  </Target>
+</Project>
