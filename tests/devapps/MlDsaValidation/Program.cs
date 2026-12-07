@@ -21,8 +21,8 @@ using Microsoft.Identity.Client;
 #pragma warning disable SYSLIB0057, SYSLIB5006
 internal static class Program
 {
-    private const string ClientId = "11111111-2222-3333-4444-555555555555";
-    private const string Authority = "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111";
+    internal const string ClientId = "11111111-2222-3333-4444-555555555555";
+    internal const string Authority = "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111";
 
     private static Task<int> Main(string[] args)
     {
@@ -30,7 +30,7 @@ internal static class Program
         {
             return Task.FromResult(DeploymentProbe.Run(args[1]));
         }
-        if (args.Length == 4 && args[0] == "binding-regression")
+        if (args.Length >= 4 && args[0] == "binding-regression")
         {
             return BindingRegressionProbe.RunAsync(args);
         }
@@ -230,22 +230,24 @@ internal static class Program
 
     private static string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static byte[] Decode(string text)
+    internal static byte[] Decode(string text)
     {
         string padded = text.Replace('-', '+').Replace('_', '/');
         return Convert.FromBase64String(padded.PadRight((padded.Length + 3) / 4 * 4, '='));
     }
 
-    private sealed class CapturedTransport : HttpMessageHandler, IMsalHttpClientFactory
+    internal sealed class CapturedTransport : HttpMessageHandler, IMsalHttpClientFactory
     {
         public HttpClient Client { get; set; }
         public string Assertion { get; private set; }
+        public int TokenExchanges { get; private set; }
         public HttpClient GetHttpClient() => Client;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.Method == HttpMethod.Post && request.RequestUri.AbsoluteUri == Authority + "/oauth2/v2.0/token")
             {
+                TokenExchanges++;
                 string body = await request.Content.ReadAsStringAsync().ConfigureAwait(false);
                 var form = body.Split('&').Select(p => p.Split(new[] { '=' }, 2))
                     .ToDictionary(p => Uri.UnescapeDataString(p[0]), p => Uri.UnescapeDataString(p[1].Replace("+", " ")));

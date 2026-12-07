@@ -5,13 +5,14 @@ using System;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Microsoft.Identity.Client.Core;
 
 namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 {
 #pragma warning disable SYSLIB5006 // The BCL backport marks ML-DSA APIs as experimental.
     internal static class MlDsaCertificateSigner
     {
-        internal static byte[] Sign(string message, X509Certificate2 certificate, string algorithm)
+        internal static byte[] Sign(string message, X509Certificate2 certificate, string algorithm, ILoggerAdapter logger = null)
         {
             if (!certificate.HasPrivateKey)
             {
@@ -33,7 +34,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                         throw new ArgumentException("The signing algorithm does not match the ML-DSA key.", nameof(algorithm));
                     }
 
-                    return Sign(key, certificate.GetPublicKey(), Encoding.UTF8.GetBytes(message));
+                    return Sign(key, certificate.GetPublicKey(), Encoding.UTF8.GetBytes(message), logger);
                 }
             }
             catch (PlatformNotSupportedException ex)
@@ -45,40 +46,59 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             }
         }
 
-        internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data)
+        internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data, ILoggerAdapter logger = null)
         {
-            Exception nativeFailure;
+            string backend = "Native";
+            bool succeeded = false;
+            Exception nativeFailure = null;
             try
             {
-                // Always try the actual key/provider, including nonexportable OS and HSM keys.
-                MlDsaSigningDiagnostics.Notify("NativeSigning");
-                byte[] signature = key.SignData(data);
-                MlDsaSigningDiagnostics.Notify("Native");
-                return signature;
-            }
-            catch (NotSupportedException ex)
-            {
-                nativeFailure = ex;
-                MlDsaSigningDiagnostics.Notify("NativeCapabilityFailure", ex.HResult);
-            }
-            catch (CryptographicException ex) when (ex.HResult == unchecked((int)0x80090029)) // NTE_NOT_SUPPORTED
-            {
-                nativeFailure = ex;
-                MlDsaSigningDiagnostics.Notify("NativeCapabilityFailure", ex.HResult);
-            }
+                try
+                {
+                    // Always try the actual key/provider, including nonexportable OS and HSM keys.
+                    byte[] signature = key.SignData(data);
+                    succeeded = true;
+                    return signature;
+                }
+                catch (NotSupportedException ex)
+                {
+                    nativeFailure = ex;
+                }
+                catch (CryptographicException ex) when (ex.HResult == unchecked((int)0x80090029)) // NTE_NOT_SUPPORTED
+                {
+                    nativeFailure = ex;
+                }
+                catch (Exception ex)
+                {
+                    nativeFailure = ex;
+                    throw;
+                }
 
-            try
-            {
-                byte[] fallbackSignature = SymCryptMlDsa.Sign(key, certificatePublicKey, data);
-                MlDsaSigningDiagnostics.Notify("SymCrypt");
-                return fallbackSignature;
+                backend = "SymCrypt";
+                try
+                {
+                    byte[] signature = SymCryptMlDsa.Sign(key, certificatePublicKey, data);
+                    succeeded = true;
+                    return signature;
+                }
+                catch (Exception fallbackFailure)
+                {
+                    throw new CryptographicException(
+                        "Native ML-DSA signing failed (0x" + nativeFailure.HResult.ToString("X8") + "). " +
+                        SymCryptMlDsa.DescribeFailure(fallbackFailure),
+                        new AggregateException("ML-DSA signing failures.", nativeFailure, fallbackFailure));
+                }
             }
-            catch (Exception fallbackFailure)
+            finally
             {
-                throw new CryptographicException(
-                    "Native ML-DSA signing failed (0x" + nativeFailure.HResult.ToString("X8") + "). " +
-                    SymCryptMlDsa.DescribeFailure(fallbackFailure),
-                    new AggregateException("ML-DSA signing failures.", nativeFailure, fallbackFailure));
+                try
+                {
+                    logger?.Info($"ML-DSA signing backend={backend}; outcome={(succeeded ? "success" : "failure")}; nativeHResult=0x{(nativeFailure?.HResult ?? 0):X8}");
+                }
+                catch (Exception)
+                {
+                    // A logging callback must never trigger fallback or replace the signing result.
+                }
             }
         }
 

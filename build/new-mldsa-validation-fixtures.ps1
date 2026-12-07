@@ -3,7 +3,8 @@
 
 param(
     [Parameter(Mandatory)][string] $OutputDirectory,
-    [string] $OpenSsl = 'openssl'
+    [string] $OpenSsl = 'openssl',
+    [switch] $IncludeClassical
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,7 +13,9 @@ if (-not $env:MSAL_MLDSA_TEST_PASSWORD) {
 }
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 New-Item -ItemType Directory -Force $output | Out-Null
-foreach ($algorithm in @('ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87')) {
+$algorithms = @('ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87')
+if ($IncludeClassical) { $algorithms += @('RSA', 'EC') }
+foreach ($algorithm in $algorithms) {
     $key = Join-Path $output "$algorithm.key.pem"
     $cert = Join-Path $output "$algorithm.cert.pem"
     $pfx = Join-Path $output "$algorithm.pfx"
@@ -20,7 +23,10 @@ foreach ($algorithm in @('ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87')) {
         throw "Refusing to overwrite existing fixtures for $algorithm."
     }
     try {
-        & $OpenSsl genpkey -algorithm $algorithm -aes-256-cbc -pass env:MSAL_MLDSA_TEST_PASSWORD -out $key
+        $options = @()
+        if ($algorithm -eq 'RSA') { $options = @('-pkeyopt', 'rsa_keygen_bits:2048') }
+        if ($algorithm -eq 'EC') { $options = @('-pkeyopt', 'ec_paramgen_curve:P-256') }
+        & $OpenSsl genpkey -algorithm $algorithm @options -aes-256-cbc -pass env:MSAL_MLDSA_TEST_PASSWORD -out $key
         if ($LASTEXITCODE) { throw "OpenSSL key generation failed for $algorithm." }
         & $OpenSsl req -new -x509 -key $key -passin env:MSAL_MLDSA_TEST_PASSWORD -subj '/CN=MSAL disposable ML-DSA test' -days 2 -out $cert
         if ($LASTEXITCODE) { throw "OpenSSL certificate generation failed for $algorithm." }

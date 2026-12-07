@@ -61,9 +61,6 @@ internal static class LiveValidation
             ["load"] = "NOT RUN",
             ["access"] = "NOT RUN",
             ["nativeSigning"] = "NOT RUN",
-            ["symCryptExportPolicy"] = "NOT RUN",
-            ["symCryptLoading"] = "NOT RUN",
-            ["symCryptImport"] = "NOT RUN",
             ["symCryptSigning"] = "NOT RUN",
             ["backend"] = "NOT RUN",
             ["assertionVerification"] = "NOT RUN",
@@ -74,8 +71,6 @@ internal static class LiveValidation
         };
         string stage = "configuration";
         string api = "Read and validate live configuration";
-        PropertyInfo observer = null;
-        object previousObserver = null;
         var signingEvents = new List<string>();
         try
         {
@@ -147,55 +142,6 @@ internal static class LiveValidation
                     throw new ArgumentException("The configured authority must be HTTPS without user information.");
                 }
 
-                stage = "configuration";
-                api = "Install internal signing observer";
-                observer = typeof(ConfidentialClientApplicationBuilder).Assembly.GetType(
-                    "Microsoft.Identity.Client.PlatformsCommon.Shared.MlDsaSigningDiagnostics", throwOnError: true)
-                    .GetProperty("Observer", BindingFlags.NonPublic | BindingFlags.Static);
-                previousObserver = observer.GetValue(null);
-                observer.SetValue(null, new Action<string, int>((name, error) =>
-                {
-                    signingEvents.Add(name);
-                    report["signingStage"] = name;
-                    if (error != 0)
-                    { report["nativeCapabilityError"] = "0x" + error.ToString("X8"); }
-                    switch (name)
-                    {
-                        case "NativeSigning":
-                            stage = "nativeSigning";
-                            api = "MLDsa.SignData";
-                            break;
-                        case "NativeCapabilityFailure":
-                            report["nativeSigning"] = "FAIL";
-                            break;
-                        case "SymCryptExportPolicy":
-                            stage = "symCryptExportPolicy";
-                            api = "MLDsaCng.GetKey / CngKey.ExportPolicy";
-                            break;
-                        case "SymCryptLoading":
-                            report["symCryptExportPolicy"] = "PASS";
-                            stage = "symCryptLoading";
-                            api = "SymCrypt native module initialization";
-                            break;
-                        case "SymCryptImport":
-                            report["symCryptLoading"] = "PASS";
-                            stage = "symCryptImport";
-                            api = "MLDsa.ExportMLDsaPrivateKey / SymCryptMlDsakeySetValue";
-                            break;
-                        case "SymCryptSigning":
-                            report["symCryptImport"] = "PASS";
-                            stage = "symCryptSigning";
-                            api = "SymCryptMlDsaSign";
-                            break;
-                        case "Native":
-                        case "SymCrypt":
-                            report[name == "Native" ? "nativeSigning" : "symCryptSigning"] = "PASS";
-                            report["backend"] = name;
-                            stage = "request";
-                            api = "AcquireTokenForClient.ExecuteAsync";
-                            break;
-                    }
-                }));
                 using (var transport = new VerifiedTransport(configuration, certificate, report,
                     (nextStage, nextApi) => { stage = nextStage; api = nextApi; }))
                 using (var http = new HttpClient(transport) { Timeout = TimeSpan.FromMinutes(2) })
@@ -206,6 +152,21 @@ internal static class LiveValidation
                         .WithAuthority(configuration.Authority, validateAuthority: false)
                         .WithInstanceDiscovery(false)
                         .WithCertificate(certificate)
+                        .WithLogging((_, message, pii) =>
+                        {
+                            if (pii) { return; }
+                            string backend = message.Contains("ML-DSA signing backend=Native;") ? "Native" :
+                                message.Contains("ML-DSA signing backend=SymCrypt;") ? "SymCrypt" : null;
+                            if (backend is null) { return; }
+                            signingEvents.Add(backend);
+                            report["backend"] = backend;
+                            report[backend == "Native" ? "nativeSigning" : "symCryptSigning"] =
+                                message.Contains("; outcome=success;") ? "PASS" : "FAIL";
+                            if (backend == "SymCrypt") { report["nativeSigning"] = "FAIL"; }
+                            Match error = Regex.Match(message, @"nativeHResult=(0x[0-9A-F]{8})");
+                            if (error.Success && backend == "SymCrypt")
+                            { report["nativeCapabilityError"] = error.Groups[1].Value; }
+                        }, LogLevel.Info, enablePiiLogging: false)
                         .WithHttpClientFactory(transport)
                         .Build();
                     stage = "request";
@@ -282,7 +243,6 @@ internal static class LiveValidation
         }
         finally
         {
-            observer?.SetValue(null, previousObserver);
             report["signingEvents"] = signingEvents;
             File.WriteAllText(reportPath, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
             Console.WriteLine(JsonSerializer.Serialize(report));
@@ -408,7 +368,11 @@ internal static class LiveValidation
                 if (Equals(_report["backend"], "Native"))
                 {
                     verified = SymCryptSignatureVerifier.Verify(_certificate, input, signature);
+#if NET462
+                    _report["verifier"] = "Native public-key verification (net462)";
+#else
                     _report["verifier"] = "Independent SymCrypt public-key verification";
+#endif
                 }
                 else if (Equals(_report["backend"], "SymCrypt"))
                 {

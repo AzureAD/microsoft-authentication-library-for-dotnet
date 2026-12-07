@@ -15,16 +15,20 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 #pragma warning disable SYSLIB5006 // Keep the BCL backport's experimental APIs internal.
     internal static class SymCryptMlDsa
     {
+#if !NET462
         private const int PrivateKeyFormat = 2;
         private const int PublicKeyFormat = 3;
         private static readonly Lazy<NativeApi> s_api = new Lazy<NativeApi>(() => new NativeApi());
+#endif
 
         internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data)
         {
+#if NET462
+            throw new NotSupportedException("SymCrypt fallback is not supported by the net462 asset. Native ML-DSA signing remains available when the provider supports it.");
+#else
             string stage = "export";
             try
             {
-                MlDsaSigningDiagnostics.Notify("SymCryptExportPolicy");
 #if !NETSTANDARD2_0
                 // MLDsaCng is absent from the netstandard reference surface. Export below still
                 // goes through the owning provider and never changes its export policy.
@@ -40,7 +44,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 }
 #endif
 
-                MlDsaSigningDiagnostics.Notify("SymCryptLoading");
                 stage = "native_load";
                 NativeApi api = s_api.Value;
                 stage = "key_import";
@@ -50,7 +53,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                     GCHandle pin = GCHandle.Alloc(privateKey, GCHandleType.Pinned);
                     try
                     {
-                        MlDsaSigningDiagnostics.Notify("SymCryptImport");
                         // The supported BCL API exports FIPS 204 expanded bytes, not PFX/PKCS#8 or a presumed seed.
                         // It enforces the owning provider's export policy; MSAL never changes that policy.
                         stage = "export";
@@ -77,7 +79,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
                     byte[] signature = new byte[key.Algorithm.SignatureSizeInBytes];
                     // RFC 9964: pure ML-DSA, complete JWS signing input, empty context, raw signature.
-                    MlDsaSigningDiagnostics.Notify("SymCryptSigning");
                     stage = "signing";
                     Check(api.Sign(imported, data, (UIntPtr)data.Length, IntPtr.Zero, UIntPtr.Zero, 0,
                         signature, (UIntPtr)signature.Length), "signing");
@@ -88,6 +89,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             {
                 throw Failure(stage, exception);
             }
+#endif
         }
 
         internal static string DescribeFailure(string errorCode) => errorCode switch
@@ -105,6 +107,12 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
         internal static string DescribeFailure(Exception failure)
         {
+#if NET462
+            if (failure is NotSupportedException)
+            {
+                return "SymCrypt fallback is not supported by the net462 asset.";
+            }
+#endif
             string description = DescribeFailure((failure as MsalClientException)?.ErrorCode);
             if (failure.Data["SymCryptNativeError"] is uint nativeError)
             {
@@ -130,6 +138,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return failure;
         }
 
+#if !NET462
         internal static string GetRuntimeIdentifier(bool windows, bool linux, string architecture)
         {
             if (!windows && !linux)
@@ -185,21 +194,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
             internal NativeApi()
             {
-#if NET462
-                if (Environment.OSVersion.Platform != PlatformID.Win32NT)
-                {
-                    throw Failure("platform");
-                }
-                GetSystemInfo(out SystemInfo systemInfo);
-                string architecture = systemInfo.ProcessorArchitecture switch
-                {
-                    9 => "x64",
-                    12 => "arm64",
-                    _ => "unsupported"
-                };
-                bool windows = true;
-                bool linux = false;
-#else
                 string architecture = RuntimeInformation.ProcessArchitecture switch
                 {
                     Architecture.X64 => "x64",
@@ -208,7 +202,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 };
                 bool windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
                 bool linux = RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
-#endif
 
                 string fileName = windows ? "symcrypt.dll" : "libsymcrypt.so";
                 string rid = GetRuntimeIdentifier(windows, linux, architecture);
@@ -278,12 +271,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 {
                     if (windows)
                     {
-                        module = LoadLibraryEx(path, IntPtr.Zero, 0x00000100 | 0x00000800); // DLL directory and System32 only.
-                        if (module == IntPtr.Zero)
-                        {
-                            int error = Marshal.GetLastWin32Error();
-                            throw new Win32Exception(error);
-                        }
+                        module = WindowsNativeLibrary.Load(path, 0x00000100 | 0x00000800); // DLL directory and System32 only.
                     }
                     else
                     {
@@ -356,36 +344,9 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             }
         }
 
-        [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = CharSet.Unicode, SetLastError = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
-
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern IntPtr GetProcAddress(IntPtr module, string name);
-
-#if NET462
-        [DllImport("kernel32.dll", ExactSpelling = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern void GetSystemInfo(out SystemInfo info);
-
-        // GetSystemInfo describes the calling process's architecture, unlike GetNativeSystemInfo.
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SystemInfo
-        {
-            internal ushort ProcessorArchitecture;
-            internal ushort Reserved;
-            internal uint PageSize;
-            internal IntPtr MinimumApplicationAddress;
-            internal IntPtr MaximumApplicationAddress;
-            internal UIntPtr ActiveProcessorMask;
-            internal uint NumberOfProcessors;
-            internal uint ProcessorType;
-            internal uint AllocationGranularity;
-            internal ushort ProcessorLevel;
-            internal ushort ProcessorRevision;
-        }
-#endif
 
 #if !NET8_0_OR_GREATER
         [DllImport("libdl.so.2", EntryPoint = "dlopen", CharSet = CharSet.Ansi)]
@@ -408,6 +369,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate uint SignData(SafeMlDsaKey key, [In] byte[] data, UIntPtr size, IntPtr context, UIntPtr contextSize,
             uint flags, [Out] byte[] signature, UIntPtr signatureSize);
+#endif
     }
 #pragma warning restore SYSLIB5006
 }

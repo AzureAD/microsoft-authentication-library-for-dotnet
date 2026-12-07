@@ -25,7 +25,7 @@ try {
     $env:MSAL_MLDSA_REPOSITORY = $root
     $env:MSAL_MLDSA_OPENSSL = $OpenSsl
     $category = if ($Layer -eq 'Integration') { 'MlDsaIntegration' } else { 'MlDsaE2E' }
-    $expected = if ($Layer -eq 'Integration') { 66 } else { 4 }
+    $expected = if ($Layer -eq 'Integration') { 57 } else { 4 }
     & dotnet test "$root\tests\Microsoft.Identity.Test.Integration.netcore\Microsoft.Identity.Test.Integration.netcore.csproj" `
         -c Release --no-restore -p:INCLUDE_MOBILE_AND_LEGACY_TFM= --filter "TestCategory=$category" `
         --logger "trx;LogFileName=$category.trx" --results-directory "$output\results"

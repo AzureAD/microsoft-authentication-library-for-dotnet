@@ -27,7 +27,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         public static IEnumerable<object[]> SigningCases =>
             s_targets.SelectMany(target => s_algorithms.Select(algorithm => new object[] { target, algorithm }));
         public static IEnumerable<object[]> HostingCases =>
-            new[] { "net462", "net472" }.SelectMany(target =>
+            new[] { "net472" }.SelectMany(target =>
                 new[] { "private-bin", "shadow-copy", "forward-slashes", "dotted-absolute", "outside-bin" }
                 .SelectMany(mode => s_algorithms.Select(algorithm => new object[] { target, mode, algorithm })));
 
@@ -38,7 +38,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             s_fixtures = Path.Combine(MlDsaProcess.Work, "fixtures-" + Guid.NewGuid().ToString("N"));
             int exit = MlDsaProcess.Run("powershell.exe", new[] { "-NoProfile", "-NonInteractive", "-File",
                 Path.Combine(MlDsaProcess.Repository, "build", "new-mldsa-validation-fixtures.ps1"),
-                "-OutputDirectory", s_fixtures, "-OpenSsl", MlDsaProcess.OpenSsl }, password: s_password);
+                "-OutputDirectory", s_fixtures, "-OpenSsl", MlDsaProcess.OpenSsl, "-IncludeClassical" }, password: s_password);
             Assert.AreEqual(0, exit, "ML-DSA fixture generation is a required setup step.");
         }
 
@@ -65,12 +65,13 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         {
             string prefix = CaseDirectory();
             int exit = MlDsaProcess.Consumer(MlDsaProcess.ConsumerDirectory, target,
-                new[] { Fixture(algorithm), prefix, "36", "loader", "symcrypt" }, s_password);
+                new[] { Fixture(algorithm), prefix, "36", "loader", target == "net462" ? "native" : "symcrypt" }, s_password);
             using (JsonDocument report = Attach(prefix + ".json"))
             {
                 Assert.AreEqual(0, exit, "Packaged WithCertificate/SymCrypt execution failed; see safe report.");
-                foreach (string field in new[] { "certificateLoad", "privateKeyAccess", "withCertificate", "symCryptBinding" })
+                foreach (string field in new[] { "certificateLoad", "privateKeyAccess", "withCertificate" })
                 { Assert.AreEqual("PASS", report.RootElement.GetProperty(field).GetString(), field); }
+                Assert.AreEqual(target == "net462" ? "NOT RUN" : "PASS", report.RootElement.GetProperty("symCryptBinding").GetString());
                 using (JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(
                     Path.Combine(MlDsaProcess.Work, "results", "package-evidence.json"))))
                 {
@@ -78,7 +79,44 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                         manifest.RootElement.GetProperty("version").GetString());
                 }
             }
-            VerifySignatures(prefix, true);
+            VerifySignatures(prefix, target != "net462");
+        }
+
+        [TestMethod]
+        [DataRow("net10.0", "ML-DSA-44")]
+        [DataRow("net8.0", "ML-DSA-44")]
+        [DataRow("net472", "ML-DSA-44")]
+        [DataRow("net462", "ML-DSA-44")]
+        [DataRow("net462", "ML-DSA-65")]
+        [DataRow("net462", "ML-DSA-87")]
+        public void FreshProcessLoadsSymCryptOnlyForSupportedFallback(string target, string algorithm)
+        {
+            string path = Path.Combine(CaseDirectory(), "lazy.json");
+            int exit = MlDsaProcess.Consumer(MlDsaProcess.ConsumerDirectory, target, new[]
+            { "binding-regression", "lazy-loading", Fixture(algorithm), path, Fixture("RSA"), Fixture("EC") }, s_password);
+            using (JsonDocument report = Attach(path))
+            {
+                Assert.AreEqual(0, exit, "Fresh-process lazy loading or net462 rejection failed.");
+                foreach (string field in new[] { "status", "assemblyLoad", "applicationConstruction", "ES256", algorithm })
+                { Assert.AreEqual("PASS", report.RootElement.GetProperty(field).GetString(), field); }
+                Assert.IsTrue(report.RootElement.TryGetProperty("PS256", out _) || report.RootElement.TryGetProperty("RS256", out _));
+                if (target == "net462")
+                {
+                    Assert.AreEqual(".NETFramework,Version=v4.6.2", report.RootElement.GetProperty("msalTarget").GetString());
+                    Assert.AreEqual("PASS", report.RootElement.GetProperty("net462Rejection").GetString());
+                    Assert.AreEqual(0, report.RootElement.GetProperty("providerExportAttempts").GetInt32());
+                    Assert.AreEqual(0, report.RootElement.GetProperty("tokenPostsAfterFailure").GetInt32());
+                    Assert.AreEqual(JsonValueKind.Null, report.RootElement.GetProperty("loadedNativeAsset").ValueKind);
+                }
+                else
+                {
+                    Assert.AreEqual("PASS", report.RootElement.GetProperty("verifiedFallback").GetString());
+                    Assert.AreEqual("PASS", report.RootElement.GetProperty("initializationReused").GetString());
+                    string expected = Path.Combine(MlDsaProcess.ConsumerDirectory, "bin", "Release", target,
+                        "runtimes", "win-x64", "native", "symcrypt.dll");
+                    Assert.AreEqual(Path.GetFullPath(expected), Path.GetFullPath(report.RootElement.GetProperty("loadedNativeAsset").GetString()), true);
+                }
+            }
         }
 
         [TestMethod]
@@ -239,7 +277,8 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 Assert.AreEqual("NOT RUN", report.RootElement.GetProperty("cache").GetString());
                 Assert.AreEqual("NOT RUN", report.RootElement.GetProperty("naturalFallback").GetString());
                 Assert.AreEqual(injected, report.RootElement.GetProperty("injectedCapabilityFailure").GetBoolean());
-                Assert.AreEqual(injected ? "Independent native public-key verification" : "Independent SymCrypt public-key verification",
+                Assert.AreEqual(injected ? "Independent native public-key verification" :
+                    target == "net462" ? "Native public-key verification (net462)" : "Independent SymCrypt public-key verification",
                     report.RootElement.GetProperty("verifier").GetString());
                 if (!injected) { Assert.AreEqual("PASS", report.RootElement.GetProperty("tamperRejection").GetString()); }
             }

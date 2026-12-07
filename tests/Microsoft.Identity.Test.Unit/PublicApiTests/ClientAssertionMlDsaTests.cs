@@ -13,6 +13,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.AppConfig;
+using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.OAuth2;
@@ -22,6 +23,7 @@ using Microsoft.Identity.Client.Utils;
 using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using NSubstitute;
 
 namespace Microsoft.Identity.Test.Unit
 {
@@ -273,63 +275,54 @@ namespace Microsoft.Identity.Test.Unit
             {
                 byte[] data = Encoding.ASCII.GetBytes("eyJ0eXAiOiJKV1QifQ.eyJzdWIiOiJjbGllbnQifQ");
                 var events = new List<string>();
-                Action<string, int> previousObserver = MlDsaSigningDiagnostics.Observer;
-                MlDsaSigningDiagnostics.Observer = (stage, error) => events.Add(stage);
-                try
+                var logger = Substitute.For<ILoggerAdapter>();
+                logger.When(log => log.Log(LogLevel.Info, Arg.Any<string>(), Arg.Any<string>())).Do(call =>
                 {
-                    // Act
-                    byte[] signature = MlDsaCertificateSigner.Sign(key, fixture.Certificate.GetPublicKey(), data);
+                    events.Add(call.ArgAt<string>(2));
+                    if (ncryptError) { throw new PlatformNotSupportedException("Injected logging failure."); }
+                });
 
-                    // Assert
-                    CollectionAssert.AreEqual(new[] { "NativeSigning", "NativeCapabilityFailure", "SymCryptExportPolicy",
-                        "SymCryptLoading", "SymCryptImport", "SymCryptSigning", "SymCrypt" }, events);
-                    Assert.AreEqual(1, key.SignAttempts);
-                    Assert.AreEqual(1, key.PrivateExports);
-                    Assert.IsTrue(associatedKey.VerifyData(data, signature));
-                    WriteSignatureEvidence(fixture.Certificate, data, signature, algorithm + (ncryptError ? "-ncrypt" : "-pnse"));
-                }
-                finally
-                {
-                    MlDsaSigningDiagnostics.Observer = previousObserver;
-                }
+                // Act
+                byte[] signature = MlDsaCertificateSigner.Sign(key, fixture.Certificate.GetPublicKey(), data, logger);
+
+                // Assert
+                Assert.HasCount(1, events);
+                StringAssert.Contains(events[0], "backend=SymCrypt; outcome=success");
+                Assert.AreEqual(1, key.SignAttempts);
+                Assert.AreEqual(1, key.PrivateExports);
+                Assert.IsTrue(associatedKey.VerifyData(data, signature));
+                WriteSignatureEvidence(fixture.Certificate, data, signature, algorithm + (ncryptError ? "-ncrypt" : "-pnse"));
             }
         }
 
         [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
-        public void SigningObserverCannotChangeNativeSelection(bool observerThrows)
+        public void SigningLoggerCannotChangeNativeSelection(bool loggerThrows)
         {
             // Arrange
             var events = new List<string>();
-            Action<string, int> previousObserver = MlDsaSigningDiagnostics.Observer;
-            MlDsaSigningDiagnostics.Observer = (stage, error) =>
+            var logger = Substitute.For<ILoggerAdapter>();
+            logger.When(log => log.Log(LogLevel.Info, Arg.Any<string>(), Arg.Any<string>())).Do(call =>
             {
-                events.Add(stage);
-                if (observerThrows)
+                events.Add(call.ArgAt<string>(2));
+                if (loggerThrows)
                 {
                     throw new PlatformNotSupportedException("A diagnostic must not trigger fallback.");
                 }
-            };
-            try
+            });
+            using (var key = new PolicyTestKey())
             {
-                using (var key = new PolicyTestKey())
-                {
-                    byte[] data = Encoding.ASCII.GetBytes("header.payload");
+                byte[] data = Encoding.ASCII.GetBytes("header.payload");
 
-                    // Act
-                    byte[] signature = MlDsaCertificateSigner.Sign(key, key.ExportMLDsaPublicKey(), data);
+                // Act
+                byte[] signature = MlDsaCertificateSigner.Sign(key, key.ExportMLDsaPublicKey(), data, logger);
 
-                    // Assert
-                    CollectionAssert.AreEqual(new[] { "NativeSigning", "Native" }, events);
-                    Assert.HasCount(MLDsaAlgorithm.MLDsa44.SignatureSizeInBytes, signature);
-                    Assert.AreEqual(0, key.PrivateExports);
-                    Assert.AreEqual(1, key.SignAttempts);
-                }
-            }
-            finally
-            {
-                MlDsaSigningDiagnostics.Observer = previousObserver;
+                // Assert
+                CollectionAssert.AreEqual(new[] { "ML-DSA signing backend=Native; outcome=success; nativeHResult=0x00000000" }, events);
+                Assert.HasCount(MLDsaAlgorithm.MLDsa44.SignatureSizeInBytes, signature);
+                Assert.AreEqual(0, key.PrivateExports);
+                Assert.AreEqual(1, key.SignAttempts);
             }
         }
 
@@ -340,14 +333,22 @@ namespace Microsoft.Identity.Test.Unit
         public void OtherProviderErrorsNeverExportOrRetry(int error)
         {
             // Arrange
+            string diagnostic = null;
+            var logger = Substitute.For<ILoggerAdapter>();
+            logger.When(log => log.Log(LogLevel.Info, Arg.Any<string>(), Arg.Any<string>())).Do(call =>
+            {
+                diagnostic = call.ArgAt<string>(2);
+                throw new PlatformNotSupportedException("A diagnostic must not replace the provider failure.");
+            });
             using (var key = new PolicyTestKey(new CryptographicException(error)))
             {
                 // Act
                 CryptographicException exception = Assert.ThrowsExactly<CryptographicException>(() =>
-                    MlDsaCertificateSigner.Sign(key, key.ExportMLDsaPublicKey(), new byte[] { 1 }));
+                    MlDsaCertificateSigner.Sign(key, key.ExportMLDsaPublicKey(), new byte[] { 1 }, logger));
 
                 // Assert
                 Assert.AreEqual(error, exception.HResult);
+                Assert.AreEqual($"ML-DSA signing backend=Native; outcome=failure; nativeHResult=0x{error:X8}", diagnostic);
                 Assert.AreEqual(1, key.SignAttempts);
                 Assert.AreEqual(0, key.PrivateExports);
             }
@@ -365,15 +366,23 @@ namespace Microsoft.Identity.Test.Unit
             var nativeFailure = new PlatformNotSupportedException("Injected capability failure.");
             Exception exportFailure = unsupportedExport ? new NotSupportedException("SENSITIVE_PROVIDER_MESSAGE") :
                 new CryptographicException("SENSITIVE_PROVIDER_MESSAGE");
+            string diagnostic = null;
+            var logger = Substitute.For<ILoggerAdapter>();
+            logger.When(log => log.Log(LogLevel.Info, Arg.Any<string>(), Arg.Any<string>())).Do(call =>
+            {
+                diagnostic = call.ArgAt<string>(2);
+                throw new Exception("A diagnostic must not replace either signing failure.");
+            });
             using (var key = new PolicyTestKey(nativeFailure, exportFailure))
             {
                 // Act
                 CryptographicException error = Assert.ThrowsExactly<CryptographicException>(() =>
-                    MlDsaCertificateSigner.Sign(key, key.ExportMLDsaPublicKey(), new byte[] { 1 }));
+                    MlDsaCertificateSigner.Sign(key, key.ExportMLDsaPublicKey(), new byte[] { 1 }, logger));
 
                 // Assert
                 var causes = (AggregateException)error.InnerException;
                 Assert.AreSame(nativeFailure, causes.InnerExceptions[0]);
+                Assert.AreEqual($"ML-DSA signing backend=SymCrypt; outcome=failure; nativeHResult=0x{nativeFailure.HResult:X8}", diagnostic);
                 Assert.AreSame(exportFailure, causes.InnerExceptions[1].InnerException);
                 Assert.AreEqual("mldsa_symcrypt_export", ((MsalClientException)causes.InnerExceptions[1]).ErrorCode);
                 StringAssert.Contains(error.Message, "private-key export");

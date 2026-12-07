@@ -135,9 +135,9 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return signature;
         }
 
-        internal static byte[] SignWithMlDsaPrivateKey(string message, X509Certificate2 certificate, string algorithm)
+        public virtual byte[] SignWithMlDsaPrivateKey(string message, X509Certificate2 certificate, string algorithm)
         {
-            return MlDsaCertificateSigner.Sign(message, certificate, algorithm);
+            return MlDsaCertificateSigner.Sign(message, certificate, algorithm, Logger);
         }
 
         /// <remarks>RSA signing shared by application assertions and the RS256 device-authentication protocol.</remarks>

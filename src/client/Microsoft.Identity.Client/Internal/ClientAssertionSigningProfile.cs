@@ -73,7 +73,7 @@ namespace Microsoft.Identity.Client.Internal
             }
 
             return new ClientAssertionSigningProfile(algorithm,
-                (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, algorithm));
+                (crypto, message, cert) => crypto.SignWithMlDsaPrivateKey(message, cert, algorithm));
         }
 
         private static ClientAssertionSigningProfile ResolveEc(X509Certificate2 certificate)

@@ -15,6 +15,13 @@ internal static class SymCryptSignatureVerifier
 {
     internal static bool Verify(X509Certificate2 certificate, byte[] input, byte[] signature)
     {
+#if NET462
+        // net462 has no SymCrypt implementation. Package tests also verify its signatures with OpenSSL.
+#pragma warning disable SYSLIB5006
+        using (MLDsa key = certificate.GetMLDsaPublicKey())
+        { return key is not null && key.VerifyData(input, signature); }
+#pragma warning restore SYSLIB5006
+#else
         int parameters = certificate.PublicKey.Oid.Value switch
         {
             "2.16.840.1.101.3.4.3.17" => 1,
@@ -66,6 +73,7 @@ internal static class SymCryptSignatureVerifier
             finally { NativeLibrary.Free(module); }
 #endif
         }
+#endif
     }
 
 #if NETFRAMEWORK
