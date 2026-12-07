@@ -145,7 +145,7 @@ steps:
   inputs:
     command: 'test'
     projects: 'tests/Microsoft.Identity.Test.Unit/Microsoft.Identity.Test.Unit.csproj'
-    arguments: '--configuration ${{ parameters.BuildConfiguration }} --framework net8.0 --filter "FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests"'
+    arguments: '--configuration ${{ parameters.BuildConfiguration }} --framework net8.0 --filter "FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests"'
 
 - task: CmdLine@2
   displayName: 'Clear local NuGet cache'
@@ -160,7 +160,7 @@ steps:
     arguments: >
       --configuration ${{ parameters.BuildConfiguration }}
       --framework net10.0
-      --filter "FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests"
+      --filter "FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests"
 
 - task: DotNetCoreCLI@2
   displayName: 'Wotnet workload restore'

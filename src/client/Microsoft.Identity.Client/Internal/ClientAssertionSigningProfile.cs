@@ -16,6 +16,9 @@ namespace Microsoft.Identity.Client.Internal
     {
         private const string RsaPublicKeyOid = "1.2.840.113549.1.1.1"; // rsaEncryption (RSA public key).
         private const string EcPublicKeyOid = "1.2.840.10045.2.1"; // id-ecPublicKey (elliptic-curve public key).
+        private const string MlDsa44PublicKeyOid = "2.16.840.1.101.3.4.3.17";
+        private const string MlDsa65PublicKeyOid = "2.16.840.1.101.3.4.3.18";
+        private const string MlDsa87PublicKeyOid = "2.16.840.1.101.3.4.3.19";
         private const string P256CurveOid = "1.2.840.10045.3.1.7";
         private const string P384CurveOid = "1.3.132.0.34";
         private const string P521CurveOid = "1.3.132.0.35";
@@ -41,6 +44,12 @@ namespace Microsoft.Identity.Client.Internal
             {
                 RsaPublicKeyOid => RsaSigningProfile.Resolve(useRsaPssAndSha256Thumbprint),
                 EcPublicKeyOid => ResolveEc(certificate),
+                MlDsa44PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-44",
+                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-44")),
+                MlDsa65PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-65",
+                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-65")),
+                MlDsa87PublicKeyOid => new ClientAssertionSigningProfile("ML-DSA-87",
+                    (_, message, cert) => CommonCryptographyManager.SignWithMlDsaPrivateKey(message, cert, "ML-DSA-87")),
                 _ => throw new MsalClientException(
                     MsalError.InvalidClientAssertion,
                     "The certificate key algorithm is not supported for client assertions.")
