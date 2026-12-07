@@ -472,7 +472,25 @@ namespace Microsoft.Identity.Client
             FilterTokensByScopes(accessTokens, requestParams);
             accessTokens = await FilterTokensByEnvironmentAsync(accessTokens, requestParams).ConfigureAwait(false);
             FilterTokensByClientId(accessTokens);
+
+            List<MsalAccessTokenCacheItem> legacyCandidates =
+                accessTokens.Any(item => HasCallerSdkComponent(item.AdditionalCacheKeyComponents)) ?
+                    new List<MsalAccessTokenCacheItem>(accessTokens) :
+                    null;
+
             FilterTokensByAdditionalKeyComponents(accessTokens, requestParams);
+
+            if (accessTokens.Count == 0 && legacyCandidates != null)
+            {
+                // Tier 2: tokens written by older library versions that keyed on caller SDK telemetry.
+                accessTokens = FilterLegacyCallerSdkKeyedTokens(legacyCandidates, requestParams);
+
+                if (accessTokens.Count > 1)
+                {
+                    logger.Warning("[FindAccessTokenAsync] Multiple legacy telemetry-keyed tokens match; treating as cache miss. ");
+                    return null;
+                }
+            }
 
             CacheRefreshReason cacheInfoTelemetry = CacheRefreshReason.NotApplicable;
 
@@ -526,6 +544,50 @@ namespace Microsoft.Identity.Client
             {
                 requestParams.RequestContext.Logger.Verbose(() => "No tokens found that match the additional key components filter. ");
             }
+        }
+
+        private static List<MsalAccessTokenCacheItem> FilterLegacyCallerSdkKeyedTokens(
+            List<MsalAccessTokenCacheItem> accessTokens,
+            AuthenticationRequestParameters requestParams)
+        {
+            IDictionary<string, string> requestComponents = WithoutCallerSdkComponents(requestParams.CacheKeyComponents);
+
+            return accessTokens.FilterWithLogging(item =>
+                HasCallerSdkComponent(item.AdditionalCacheKeyComponents) &&
+                CollectionHelpers.AreDictionariesEqual(WithoutCallerSdkComponents(item.AdditionalCacheKeyComponents), requestComponents),
+                requestParams.RequestContext.Logger,
+                "Filtering legacy tokens keyed on caller SDK telemetry",
+                updateOriginalCollection: false);
+        }
+
+        // Caller SDK keys are the same ones stripped from request cache key components in RequestBase.
+        private static bool IsCallerSdkComponent(string key)
+        {
+            return string.Equals(key, Constants.CallerSdkIdKey, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(key, Constants.CallerSdkVersionKey, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool HasCallerSdkComponent(IDictionary<string, string> components)
+        {
+            return components != null && components.Keys.Any(IsCallerSdkComponent);
+        }
+
+        private static IDictionary<string, string> WithoutCallerSdkComponents(IDictionary<string, string> components)
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            if (components != null)
+            {
+                foreach (var kvp in components)
+                {
+                    if (!IsCallerSdkComponent(kvp.Key))
+                    {
+                        result[kvp.Key] = kvp.Value;
+                    }
+                }
+            }
+
+            return result;
         }
 
         private static void FilterTokensByScopes(
