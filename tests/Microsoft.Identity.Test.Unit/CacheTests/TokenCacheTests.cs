@@ -9,6 +9,8 @@ using Castle.Core.Internal;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.ApiConfig.Parameters;
 using Microsoft.Identity.Client.AppConfig;
+using Microsoft.Identity.Client.AuthScheme;
+using Microsoft.Identity.Client.AuthScheme.Bearer;
 using Microsoft.Identity.Client.Cache;
 using Microsoft.Identity.Client.Cache.Items;
 using Microsoft.Identity.Client.Core;
@@ -210,10 +212,46 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [DataRow(BridgeFlow.Obo, "x0:tel0:othertenant", null, null)]
         [DataRow(BridgeFlow.Silent, "x0:tel0:otheruser", null, null)]
         [DataRow(BridgeFlow.Silent, "x0:tel0:othertenant", null, null)]
+        [DataRow(BridgeFlow.Obo, "x:TELMIXED", null, "x")]
+        [DataRow(BridgeFlow.LongRunningObo, "x:TELMIXED", null, "x")]
+        [DataRow(BridgeFlow.Silent, "x:TELMIXED", null, "x")]
+        [DataRow(BridgeFlow.Obo, "x:A+TELMIXED", "A", "x")]
+        [DataRow(BridgeFlow.Obo, "x:tel0", "TELMIXED", "x")]
+        [DataRow(BridgeFlow.Obo, "x:A+tel0", "A+TELMIXED", "x")]
+        [DataRow(BridgeFlow.Obo, "x:AMixedKey+tel0", "A", null)]
+        [DataRow(BridgeFlow.Obo, "x:AMixedValue+tel0", "A", null)]
+        [DataRow(BridgeFlow.Obo, "x:AMixedKey+TELMIXED", "A", null)]
+        [DataRow(BridgeFlow.Obo, "plain:|x0:tel0", "A", null)]
+        [DataRow(BridgeFlow.LongRunningObo, "plain:|x0:tel0", "A", null)]
+        [DataRow(BridgeFlow.Obo, "plain:|x0:TELMIXED|Atel:A+tel0", "A+B", null)]
         public Task Bridge_TelemetryTolerant_ReadsLegacyTelemetryKeyedTokensAsync(
             BridgeFlow flow, string seeds, string request, string expected)
         {
             return AssertBridgeLookupAsync(flow, seeds, request, expected);
+        }
+
+        [DataTestMethod]
+        [DataRow("plain:", null, null)]
+        [DataRow("x0:tel0", null, null)]
+        [DataRow("x0:TELMIXED", null, null)]
+        [DataRow("plain:|x0:tel0|Atel:A+tel0", null, null)]
+        [DataRow("plain:|x0:tel0|Atel:A+tel0", "A", null)]
+        [DataRow("xp:tel0:pop", null, "xp")]
+        [DataRow("xp:tel0:pop|x0:tel0|plain:", null, "xp")]
+        [DataRow("xp:A+tel0:pop|Atel:A+tel0", "A", "xp")]
+        [DataRow("xp:tel0:pop", "A", null)]
+        [DataRow("xp:A+tel0:pop", null, null)]
+        public Task Bridge_TelemetryTolerant_PopRequest_NeverMatchesBearerTokensAsync(string seeds, string request, string expected)
+        {
+            return AssertBridgeLookupAsync(BridgeFlow.Obo, seeds, request, expected, pop: true);
+        }
+
+        [DataTestMethod]
+        [DataRow("xp:tel0:pop", null)]
+        [DataRow("xp:A+tel0:pop", "A")]
+        public Task Bridge_TelemetryTolerant_BearerRequest_NeverMatchesPopTokensAsync(string seeds, string request)
+        {
+            return AssertBridgeLookupAsync(BridgeFlow.Obo, seeds, request, expected: null);
         }
 
         [TestMethod]
@@ -239,31 +277,6 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 Assert.IsNull(result);
                 Assert.IsTrue(warnings.Any(w => w.Contains("Multiple legacy telemetry-keyed tokens match")));
             }
-        }
-
-        [TestMethod]
-        public void CallerSdkOnlyComponents_ProduceSameKeyAsNone()
-        {
-            // Arrange: request components after caller SDK telemetry is stripped.
-            var stripped = new SortedList<string, string>
-            {
-                { Constants.CallerSdkIdKey, "IdWeb_1" },
-                { Constants.CallerSdkVersionKey, "4.9.0.0" }
-            };
-            stripped.Remove(Constants.CallerSdkIdKey);
-            stripped.Remove(Constants.CallerSdkVersionKey);
-
-            // Act
-            var strippedItem = CreateBridgeItem("secret", stripped);
-            var plainItem = CreateBridgeItem("secret", null);
-
-            // Assert
-            Assert.AreEqual(
-                CacheKeyFactory.GetAppTokenCacheItemKey(TestConstants.ClientId, TestConstants.Utid, null, null),
-                CacheKeyFactory.GetAppTokenCacheItemKey(TestConstants.ClientId, TestConstants.Utid, null, stripped));
-            Assert.AreEqual(plainItem.CacheKey, strippedItem.CacheKey);
-            Assert.AreEqual(plainItem.CredentialType, strippedItem.CredentialType);
-            Assert.IsNull(strippedItem.AdditionalCacheKeyComponents);
         }
 
         [TestMethod]
@@ -310,13 +323,13 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             }
         }
 
-        private async Task AssertBridgeLookupAsync(BridgeFlow flow, string seeds, string request, string expected)
+        private async Task AssertBridgeLookupAsync(BridgeFlow flow, string seeds, string request, string expected, bool pop = false)
         {
             using (var harness = CreateTestHarness())
             {
                 // Arrange
                 ITokenCacheInternal cache = CreateBridgeCache(harness, flow, seeds);
-                var requestParams = CreateBridgeRequest(harness, cache, flow, request);
+                var requestParams = CreateBridgeRequest(harness, cache, flow, request, pop);
 
                 // Act / Assert
                 if (expected == BridgeMmt)
@@ -336,7 +349,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         /// <summary>
         /// Seeds are separated by '|'. Each seed is "secret:components[:modifier]", where components are
         /// '+'-separated tokens (see <see cref="BridgeComponents"/>) and the modifier is one of
-        /// extrascope, expired, otheruser or othertenant.
+        /// extrascope, expired, otheruser, othertenant or pop (a PoP token bound to <see cref="BridgePopKeyId"/>).
         /// </summary>
         private ITokenCacheInternal CreateBridgeCache(MockHttpAndServiceBundle harness, BridgeFlow flow, string seeds)
         {
@@ -369,7 +382,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                     tenantId,
                     homeAccountId,
                     oboCacheKey,
-                    expired: modifier == "expired"));
+                    expired: modifier == "expired",
+                    pop: modifier == "pop"));
             }
 
             return cache;
@@ -382,7 +396,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             string tenantId = TestConstants.Utid,
             string homeAccountId = null,
             string oboCacheKey = null,
-            bool expired = false)
+            bool expired = false,
+            bool pop = false)
         {
             DateTimeOffset expiresOn = expired ? DateTimeOffset.UtcNow.AddMinutes(-5) : DateTimeOffset.UtcNow.AddHours(1);
 
@@ -397,12 +412,14 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 expiresOn,
                 _clientInfo,
                 homeAccountId ?? _homeAccountId,
+                keyId: pop ? BridgePopKeyId : null,
+                tokenType: pop ? BridgePopAuthenticationOperation.PopTokenType : StorageJsonValues.TokenTypeBearer,
                 oboCacheKey: oboCacheKey,
                 cacheKeyComponents: components);
         }
 
         private AuthenticationRequestParameters CreateBridgeRequest(
-            MockHttpAndServiceBundle harness, ITokenCacheInternal cache, BridgeFlow flow, string request)
+            MockHttpAndServiceBundle harness, ITokenCacheInternal cache, BridgeFlow flow, string request, bool pop = false)
         {
             ApiEvent.ApiIds apiId = flow switch
             {
@@ -417,7 +434,10 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 new AcquireTokenCommonParameters
                 {
                     Scopes = TestConstants.s_scope,
-                    ApiId = apiId
+                    ApiId = apiId,
+                    AuthenticationOperation = pop ?
+                        new BridgePopAuthenticationOperation() :
+                        new BearerAuthenticationOperation()
                 },
                 new RequestContext(harness.ServiceBundle, Guid.NewGuid(), null)
                 {
@@ -444,7 +464,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
         /// <summary>
         /// Tokens: A = extra_client_assertion_claims:A, A' = extra_client_assertion_claims:B, B = custom-component:B,
-        /// tel0 / tel1 = caller SDK telemetry written by an older / newer caller version.
+        /// tel0 / tel1 = caller SDK telemetry written by an older / newer caller version,
+        /// TELMIXED = caller SDK telemetry with mixed-case keys and values,
+        /// AMixedKey / AMixedValue = component A with a mixed-case key / value (a different real component).
         /// </summary>
         private static SortedList<string, string> BridgeComponents(string spec)
         {
@@ -471,6 +493,16 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                         components.Add(Constants.CallerSdkIdKey, "IdWeb_1");
                         components.Add(Constants.CallerSdkVersionKey, "4.9.0.0");
                         break;
+                    case "TELMIXED":
+                        components.Add("CALLER-SDK-ID", "IDWeb_1");
+                        components.Add("Caller-Sdk-Ver", "4.9.0.0-Preview");
+                        break;
+                    case "AMixedKey":
+                        components.Add("Extra_Client_Assertion_Claims", "A");
+                        break;
+                    case "AMixedValue":
+                        components.Add("extra_client_assertion_claims", "a");
+                        break;
                     case "tel1":
                         components.Add(Constants.CallerSdkIdKey, "IdWeb_1");
                         components.Add(Constants.CallerSdkVersionKey, "4.9.1.0");
@@ -481,6 +513,30 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             }
 
             return components;
+        }
+
+        private const string BridgePopKeyId = "bridge-pop-kid";
+
+        private sealed class BridgePopAuthenticationOperation : IAuthenticationOperation
+        {
+            public const string PopTokenType = "pop";
+
+            public int TelemetryTokenType => 2;
+
+            public string AuthorizationHeaderPrefix => "PoP";
+
+            public string KeyId => BridgePopKeyId;
+
+            public string AccessTokenType => PopTokenType;
+
+            public IReadOnlyDictionary<string, string> GetTokenRequestParams()
+            {
+                return new Dictionary<string, string>();
+            }
+
+            public void FormatResult(AuthenticationResult authenticationResult)
+            {
+            }
         }
 
         #endregion

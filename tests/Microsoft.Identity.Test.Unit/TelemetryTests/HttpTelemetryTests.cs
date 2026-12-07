@@ -587,6 +587,73 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow("CALLER-SDK-ID", "CALLER-SDK-VER")]
+        [DataRow("Caller-Sdk-Id", "caller-SDK-ver")]
+        public async Task CallerSdk_MixedCaseKeysAndValues_NotInCacheKey_ClientCredentialsAsync(string idKey, string versionKey)
+        {
+            using (_harness = CreateTestHarness())
+            {
+                // Arrange
+                _harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
+                var cca = CreateTenantedConfidentialClientApp();
+                var suggestedCacheKeys = new List<string>();
+                cca.AppTokenCache.SetBeforeAccess(args => suggestedCacheKeys.Add(args.SuggestedCacheKey));
+                var mixedCaseTelemetry = new Dictionary<string, (string, bool)>
+                {
+                    { idKey, ("IDWeb_Mixed", true) },
+                    { versionKey, ("4.9.1.0-Preview", true) }
+                };
+
+                // Act
+                var first = await cca.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithExtraQueryParameters(mixedCaseTelemetry)
+                    .ExecuteAsync().ConfigureAwait(false);
+                var second = await cca.AcquireTokenForClient(TestConstants.s_scope)
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, second.AuthenticationResultMetadata.TokenSource);
+                AssertSinglePlainAccessToken(cca.AppTokenCacheInternal);
+                string plainPartitionKey = CacheKeyFactory.GetAppTokenCacheItemKey(TestConstants.ClientId, TestConstants.Utid, null);
+                Assert.IsTrue(suggestedCacheKeys.Count >= 2);
+                Assert.IsTrue(suggestedCacheKeys.All(key => key == plainPartitionKey), string.Join(", ", suggestedCacheKeys));
+            }
+        }
+
+        [TestMethod]
+        public async Task CallerSdk_MixedCaseKeysAndValues_NotInCacheKey_OboAsync()
+        {
+            using (_harness = CreateTestHarness())
+            {
+                // Arrange
+                _harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
+                var cca = CreateTenantedConfidentialClientApp();
+                var userAssertion = new UserAssertion(TestConstants.DefaultAccessToken);
+                var mixedCaseTelemetry = new Dictionary<string, (string, bool)>
+                {
+                    { "Caller-SDK-Id", ("IDWeb_Mixed", true) },
+                    { "CALLER-sdk-VER", ("4.9.1.0-Preview", true) }
+                };
+
+                // Act
+                var first = await cca.AcquireTokenOnBehalfOf(TestConstants.s_scope, userAssertion)
+                    .WithExtraQueryParameters(mixedCaseTelemetry)
+                    .ExecuteAsync().ConfigureAwait(false);
+                var second = await cca.AcquireTokenOnBehalfOf(TestConstants.s_scope, userAssertion)
+                    .WithExtraQueryParameters(CallerSdkParameters(true))
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, second.AuthenticationResultMetadata.TokenSource);
+                AssertSinglePlainAccessToken(cca.UserTokenCacheInternal);
+            }
+        }
+
         [TestMethod]
         public async Task CallerSdk_WithCustomComponent_DownstreamApiShapeAsync()
         {
