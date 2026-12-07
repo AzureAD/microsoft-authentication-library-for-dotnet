@@ -25,6 +25,7 @@ namespace Microsoft.Identity.Test.LabInfrastructure
         public const string AppPCAClient = "App-PCAClient-Config";
         public const string AppAdfsNativeClient = "App-AdfsNativeClient-Config";
         public const string AppWebApi = "App-WebApi-Config";
+        public const string AppOBOService = "MSAL-APP-TodoListService-JSON";
         //  - More specific test scenarios, edge cases, etc.
         public const string B2CAppIdLabsAppB2C = "MSAL-App-B2C-JSON";
         public const string ArlAppIdLabsApp = "MSAL-App-Arlington-JSON";
