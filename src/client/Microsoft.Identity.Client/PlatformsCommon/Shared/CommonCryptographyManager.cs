@@ -24,6 +24,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         private const int MaxTokenLength = 65536;
         private static readonly ConcurrentDictionary<string, RSA> s_certificateToRsaMap = new ConcurrentDictionary<string, RSA>();
         private static readonly int s_maximumMapSize = 1000;
+        private readonly MlDsaCertificateSigner _mlDsaSigner = new MlDsaCertificateSigner();
 
         protected ILoggerAdapter Logger { get; }
 
@@ -74,8 +75,23 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
         }
 
-        public virtual string CreateClientAssertion(
-            string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims)
+        public string CreateClientAssertion(
+            string payload, X509Certificate2 certificate, bool sendX5C, bool useRsaPssAndSha256Thumbprint)
+        {
+            ClientAssertionSigningProfile profile = ClientAssertionSigningProfile.Resolve(certificate, useRsaPssAndSha256Thumbprint);
+            try
+            {
+                return CreateSignedAssertion(payload, certificate, profile, sendX5C);
+            }
+            catch (CryptographicException) when (profile.RsaPadding == RSASignaturePadding.Pss)
+            {
+                // Preserve the released RSA compatibility retry; rebuild the header/input, not the payload.
+                return CreateSignedAssertion(payload, certificate, ClientAssertionSigningProfile.LegacyRsa, sendX5C);
+            }
+        }
+
+        private string CreateSignedAssertion(
+            string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, bool sendX5C)
         {
             string encodedHeader;
             using (var stream = new MemoryStream())
@@ -84,9 +100,12 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 {
                     writer.WriteStartObject();
                     writer.WriteString("alg", signingProfile.Algorithm);
-                    foreach (var header in headerClaims)
+                    writer.WriteString("typ", "JWT");
+                    writer.WriteString(signingProfile.UseSha256Thumbprint ? "x5t#S256" : "x5t",
+                        ComputeThumbprint(certificate, signingProfile.UseSha256Thumbprint));
+                    if (sendX5C)
                     {
-                        writer.WriteString(header.Key, (string)header.Value);
+                        writer.WriteString("x5c", Convert.ToBase64String(certificate.RawData));
                     }
                     writer.WriteEndObject();
                 }
@@ -100,8 +119,45 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 throw new MsalClientException(MsalError.EncodedTokenTooLong);
             }
 
-            byte[] signature = signingProfile.SignData(this, token, certificate);
+            byte[] signature = SignClientAssertionInput(token, certificate, signingProfile);
             return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
+        }
+
+        internal virtual byte[] SignClientAssertionInput(
+            string input, X509Certificate2 certificate, ClientAssertionSigningProfile profile)
+        {
+            if (profile.RsaPadding is not null)
+            {
+                return SignWithRsa(input, certificate, profile.RsaPadding);
+            }
+            if (profile.SignatureSize != 0)
+            {
+                return SignWithEcdsaCertificate(input, certificate, profile.HashAlgorithm, profile.SignatureSize);
+            }
+            return _mlDsaSigner.SignCertificate(input, certificate, profile.Algorithm, Logger);
+        }
+
+        private static string ComputeThumbprint(X509Certificate2 certificate, bool useSha256)
+        {
+            try
+            {
+                if (!useSha256)
+                {
+                    return Base64UrlHelpers.Encode(certificate.GetCertHash());
+                }
+#if NET8_0_OR_GREATER
+                return Base64UrlHelpers.Encode(certificate.GetCertHash(HashAlgorithmName.SHA256));
+#else
+                using (var hasher = SHA256.Create())
+                {
+                    return Base64UrlHelpers.Encode(hasher.ComputeHash(certificate.RawData));
+                }
+#endif
+            }
+            catch (CryptographicException ex)
+            {
+                throw new MsalClientException(MsalError.CryptographicError, MsalErrorMessage.CryptographicError, ex);
+            }
         }
 
         internal static byte[] SignWithEcdsaCertificate(
@@ -136,7 +192,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         }
 
         /// <remarks>RSA signing shared by application assertions and the RS256 device-authentication protocol.</remarks>
-        public virtual byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
+        public virtual byte[] SignWithRsa(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
         {
             // MSAL used to check min key size by looking at certificate.GetRSAPublicKey().KeySize
             // but this causes sporadic failures in the crypto stack. Rely on AAD to perform key size validations.

@@ -4,6 +4,11 @@ trigger:
     include:
     - 'main'
 pr: none
+parameters:
+- name: mldsaE2ECredentialSource
+  type: string
+  default: store
+  values: [store, secureFile]
 variables:
   BuildPlatform: 'any cpu'
   BuildConfiguration: 'Release'
@@ -12,3 +17,5 @@ variables:
 #BUILD PHASE 
 stages:
 - template: template-build-and-run-all-tests.yaml
+  parameters:
+    mldsaE2ECredentialSource: ${{ parameters.mldsaE2ECredentialSource }}

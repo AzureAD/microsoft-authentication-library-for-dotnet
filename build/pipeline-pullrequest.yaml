@@ -1,6 +1,11 @@
 
 # Do not run on CI
 trigger: none
+parameters:
+- name: mldsaE2ECredentialSource
+  type: string
+  default: store
+  values: [store, secureFile]
 
 pr:
   autoCancel: false
@@ -34,6 +39,8 @@ variables:
 
 stages:
 - template: template-build-and-run-all-tests.yaml
+  parameters:
+    mldsaE2ECredentialSource: ${{ parameters.mldsaE2ECredentialSource }}
 
 # Nightly IdWeb integration -- runs only when RunIdWebIntegration='true'.
 # See template-idweb-against-msal.yaml for the stage definition + condition.
