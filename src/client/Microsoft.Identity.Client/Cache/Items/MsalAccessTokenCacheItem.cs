@@ -222,9 +222,19 @@ namespace Microsoft.Identity.Client.Cache.Items
 
         internal string ToLogString(bool piiEnabled = false)
         {
+            string environment = Environment;
+            if (!piiEnabled && environment is not null &&
+                (environment.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 environment.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+            {
+                environment = Uri.TryCreate(environment, UriKind.Absolute, out Uri authorityUri)
+                    ? authorityUri.Host
+                    : "[redacted]";
+            }
+
             return MsalCacheKeys.GetCredentialKey(
                 piiEnabled ? HomeAccountId : HomeAccountId?.GetHashCode().ToString(),
-                Environment,
+                environment,
                 _credentialDescriptor,
                 ClientId,
                 TenantId,

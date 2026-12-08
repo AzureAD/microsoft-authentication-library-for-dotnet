@@ -52,18 +52,25 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        public void AccessTokenLogString_UriEnvironment_LogsFullAuthority()
+        [DataRow("https://identity.example/realm-a?user=private", "identity.example")]
+        [DataRow("https://identity.example:8443/realm-b?user=private", "identity.example")]
+        [DataRow("identity.example", "identity.example")]
+        [DataRow("https://[invalid/realm?user=private", "[redacted]")]
+        public void AccessTokenLogString_WithoutPii_LogsOnlyEnvironmentHost(string environment, string expectedHost)
         {
             // Arrange
             var item = new MsalAccessTokenCacheItem(
-                "https://identity.example/realm-a", "clientId", "api", "", "secret",
+                environment, "clientId", "api", "", "secret",
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddHours(1), null, null);
 
             // Act
             string withoutPii = item.ToLogString(piiEnabled: false);
+            string withPii = item.ToLogString(piiEnabled: true);
 
             // Assert
-            Assert.AreEqual("-https://identity.example/realm%2Da-accesstoken-clientid--api", withoutPii);
+            Assert.AreEqual($"-{expectedHost}-accesstoken-clientid--api", withoutPii);
+            Assert.AreEqual(item.CacheKey, withPii);
+            Assert.AreEqual(environment, item.Environment);
         }
 
         [TestMethod]
