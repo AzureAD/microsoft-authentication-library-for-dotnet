@@ -17,7 +17,7 @@ using Microsoft.Identity.Test.Unit;
 namespace Microsoft.Identity.Test.Performance
 {
     /// <summary>
-    /// Specifically used to test <c>SignWithCertificate</c> method 
+    /// Specifically used to test <c>SignWithRsa</c> method
     /// </summary>
     public class CryptoManagerTests
     {

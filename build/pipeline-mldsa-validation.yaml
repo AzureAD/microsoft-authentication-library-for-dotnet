@@ -1,0 +1,13 @@
+# Optional manual entry point; normal PR/main CI uses the same stage templates.
+trigger: none
+pr: none
+parameters:
+- name: mldsaE2ECredentialSource
+  type: string
+  default: store
+  values: [store, secureFile]
+# Enablement comes from definition variables, like normal PR/main CI.
+stages:
+- template: mldsa/template-mldsa-stages.yaml
+  parameters:
+    mldsaE2ECredentialSource: ${{ parameters.mldsaE2ECredentialSource }}

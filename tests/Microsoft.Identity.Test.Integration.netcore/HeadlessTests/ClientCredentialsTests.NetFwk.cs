@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.ConstrainedExecution;
 using System.Security.Cryptography;
@@ -105,6 +106,96 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         {
             runOn.AssertFramework();
             await RunClientCredsAsync(cloud, CredentialType.Cert, useAppIdUri).ConfigureAwait(false);
+        }
+
+        [TestMethod]
+        public async Task WithEcdsaCertificate_TestAsync()
+        {
+            // Arrange
+            string clientId = Environment.GetEnvironmentVariable("MSAL_ECDSA_E2E_CLIENT_ID");
+            string tenantId = Environment.GetEnvironmentVariable("MSAL_ECDSA_E2E_TENANT_ID");
+            string certificatePath = Environment.GetEnvironmentVariable("MSAL_ECDSA_E2E_CERTIFICATE_PATH");
+            string certificatePassword = Environment.GetEnvironmentVariable("MSAL_ECDSA_E2E_CERTIFICATE_PASSWORD");
+            if (new[] { clientId, tenantId, certificatePath, certificatePassword }.All(string.IsNullOrEmpty))
+            {
+                Assert.Inconclusive("Provision the MSAL_ECDSA_E2E_* settings to run the live P-256 certificate test.");
+            }
+
+            Assert.IsTrue(Guid.TryParse(clientId, out _), "Set MSAL_ECDSA_E2E_CLIENT_ID to the registered application's ID.");
+            Assert.IsTrue(Guid.TryParse(tenantId, out _), "Set MSAL_ECDSA_E2E_TENANT_ID to the application's tenant ID.");
+            Assert.IsTrue(File.Exists(certificatePath), "Set MSAL_ECDSA_E2E_CERTIFICATE_PATH to the provisioned PFX.");
+            Assert.IsFalse(string.IsNullOrEmpty(certificatePassword), "Set MSAL_ECDSA_E2E_CERTIFICATE_PASSWORD.");
+
+#if NET9_0_OR_GREATER
+            using var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                certificatePath, certificatePassword, X509KeyStorageFlags.EphemeralKeySet);
+#else
+            using var certificate = new X509Certificate2(certificatePath, certificatePassword, X509KeyStorageFlags.EphemeralKeySet);
+#endif
+            Assert.IsTrue(certificate.HasPrivateKey, "The provisioned certificate must have its private key.");
+            using ECDsa publicKey = certificate.GetECDsaPublicKey();
+            Assert.IsNotNull(publicKey, "The provisioned certificate must have an EC subject key.");
+            // Legacy CNG exports can omit the curve OID; inspect the certificate's named-curve parameters.
+            CollectionAssert.AreEqual(
+                new byte[] { 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07 },
+                certificate.PublicKey.EncodedParameters.RawData,
+                "This live test requires P-256 (1.2.840.10045.3.1.7).");
+
+            var app = ConfidentialClientApplicationBuilder.Create(clientId)
+                .WithAuthority(AzureCloudInstance.AzurePublic, tenantId)
+                .WithInstanceDiscovery(false)
+                .WithCertificate(certificate)
+                .Build();
+            int assertionChecks = 0;
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+            // Act
+            var result = await app.AcquireTokenForClient(s_keyvaultScope)
+                .OnBeforeTokenRequest(data =>
+                {
+                    Assert.IsTrue(data.BodyParameters.TryGetValue("client_assertion", out string assertion));
+                    string[] parts = assertion.Split('.');
+                    Assert.HasCount(3, parts);
+                    using var header = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(parts[0]));
+                    Assert.AreEqual("ES256", header.RootElement.GetProperty("alg").GetString());
+                    Assert.AreEqual(
+                        Base64UrlHelpers.Encode(certificate.GetCertHash(HashAlgorithmName.SHA256)),
+                        header.RootElement.GetProperty("x5t#S256").GetString());
+                    Assert.IsFalse(header.RootElement.TryGetProperty("x5t", out _));
+                    Assert.IsFalse(header.RootElement.TryGetProperty("x5c", out _),
+                        "This test authenticates with a registered public certificate, not SNI.");
+
+                    byte[] signature = Base64UrlHelpers.DecodeBytes(parts[2]);
+                    Assert.HasCount(64, signature);
+                    Assert.IsTrue(publicKey.VerifyData(
+                        Encoding.UTF8.GetBytes(parts[0] + "." + parts[1]), signature, HashAlgorithmName.SHA256),
+                        "The outgoing assertion must have a valid JOSE signature.");
+                    assertionChecks++;
+                    return Task.CompletedTask;
+                })
+                .ExecuteAsync(cancellation.Token)
+                .ConfigureAwait(false);
+
+            // Assert
+            MsalAssert.AssertAuthResult(result);
+            Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(tenantId, result.TenantId);
+            Assert.IsGreaterThan(0, assertionChecks);
+            Assert.IsNull(result.BindingCertificate, "This test uses ordinary HTTPS, not mTLS PoP.");
+
+            var cached = await app.AcquireTokenForClient(s_keyvaultScope)
+                .OnBeforeTokenRequest(_ =>
+                {
+                    Assert.Fail("A cache hit must not send another token request.");
+                    return Task.CompletedTask;
+                })
+                .ExecuteAsync(cancellation.Token)
+                .ConfigureAwait(false);
+
+            MsalAssert.AssertAuthResult(cached);
+            Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+            Assert.IsTrue(string.Equals(result.AccessToken, cached.AccessToken, StringComparison.Ordinal),
+                "The cache hit must reuse the acquired token.");
         }
 
         [TestMethod]

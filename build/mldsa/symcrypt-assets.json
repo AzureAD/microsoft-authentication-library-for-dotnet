@@ -1,0 +1,31 @@
+{
+  "repository": "microsoft/SymCrypt",
+  "tag": "v103.13.0",
+  "commit": "286762b7730e2b780678f5ab11fef2b1bad639e0",
+  "assets": [
+    {
+      "rid": "win-x64",
+      "name": "symcrypt-windows-amd64-release-103.13.0-286762b7.zip",
+      "sha256": "90ea7631331d23a43e0abc7f7af89b44bda67cfa183a70a8b76d988d9d3036b8",
+      "binary": "dll/symcrypt.dll"
+    },
+    {
+      "rid": "win-arm64",
+      "name": "symcrypt-windows-arm64-release-103.13.0-286762b7.zip",
+      "sha256": "57e0f769c9d9effdba98010997e470de90914eb81e1a99881e0fc7f61d31f5c0",
+      "binary": "dll/symcrypt.dll"
+    },
+    {
+      "rid": "linux-x64",
+      "name": "symcrypt-linux-generic-amd64-release-103.13.0-286762b.tar.gz",
+      "sha256": "c3aa92e01a3c15e33b54ca3d5e49b62076a72d4e84b3b80e2f8f4d6877427269",
+      "binary": "lib/libsymcrypt.so.103.13.0"
+    },
+    {
+      "rid": "linux-arm64",
+      "name": "symcrypt-linux-generic-arm64-release-103.13.0-286762b.tar.gz",
+      "sha256": "001f41199f5f6f58bd3718b2d1f4cf9a8ab2da33edb5ecff7508cc2e3f0723f4",
+      "binary": "lib/libsymcrypt.so.103.13.0"
+    }
+  ]
+}

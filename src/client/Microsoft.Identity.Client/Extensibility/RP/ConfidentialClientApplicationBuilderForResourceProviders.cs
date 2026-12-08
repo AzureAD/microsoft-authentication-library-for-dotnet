@@ -29,7 +29,8 @@ namespace Microsoft.Identity.Client.RP
         /// <param name="certificate">The X509 certificate used as credentials to prove the identity of the application to Azure AD.</param>
         /// <param name="sendX5C">To send X5C with every request or not. The default is <c>false</c></param>
         /// <param name="associateTokensWithCertificateSerialNumber">Determines if the application tokens acquired from Azure AD are associated with the certificate serial number</param>
-        /// <remarks>You should use certificates with a private key size of at least 2048 bytes. Future versions of this library might reject certificates with smaller keys. </remarks>
+        /// <remarks>Use RSA keys of at least 2048 bits. ECDSA client assertions use named NIST P-256, P-384 or P-521
+        /// keys where supported by the identity provider. The matching private key must be accessible to MSAL.</remarks>
         public static ConfidentialClientApplicationBuilder WithCertificate(
             this ConfidentialClientApplicationBuilder builder,
             X509Certificate2 certificate, bool sendX5C, bool associateTokensWithCertificateSerialNumber)

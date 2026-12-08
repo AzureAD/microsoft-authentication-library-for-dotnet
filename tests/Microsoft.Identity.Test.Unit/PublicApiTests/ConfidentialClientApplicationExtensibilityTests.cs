@@ -24,7 +24,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.Identity.Test.Unit.PublicApiTests
 {
     [TestClass]
-    [DeploymentItem(@"Resources\testCert.crtfile")]
+    [DeploymentItem("Resources/testCert.crtfile")]
     public class ConfidentialClientApplicationExtensibilityTests : TestBase
     {
         private CertificateOptions _certificateOptions = new CertificateOptions();

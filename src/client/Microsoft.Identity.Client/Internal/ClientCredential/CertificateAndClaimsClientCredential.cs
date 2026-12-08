@@ -79,10 +79,8 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             {
                 // Custom client-claims credentials (WithClientClaims) are JWT-bearer only:
                 // their cert is intended to sign the assertion, not to bind the TLS transport.
-                // This guard fires for every mTLS-mode resolution path — explicit PoP
-                // (.WithMtlsProofOfPossession()) AND implicit Bearer-over-mTLS
-                // (CertificateOptions.SendCertificateOverMtls = true) — so the message must
-                // cover both transports rather than naming Proof-of-Possession alone.
+                // This mode is explicit mTLS PoP. Bearer-over-mTLS uses OAuth mode
+                // and still constructs a client assertion below.
                 // Subclasses (CertificateClientCredential, DynamicCertificateClientCredential)
                 // construct the base with claimsToSign: null and are unaffected by this guard.
                 if (_claimsToSign is not null)
