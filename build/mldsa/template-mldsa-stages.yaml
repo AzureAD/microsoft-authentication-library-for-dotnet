@@ -55,16 +55,19 @@ stages:
             docker build -t msal-mldsa-ci -f build/mldsa/Dockerfile build/mldsa
             docker run --rm -v "$(Build.SourcesDirectory):/repo" -v "$(Pipeline.Workspace)/mldsa-package:/package:ro" msal-mldsa-ci pwsh -NoProfile -File build/mldsa/test-mldsa-linux.ps1 -ArtifactDirectory /package -OutputDirectory /repo/artifacts/mldsa-linux
           displayName: Real provider and package-consumer cases, no skips
-        - task: PublishTestResults@2
-          condition: always()
-          inputs:
-            testResultsFormat: VSTest
-            testResultsFiles: $(Build.SourcesDirectory)/artifacts/mldsa-linux/**/*.trx
-            testRunTitle: ML-DSA Debian 13 required
-            failTaskOnFailedTests: true
-            failTaskOnMissingResultsFile: true
-            failTaskOnFailureToPublishResults: true
-            publishRunAttachments: true
+        # Do not scan root-owned, private single-file extraction directories.
+        - ${{ each results in split('provider,package/results', ',') }}:
+          - task: PublishTestResults@2
+            condition: always()
+            inputs:
+              testResultsFormat: VSTest
+              searchFolder: $(Build.SourcesDirectory)/artifacts/mldsa-linux/${{ results }}
+              testResultsFiles: '*.trx'
+              testRunTitle: ML-DSA Debian 13 required - ${{ results }}
+              failTaskOnFailedTests: true
+              failTaskOnMissingResultsFile: true
+              failTaskOnFailureToPublishResults: true
+              publishRunAttachments: true
     - job: MlDsaWindows${{ layer }}
       displayName: Required Windows ${{ layer }} cases
       ${{ if eq(layer, 'Integration') }}:
