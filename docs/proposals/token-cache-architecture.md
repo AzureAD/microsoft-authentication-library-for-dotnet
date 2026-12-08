@@ -1,7 +1,7 @@
 # MSAL.NET Token Cache Architecture: Bounded L1 and Extensible Persistence
 
 **Status:** Working design proposal
-**Audience:** MSAL.NET, Seal, Microsoft.Identity.Web, and MISE
+**Audience:** MSAL.NET, Microsoft.Identity.Web, and MISE
 **Scope:** Application (S2S) and user (C2S/OBO) token caching
 
 ## Executive summary
@@ -10,28 +10,32 @@ MSAL.NET already keeps tokens in an internal in-memory cache by default. The
 problem to solve is not merely how to turn caching on: the current in-memory
 accessors are unbounded dictionaries, while external persistence and L1
 partitioning are coordinated through callbacks with provider-owned
-synchronization. The Seal team has reported memory-growth and L1/L2
+synchronization. Applications have reported memory-growth and L1/L2
 consistency problems. These reports motivate the design; each suspected root
 cause must still be reproduced and measured before being called a confirmed
 leak or defect.
 
-The recommended direction is:
+The proposed direction is:
 
-1. MSAL owns token identity, cache lookup, synchronization, memory accounting,
-   LRU recency, and eviction. Store each access token as an independently
-   addressable entry rather than relying on one opaque application partition
-   containing tokens for unrelated resources.
-2. Keep the L1 policy independent from persistence. A future narrow,
-   optional persistence provider stores opaque, versioned MSAL records. Do not
-   expose `ITokenCacheInternal`, cache-item classes, or mutable dictionaries as
-   public extension points.
-3. Keep the existing `ITokenCache` notifications, V3 serialization format,
-   and suggested-cache-key behavior compatible. Introduce the managed LRU
-   behind an opt-in/gradual rollout before considering a safe default.
-4. Start with application access tokens, with a proposed **10 MiB process-wide
-   MSAL-managed application-token L1 budget**. Use the same identity and
-   persistence model for user tokens, but ship user-token eviction only after
-   its account, refresh-token, and OBO policies are qualified.
+1. MSAL owns S2S token identity, lookup, synchronization, memory accounting,
+   LRU recency, and eviction. Each access token is independently addressable;
+   there are no resource-grouping S2S partitions.
+2. Keep two explicit S2S L1 storage policies available: optimize for space
+   with serialized entries, or optimize for speed with directly usable
+   in-memory entries. Benchmark both before choosing a default. Neither
+   policy uses a whole-cache snapshot round-trip.
+3. Keep L1 representation independent from persistence. A narrow, optional
+   provider stores opaque, versioned MSAL records. Do not expose
+   `ITokenCacheInternal`, cache-item classes, or mutable dictionaries as public
+   extension points.
+4. Preserve existing `ITokenCache` callbacks and V3 serialization behavior.
+   The callback-based whole-cache path remains supported; integrations may
+   adopt the additive per-entry provider interface without silently bypassing
+   callbacks already registered on the legacy path.
+5. Start with application access tokens, with a proposed **10 MiB process-wide
+   MSAL-managed application-token L1 budget**. Keep the new path opt-in in v4
+   and decide its default only after measurements. Defer user-token eviction
+   until account, refresh-token, and OBO policies are qualified.
 
 The budget is an accounting limit for MSAL-owned cache entries, not a hard
 process-memory limit. It does not include application objects, provider
@@ -41,9 +45,9 @@ overhead, concurrent requests, or all CLR bookkeeping.
 
 ### Reported problem
 
-Seal reports memory growth, leaks, and synchronization failures when MSAL L1
-state is combined with application-managed L1/L2 stores. The suspected cause
-is split ownership: MSAL owns its in-memory dictionaries and lookup behavior,
+Applications report memory growth and synchronization failures when MSAL L1
+state is combined with application-managed L1/L2 stores. A suspected cause is
+split ownership: MSAL owns its in-memory dictionaries and lookup behavior,
 while callback providers own persistence, partition selection, concurrency,
 and often another L1 cache.
 
@@ -70,11 +74,11 @@ reproduce the reported cases before attributing individual incidents.
   New persistence must not treat the callback hint as a complete token key.
   See [`CacheKeyFactory`](../../src/client/Microsoft.Identity.Client/Cache/CacheKeyFactory.cs)
   and [`MsalAccessTokenCacheItem`](../../src/client/Microsoft.Identity.Client/Cache/Items/MsalAccessTokenCacheItem.cs).
-- Access-token lookup allows a cached token whose returned scope set contains
-  the requested scopes. The identity platform can return more scopes than
-  requested. Save logic removes overlapping-scope entries in a matching
-  context, and lookup fails rather than arbitrarily selecting among multiple
-  matches. A new index must preserve these safety properties.
+- Current access-token lookup allows a cached token whose returned scope set
+  contains the requested scopes. The identity platform can return more scopes
+  than requested. The proposed S2S path deliberately uses the requested scope
+  set as identity and assumes request scopes equal response scopes; C2S lookup
+  and scope-superset behavior remain unchanged.
 - OBO access and refresh tokens use the incoming assertion hash by default;
   long-running OBO can use an application-supplied key. User access tokens
   otherwise use the home account ID as their cache partition. See
@@ -146,9 +150,25 @@ secret material as a dimension.
 
 | Scenario | Proposed identity dimensions | Explicitly not an identity dimension |
 |---|---|---|
-| S2S / app-only | Credential kind (`AT`), client ID, canonical cloud/environment, specific tenant, normalized returned scope set, token type/authentication scheme and sender-binding key ID when applicable, plus every explicitly cache-affecting request component (for example FMI path, credential FMI path, attributes, and additional cache-key components). | Client secret, certificate/private-key bytes, assertion contents, or claims challenge. |
+| S2S / app-only | Credential kind (`AT`), client ID, preferred cache environment, specific tenant, normalized requested scope set, token type/authentication scheme and sender-binding key ID when applicable, plus every explicitly cache-affecting request component (for example FMI path, credential FMI path, attributes, and additional cache-key components). | Client secret, certificate/private-key bytes, assertion contents, response-scope expansion, or claims challenge. |
 | C2S user flow | Credential kind (`AT`), client ID, canonical cloud/environment, actual token tenant, stable user identity (normally home account ID), normalized returned scope set, token type/binding key ID when applicable, and explicitly cache-affecting components. | Credential bytes or the authority alias's input spelling. |
 | OBO | The C2S dimensions plus an OBO subject partition: assertion hash by default or the configured long-running OBO key. Retain the actual user identity and tenant when available; the override replaces the assertion-hash partition, not the client, cloud, tenant, scopes, or token-binding dimensions. | Raw incoming assertion or claims challenge. |
+
+For S2S, use an exact-match key derived from the request: client ID, resolved
+tenant, preferred cache environment, requested scope set, token type/binding,
+and explicit cache-affecting request components. Do not enumerate environment
+aliases, search for scope supersets, or group different resources into one
+partition. Store and retrieve using the request scope identity; do not broaden
+the entry identity from additional scopes in the response. This is a proposed
+S2S-only behavior change and requires explicit opt-in and measurement.
+
+Compare tenant identifiers and scope strings ordinally, ignoring case, in
+keeping with current MSAL matching behavior. Tenant identifiers are not
+necessarily GUIDs, and some supported authorities do not provide one; never
+reinterpret a domain tenant as a GUID or allow a missing tenant to match as a
+wildcard. Build a deterministic scope-set key so input order does not affect
+identity. Do not apply URI rewriting beyond the defined case-insensitive
+comparison.
 
 For app-only acquisition, the tenant must be a specific tenant in a reusable
 entry. If the flow has not resolved a tenant, do not merge entries across
@@ -166,14 +186,12 @@ issuer-/tenant-qualified, client-qualified `(tid, sub)` identity; `sub` alone
 is pairwise and is not a global user key. If neither identity is safely
 available, do not share the token across requests or users.
 
-Scopes are normalized as a case-insensitive set for comparison and
-order-independent identity. Preserve the existing superset lookup behavior:
-a token may satisfy a request if the returned token scopes contain every
-requested non-reserved scope. When several entries satisfy a request, do not
-arbitrarily choose one. Preserve the existing overlap-reconciliation rule or
-define and test an equivalently safe deterministic policy before changing it.
-Do not assume the requested resource string alone captures the scopes Entra
-returns.
+For C2S, preserve existing scope matching: scopes are compared as a
+case-insensitive set, and a token may satisfy a request when its returned
+scopes contain every requested non-reserved scope. Do not arbitrarily choose
+among multiple matches. Preserve the existing overlap-reconciliation rule or
+define and test an equivalently safe deterministic policy. The S2S exact-match
+rule above is deliberately separate and does not change C2S matching.
 
 ### Refresh tokens
 
@@ -227,19 +245,22 @@ by default: that creates accidental misses and may expose sensitive input.
 
 ### Cloud and environment aliases
 
-Store one canonical environment/cloud identity using MSAL's existing instance
-metadata and preferred-cache rules. Resolve known aliases to the same
-environment for lookup, but never merge sovereign clouds or unknown hosts
-without authoritative metadata. Preserve multi-cloud behavior and the
-original authority for protocol operations. A cache entry's logical identity
-must include cloud, even if a legacy callback partition hint does not.
+For S2S, use the preferred cache environment selected by MSAL and perform one
+lookup against it. Do not enumerate aliases or probe alternate environments
+on the S2S hit path. Keep the request's authority for protocol operations.
+This intentionally narrows S2S lookup behavior and is isolated from the
+legacy path by opt-in.
+
+For C2S and OBO, preserve current canonical-environment and alias behavior;
+do not apply the S2S simplification to user tokens.
 
 ## 4. L1 behavior and memory policy
 
 ### Proposed first policy
 
 - One L1 entry represents one independently addressable access token, not all
-  tokens for one S2S application/tenant/resource family.
+  tokens for one S2S application/tenant/resource family. S2S has no
+  resource-grouping partition.
 - Use an MSAL-owned recency list or a cache implementation with verified
   size/eviction semantics. A successful cache hit and insertion/update moves
   the entry to most-recently-used. Evict least-recently-used eligible entries
@@ -255,6 +276,13 @@ must include cloud, even if a legacy callback partition hint does not.
   acquisition must update the entry and accounting state atomically.
 - If an individual entry is larger than the configured budget, return the
   acquired token to the caller but do not retain it in L1.
+- Support two interchangeable L1 representations. **Optimize for space**
+  stores serialized per-entry records; **optimize for speed** stores directly
+  usable in-memory entries and avoids JSON work on an L1 hit. These are
+  alternatives to benchmark, not a decision about the default. Neither is the
+  old whole-cache snapshot/copy layer, and both must preserve the same
+  identity, expiry, and eviction semantics. Keep the interoperable V3 format
+  and optional L2 representation separate from the L1 policy.
 - Size each retained record from an estimator calibrated by runtime and
   architecture, including record/key/collection overhead. The existing
   `TokenCacheSnapshot.EstimateSizeInBytes()` proposed in
@@ -310,7 +338,7 @@ Using L2 does not by itself make L1 coherent.
 |---|---|---|
 | **A. MSAL directly depends on `IMemoryCache`/`MemoryCache` and `IDistributedCache`** | Familiar .NET abstractions; easy DI and provider reuse; can accelerate an initial integration; no need to publish MSAL record types. | Adds Microsoft.Extensions dependencies to a cross-target library; ties lifetimes/configuration to host DI; `IDistributedCache` is a blob key/value contract without CAS, enumeration, transactions, or invalidation; backend and MemoryCache eviction details must be validated; coupling the L1 implementation to a framework abstraction does not resolve L1/L2 races. |
 | **B. Make `ITokenCacheInternal` or equivalent cache internals public** | Maximum control for providers that need to manipulate tokens directly; can preserve custom storage strategies. | `ITokenCacheInternal` composes implementation details and internal credential/cache-item types. Publicizing it would freeze lookup, mutation, account, locking, and serialization details into a large permanent API; callers could bypass synchronization and invariants. This is the least attractive option. `ITokenCache` itself is already public, but it exposes notifications/serialization, not safe per-token mutation. |
-| **C. Recommended: MSAL-owned cache engine plus a narrow optional opaque persistence contract** | MSAL retains identity, lookup, LRU, and synchronization ownership; providers only persist versioned opaque MSAL records; no token-item model becomes public; can adapt `IDistributedCache` where its weaker consistency is acceptable. | Requires designing a small new contract, a compatibility adapter for existing callbacks, and explicit capability handling for atomic backends. Does not eliminate the cost of provider failures or L2 latency. |
+| **C. Recommended: MSAL-owned cache engine plus a narrow optional opaque persistence contract** | MSAL retains identity, lookup, LRU, and synchronization ownership; providers only persist versioned opaque MSAL records; no token-item model becomes public; can adapt `IDistributedCache` where its weaker consistency is acceptable. | Requires designing a small new contract, an explicit migration path from existing callbacks, and capability handling for atomic backends. Does not eliminate the cost of provider failures or L2 latency. |
 
 The recommended contract is a small **proposal**, not a final public API. It
 should exchange opaque bytes and stable opaque keys, never
@@ -331,18 +359,22 @@ token change without concurrency protection; concurrent writers can lose
 unrelated tokens.
 
 An application that already uses `SetBeforeAccess`/`SetAfterAccess` continues
-to work unchanged. Those callbacks remain the compatibility path for a
-whole-cache serializer; new per-entry persistence must not change their
-meaning or silently invoke both mechanisms against the same backing store.
+to work unchanged on the callback-based path. The new per-entry provider
+interface is additive and intended for integrations that explicitly adopt
+it, including Microsoft.Identity.Web. Selecting the new path must never
+silently disable callbacks already registered on the legacy path. Define
+registration and conflict behavior explicitly; do not invoke both mechanisms
+against the same backing store implicitly.
 
 ## 6. Public API and ecosystem compatibility
 
 - Do not make `ITokenCacheInternal`, `ITokenCacheAccessor`, or mutable cache
   records public.
 - Keep `ITokenCache` callbacks and serialization APIs supported. Add any
-  provider registration/configuration as an additive API, or integrate it
-  through an existing builder/host abstraction without requiring
-  Microsoft.Identity.Web or MISE code changes.
+  provider registration/configuration as an additive API. Microsoft.Identity.Web
+  and MISE can explicitly adopt the new provider interface in their own
+  integrations; existing callback-based applications continue to work
+  unchanged and are never silently moved to the new path.
 - Preserve `SerializeMsalV3`/`DeserializeMsalV3`, unknown top-level and
   per-record fields, account APIs, removal semantics, ADAL interop where
   applicable, and mobile/broker-specific accessors.
@@ -357,10 +389,10 @@ meaning or silently invoke both mechanisms against the same backing store.
   write additive/compatible data; dual-read and migrate if a private L2
   namespace changes. Do not delete the old namespace until rollback and
   downgrade behavior is proven.
-- Microsoft.Identity.Web and MISE must not need a source change, warning
-  suppression, new callback ordering, or a new interpretation of existing
-  keys. Validate this with public API compatibility and integration tests
-  before enabling a new default.
+- Do not require existing Microsoft.Identity.Web or MISE applications to
+  change source, suppress warnings, reorder callbacks, or reinterpret existing
+  keys. Validate any integration's explicit adoption of the new interface
+  with public API compatibility and end-to-end tests.
 
 No public API or serialization break is needed to ship an internal bounded
 S2S L1. However, evicting an entry can turn a cache hit into token-endpoint
@@ -374,25 +406,32 @@ before enabling by default.
    stale-L1, lost-update, logout, and refresh races in real provider
    topologies. Do not log tokens, raw cache keys, user IDs, claims, or
    assertions.
-2. **S2S identity tests and internal LRU.** Use the current V3 serializer
-   and existing acquisition behavior. Introduce per-access-token internal
-   keys and a configurable, initially opt-in 10 MiB application L1. Test
-   multiple resources, tenants, clouds, FMI paths, attributes, PoP key IDs,
-   scope expansion, expiration, and overlapping scopes.
-3. **Observe before defaulting.** Canary hit rate, memory, evictions, token
+2. **S2S identity tests and internal LRU.** Introduce per-access-token
+   exact-match keys and a configurable, initially opt-in 10 MiB application
+   L1. Use the preferred cache environment only, requested scopes as identity,
+   and case-insensitive tenant/scope comparison. Test multiple resources,
+   tenants, preferred environments, FMI paths, attributes, PoP key IDs,
+   response-scope differences, expiration, and forced refresh. Keep the
+   legacy path unchanged.
+3. **Compare L1 storage policies.** Benchmark serialized per-entry storage
+   against directly usable in-memory entries under equal workloads and
+   budgets. Include JSON operations, snapshot-baseline cost, entry sizes,
+   allocation, retained heap, hit latency, and eviction. Decide the default
+   only after these results.
+4. **Observe before defaulting.** Canary hit rate, memory, evictions, token
    endpoint requests, latency, failures, duplicate requests, and cache
    contention. Verify the budget and estimates on .NET Framework and .NET,
    x64 and supported architectures. A memory reduction that causes material
    token-endpoint load or latency is not an acceptable success.
-4. **Add optional L2 provider.** Add only after the consistency contract is
+5. **Add optional L2 provider.** Add only after the consistency contract is
    clear. Test two processes, concurrent same-key and different-key writes,
    provider timeout/failure, stale read after write/removal, restart,
    deployment rollback, and older/newer MSAL sharing data.
-5. **Add user tokens.** Enable user LRU only after account identity, actual
+6. **Add user tokens.** Enable user LRU only after account identity, actual
    tenant, OBO assertion/custom key, regular and family RT, ID-token,
    account-removal, refresh-token rotation, public-client, and fairness tests
    pass. Keep user eviction policy separate from the S2S first phase.
-6. **Default and future principal tokens.** Make bounded app-token caching
+7. **Default and future principal tokens.** Make bounded app-token caching
    the default only after compatibility and production evidence supports it.
    Add service-principal refresh tokens only with an identity contract,
    explicit tests, and versioned cache interoperability. Never infer that
@@ -402,14 +441,18 @@ before enabling by default.
 
 ### S2S
 
-- Same client, tenant, and scopes hits; different resources/scopes do not
-  collide; `/.default` and returned scopes are normalized safely.
+- Same client, tenant, preferred environment, and requested scope set hits
+  regardless of scope order or case; different resources/scopes do not
+  collide. Verify `/.default` and response-scope differences do not cause the
+  S2S key to depend on returned-scope expansion.
 - Different client IDs, tenants, clouds, authentication schemes/PoP key IDs,
   attributes, FMI paths, and explicit cache-key components do not collide.
 - Credential rotation for the same client does not create secret-bearing
   keys or unintended duplicate entries.
 - Claims, force refresh, explicit token-hash refresh, expiration, proactive
   refresh, cancellation, and overlapping writes preserve current behavior.
+  Verify no alias enumeration or scope-superset lookup occurs on the opted-in
+  S2S path, and that C2S retains both behaviors.
 - One hundred-thousand-entry or larger stress tests prove bounded memory,
   bounded lookup cost, and correct eviction under concurrent load.
 
@@ -453,11 +496,15 @@ before enabling by default.
    default.
 3. Keep C2S/OBO on the same logical key engine, but defer user-token eviction
    until RT/account/OBO policy and fairness are tested.
-4. Treat `IDistributedCache` as a possible storage adapter, not as the
+4. Support both serialized (space-oriented) and directly usable
+   (speed-oriented) L1 representations; select the default only after
+   equivalent benchmarks.
+5. Treat `IDistributedCache` as a possible storage adapter, not as the
    synchronization or coherence design. Require explicit consistency
    capabilities for stronger guarantees.
-5. Preserve current V3 and callback contracts; add new APIs only when the
-   opaque provider contract is stable and downstream-compatible.
+6. Preserve current V3 and callback contracts. Add an explicit per-entry
+   provider interface for integrations that opt in; existing callback
+   registrations continue to work without being silently bypassed.
 
 Unresolved identity-platform details (notably future principal RT issuance
 and which flows can safely derive `(tid, sub)`) should be settled with
