@@ -7,7 +7,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Security;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,7 +30,7 @@ namespace NetCoreTestApp
         // This app will be dynamically set to the multi-tenant app from lab
         private static readonly string s_clientIdForPublicApp = LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).Result.AppId;
 
-        private static readonly string s_username = ""; // used for WIA and U/P, cannot be empty on .net core
+        private static readonly string s_username = ""; // used for WIA, cannot be empty on .net core
 
         // Confidential client app with access to https://graph.microsoft.com/.default
         private static string s_clientIdForConfidentialApp;
@@ -42,7 +41,7 @@ namespace NetCoreTestApp
         private static string s_ccaAuthority;
 
         private static readonly IEnumerable<string> s_scopes = new[] {
-            "user.read", "openid" }; // used for WIA and U/P, can be empty
+            "user.read", "openid" }; // used for WIA, can be empty
 
         private const string GraphAPIEndpoint = "https://graph.microsoft.com/v1.0/me";
 
@@ -146,7 +145,6 @@ namespace NetCoreTestApp
                 // display menu
                 Console.WriteLine(@"
                         1. IWA
-                        2. Acquire Token with Username and Password
                         3. Acquire Token with Device Code
                         4. Acquire Token Interactive (via CustomWebUI)
                         5. Acquire Token Interactive
@@ -174,15 +172,6 @@ namespace NetCoreTestApp
 #pragma warning disable CS0618 // Type or member is obsolete
                             authTask = pca.AcquireTokenByIntegratedWindowsAuth(s_scopes).WithUsername(s_username).ExecuteAsync(CancellationToken.None);
 #pragma warning restore CS0618 // Type or member is obsolete
-                            await FetchTokenAndCallGraphAsync(pca, authTask).ConfigureAwait(false);
-
-                            break;
-
-                        case 2: // acquire token u/p
-                            string password = GetPasswordFromConsole();
-#pragma warning disable CS0618 // Type or member is obsolete
-                            authTask = pca.AcquireTokenByUsernamePassword(s_scopes, s_username, password).ExecuteAsync(CancellationToken.None);
-#pragma warning restore CS0618
                             await FetchTokenAndCallGraphAsync(pca, authTask).ConfigureAwait(false);
 
                             break;
@@ -503,36 +492,6 @@ namespace NetCoreTestApp
 
             Console.WriteLine($"{level} {message}");
             Console.ResetColor();
-        }
-
-        private static string GetPasswordFromConsole()
-        {
-            Console.Write("Password: ");
-            string pwd = "";
-
-            while (true)
-            {
-                ConsoleKeyInfo i = Console.ReadKey(true);
-                if (i.Key == ConsoleKey.Enter)
-                {
-                    break;
-                }
-                else if (i.Key == ConsoleKey.Backspace)
-                {
-                    if (pwd.Length > 0)
-                    {
-                        pwd.Remove(pwd.Length - 1, 1);
-                        Console.Write("\b \b");
-                    }
-                }
-                else if (i.KeyChar != '\u0000') // KeyChar == '\u0000' if the key pressed does not correspond to a printable character, e.g. F1, Pause-Break, etc
-                {
-                    pwd += i.KeyChar;
-                    Console.Write("*");
-                }
-            }
-
-            return pwd;
         }
 
         private static async Task<string> CallGraphAsync(string token)

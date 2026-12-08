@@ -52,6 +52,12 @@ namespace NetDesktopWinForms
         public Form1()
         {
             InitializeComponent();
+            atUsernamePwdBtn.Click -= atUsernamePwdBtn_Click;
+            atUsernamePwdBtn.Dispose();
+            UsernameTxt.Dispose();
+            PasswordTxt.Dispose();
+            label7.Dispose();
+            label8.Dispose();
             var clientIdBindingSource = new BindingSource();
             clientIdBindingSource.DataSource = s_clients;
 
@@ -594,73 +600,10 @@ namespace NetDesktopWinForms
             }
         }
 
-        private async void atUsernamePwdBtn_Click(object sender, EventArgs e)
+        // The unchanged Designer still references this handler; its control is removed at construction.
+        private void atUsernamePwdBtn_Click(object sender, EventArgs e)
         {
-            var pca = CreatePca(GetAuthMethod());
-
-            try
-            {
-                var result = await RunAtUsernamePwdAsync(await pca.ConfigureAwait(false)).ConfigureAwait(false);
-
-                await LogResultAndRefreshAccountsAsync(result).ConfigureAwait(false);
-
-            }
-            catch (Exception ex2)
-            {
-                Log("Exception: " + ex2);
-            }
-        }
-
-        private async Task<AuthenticationResult> RunAtUsernamePwdAsync(IPublicClientApplication pca)
-        {
-            Tuple<string, string> credentials = GetUsernamePassword();
-            string username = credentials.Item1;
-            string password = credentials.Item2;
-
-            if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
-            {
-                Log("[TEST APP FAILURE] Username or password is missing.");
-                return null;
-            }
-
-            AuthenticationResult result = null;
-            var scopes = GetScopes();
-#pragma warning disable CS0618 // Type or member is obsolete
-            var builder = pca.AcquireTokenByUsernamePassword(scopes, username, password);
-#pragma warning restore CS0618
-            if (cbxPOP.Checked)
-            {
-                builder = builder.WithProofOfPossession(
-                    Guid.NewGuid().ToString(),
-                    System.Net.Http.HttpMethod.Get,
-                    GetRandomDownstreamUri());
-            }
-
-            if (cbxBackgroundThread.Checked)
-            {
-                await Task.Delay(500).ConfigureAwait(false);
-            }
-            result = await builder.ExecuteAsync().ConfigureAwait(false);
-
-            return result;
-        }
-
-        private Tuple<string, string> GetUsernamePassword()
-        {
-            string username = null;
-            string password = null;
-
-            UsernameTxt.Invoke((System.Windows.Forms.MethodInvoker)delegate
-            {
-                username = UsernameTxt.Text;
-            });
-
-            PasswordTxt.Invoke((System.Windows.Forms.MethodInvoker)delegate
-            {
-                password = PasswordTxt.Text;
-            });
-
-            return Tuple.Create(username, password);
+            throw new NotSupportedException("The username/password scenario has been removed.");
         }
 
         private void clearBtn_Click(object sender, EventArgs e)

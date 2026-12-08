@@ -8,7 +8,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
@@ -27,8 +26,6 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
     [TestClass]
     public class IntegratedWindowsAuthAndUsernamePasswordTests : TestBase
     {
-        private string _password = "x";
-
         private MockHttpMessageHandler AddMockHandlerDefaultUserRealmDiscovery(MockHttpManager httpManager)
         {
             var handler = new MockHttpMessageHandler
@@ -85,21 +82,6 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 });
         }
 
-        private void AddMockHandlerWsTrustUserName(MockHttpManager httpManager)
-        {
-            httpManager.AddMockHandler(
-                new MockHttpMessageHandler
-                {
-                    ExpectedUrl = "https://msft.sts.microsoft.com/adfs/services/trust/2005/usernamemixed",
-                    ExpectedMethod = HttpMethod.Post,
-                    ResponseMessage = new HttpResponseMessage(HttpStatusCode.OK)
-                    {
-                        Content = new StringContent(
-                            File.ReadAllText(ResourceHelper.GetTestResourceRelativePath(@"WsTrustResponse.xml")))
-                    }
-                });
-        }
-
         private void AddMockHandlerWsTrustWindowsTransport(MockHttpManager httpManager)
         {
             httpManager.AddMockHandler(
@@ -132,34 +114,6 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             httpManager.AddMockHandler(handler);
 
             return handler;
-        }
-
-        internal MockHttpMessageHandler AddMockResponseForFederatedAccounts(MockHttpManager httpManager)
-        {
-            MockHttpMessageHandler realmDiscoveryHandler = AddMockHandlerDefaultUserRealmDiscovery(httpManager);
-            AddMockHandlerMex(httpManager);
-            AddMockHandlerWsTrustUserName(httpManager);
-            AddMockHandlerAadSuccess(httpManager, TestConstants.AuthorityCommonTenant);
-            return realmDiscoveryHandler;
-        }
-
-        private void AddMockResponseforManagedAccounts(MockHttpManager httpManager)
-        {
-            // user realm discovery
-            httpManager.AddMockHandler(
-                new MockHttpMessageHandler
-                {
-                    ExpectedMethod = HttpMethod.Get,
-                    ResponseMessage = new HttpResponseMessage(HttpStatusCode.OK)
-                    {
-                        Content = new StringContent(
-                            "{\"ver\":\"1.0\",\"account_type\":\"Managed\",\"domain_name\":\"id.com\"}")
-                    },
-                    ExpectedQueryParams = new Dictionary<string, string>
-                    {
-                        {"api-version", "1.0"}
-                    }
-                });
         }
 
         [TestMethod]
@@ -411,41 +365,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
         [TestMethod]
         [DeploymentItem(@"Resources\TestMex.xml")]
-        [DeploymentItem(@"Resources\WsTrustResponse.xml")]
-        public async Task FederatedUsernamePasswordAcquireTokenTestAsync()
-        {
-            using (var httpManager = new MockHttpManager())
-            {
-                httpManager.AddInstanceDiscoveryMockHandler();
-                MockHttpMessageHandler realmDiscoveryHandler = AddMockResponseForFederatedAccounts(httpManager);
-
-                PublicClientApplication app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                        .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                        .WithHttpManager(httpManager)
-                                                        .BuildConcrete();
-#pragma warning disable CS0618 // Type or member is obsolete
-                AuthenticationResult result = await app.AcquireTokenByUsernamePassword(
-                    TestConstants.s_scope,
-                    TestConstants.s_user.Username,
-                    _password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
-#pragma warning restore CS0618 
-                Assert.IsNotNull(result);
-                Assert.AreEqual("some-access-token", result.AccessToken);
-                Assert.IsNotNull(result.Account);
-                Assert.AreEqual(TestConstants.s_user.Username, result.Account.Username);
-                Assert.IsNotNull(realmDiscoveryHandler.ActualRequestMessage.Headers);
-                StringAssert.Contains(realmDiscoveryHandler.ActualRequestMessage.Headers.ToString(), TestConstants.XClientSku,
-                    StringComparison.OrdinalIgnoreCase,
-                    "Client info header should contain " + TestConstants.XClientSku);
-                StringAssert.Contains(realmDiscoveryHandler.ActualRequestMessage.Headers.ToString(), TestConstants.XClientVer,
-                    StringComparison.OrdinalIgnoreCase,
-                    "Client info header should contain " + TestConstants.XClientVer);
-            }
-        }
-
-        [TestMethod]
-        [DeploymentItem(@"Resources\TestMex.xml")]
-        public async Task FederatedUsernamePasswordInjectedHttpEndpointIsRejectedBeforeRequestTestAsync()
+        public async Task IntegratedWindowsAuthInjectedHttpEndpointIsRejectedBeforeRequestTestAsync()
         {
             // Arrange
             using (var httpManager = new MockHttpManager())
@@ -456,16 +376,16 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 string federationMetadata = File.ReadAllText(
                     ResourceHelper.GetTestResourceRelativePath("TestMex.xml"))
                     .Replace(
-                        "https://msft.sts.microsoft.com/adfs/services/trust/2005/usernamemixed",
-                        "http://msft.sts.microsoft.com/adfs/services/trust/2005/usernamemixed")
+                        "https://msft.sts.microsoft.com/adfs/services/trust/2005/windowstransport",
+                        "http://msft.sts.microsoft.com/adfs/services/trust/2005/windowstransport")
                     .Replace(
-                        "https://msft.sts.microsoft.com/adfs/services/trust/13/usernamemixed",
-                        "http://msft.sts.microsoft.com/adfs/services/trust/13/usernamemixed");
+                        "https://msft.sts.microsoft.com/adfs/services/trust/13/windowstransport",
+                        "http://msft.sts.microsoft.com/adfs/services/trust/13/windowstransport");
 
                 MockHttpMessageHandler wsTrustHandler = httpManager.AddMockHandler(
                     new MockHttpMessageHandler
                     {
-                        ExpectedUrl = "http://msft.sts.microsoft.com/adfs/services/trust/13/usernamemixed",
+                        ExpectedUrl = "http://msft.sts.microsoft.com/adfs/services/trust/13/windowstransport",
                         ExpectedMethod = HttpMethod.Post,
                         ResponseMessage = new HttpResponseMessage(HttpStatusCode.NotFound)
                         {
@@ -479,16 +399,12 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                     .BuildConcrete();
 
                 // Act
-#pragma warning disable CS0618 // Type or member is obsolete
                 MsalClientException exception = await AssertException.TaskThrowsAsync<MsalClientException>(
-                    () => app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        _password)
+                    () => app.AcquireTokenByIntegratedWindowsAuth(TestConstants.s_scope)
+                        .WithUsername(TestConstants.s_user.Username)
                         .WithFederationMetadata(federationMetadata)
                         .ExecuteAsync(CancellationToken.None))
                     .ConfigureAwait(false);
-#pragma warning restore CS0618
 
                 // Assert
                 Assert.AreEqual(MsalError.WsTrustEndpointNotFoundInMetadataDocument, exception.ErrorCode);
@@ -526,13 +442,10 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                                                         .BuildConcrete();
 
                 // Call acquire token, Mex parser fails
-#pragma warning disable CS0618 // Type or member is obsolete
                 MsalClientException result = await AssertException.TaskThrowsAsync<MsalClientException>(
-                    async () => await app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        _password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
-#pragma warning restore CS0618
+                    async () => await app.AcquireTokenByIntegratedWindowsAuth(TestConstants.s_scope)
+                        .WithUsername(TestConstants.s_user.Username)
+                        .ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
                 // Check exception message
                 Assert.AreEqual(MsalErrorMessage.ParsingMetadataDocumentFailed, result.Message);
                 Assert.AreEqual("parsing_ws_metadata_exchange_failed", result.ErrorCode);
@@ -544,7 +457,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
         [TestMethod]
         [DeploymentItem(@"Resources\TestMex.xml")]
-        public async Task MexDoesNotReturnAuthEndpointTestAsync()
+        public async Task WsTrustEndpointReturnsNotFoundTestAsync()
         {
             using (var httpManager = new MockHttpManager())
             {
@@ -552,7 +465,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 AddMockHandlerDefaultUserRealmDiscovery(httpManager);
                 AddMockHandlerMex(httpManager);
 
-                // Mex does not return integrated auth endpoint (../13/windowstransport)
+                // The integrated auth endpoint returns HTTP 404.
                 httpManager.AddMockHandlerContentNotFound(HttpMethod.Post,
                     "https://msft.sts.microsoft.com/adfs/services/trust/13/windowstransport");
 
@@ -563,12 +476,9 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
                 // Call acquire token, endpoint not found
                 MsalClientException result = await AssertException.TaskThrowsAsync<MsalClientException>(
-#pragma warning disable CS0618 // Type or member is obsolete
-                    async () => await app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        _password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
-#pragma warning restore CS0618
+                    async () => await app.AcquireTokenByIntegratedWindowsAuth(TestConstants.s_scope)
+                        .WithUsername(TestConstants.s_user.Username)
+                        .ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
                 // Check exception message
                 Assert.AreEqual(MsalError.ParsingWsTrustResponseFailed, result.ErrorCode);
 
@@ -596,12 +506,9 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
                 // Call acquire token
                 MsalServiceException result = await AssertException.TaskThrowsAsync<MsalServiceException>(
-#pragma warning disable CS0618 // Type or member is obsolete
-                    async () => await app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        _password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
-#pragma warning restore CS0618
+                    async () => await app.AcquireTokenByIntegratedWindowsAuth(TestConstants.s_scope)
+                        .WithUsername(TestConstants.s_user.Username)
+                        .ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
                 // Check inner exception
                 string expectedError = string.Format(CultureInfo.InvariantCulture,
                     MsalErrorMessage.HttpRequestUnsuccessful + "See https://aka.ms/msal-net-ropc for more information. ",
@@ -615,53 +522,15 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
         [TestMethod]
         [DeploymentItem(@"Resources\TestMex.xml")]
-        [DeploymentItem(@"Resources\WsTrustResponse.xml")]
-        public async Task FederatedUsernameNullPasswordTestAsync()
-        {
-            string password = null;
-            using (var httpManager = new MockHttpManager())
-            {
-                httpManager.AddInstanceDiscoveryMockHandler();
-                AddMockHandlerDefaultUserRealmDiscovery(httpManager);
-                AddMockHandlerMex(httpManager);
-
-                // Mex does not return integrated auth endpoint (.../13/windowstransport)
-                httpManager.AddMockHandlerContentNotFound(HttpMethod.Post,
-                    "https://msft.sts.microsoft.com/adfs/services/trust/13/windowstransport");
-
-                PublicClientApplication app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                        .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                        .WithHttpManager(httpManager)
-                                                        .BuildConcrete();
-
-                // Call acquire token
-                MsalClientException result = await AssertException.TaskThrowsAsync<MsalClientException>(
-#pragma warning disable CS0618 // Type or member is obsolete
-                    async () => await app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
-#pragma warning restore CS0618
-
-                // Check inner exception
-                Assert.AreEqual(MsalError.ParsingWsTrustResponseFailed, result.ErrorCode);
-
-                // There should be no cached entries.
-                Assert.AreEqual(0, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Count());
-            }
-        }
-
-        [TestMethod]
-        [DeploymentItem(@"Resources\TestMex.xml")]
-        [DeploymentItem(@"Resources\WsTrustResponse.xml")]
-        public async Task FederatedUsernamePasswordCommonAuthorityTestAsync()
+        [DeploymentItem(@"Resources\WsTrustResponse13.xml")]
+        public async Task IntegratedWindowsAuthCommonAuthorityInvalidRequestTestAsync()
         {
             using (var httpManager = new MockHttpManager())
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
                 AddMockHandlerDefaultUserRealmDiscovery(httpManager);
                 AddMockHandlerMex(httpManager);
-                AddMockHandlerWsTrustUserName(httpManager);
+                AddMockHandlerWsTrustWindowsTransport(httpManager);
 
                 // AAD
                 httpManager.AddMockHandler(
@@ -679,232 +548,11 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
                 // Call acquire token
                 MsalServiceException result = await AssertException.TaskThrowsAsync<MsalServiceException>(
-#pragma warning disable CS0618 // Type or member is obsolete
-                    async () => await app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        _password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
-#pragma warning restore CS0618
+                    async () => await app.AcquireTokenByIntegratedWindowsAuth(TestConstants.s_scope)
+                        .WithUsername(TestConstants.s_user.Username)
+                        .ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
                 // Check inner exception
                 Assert.AreEqual(MsalError.InvalidRequest, result.ErrorCode);
-
-                // There should be no cached entries.
-                Assert.AreEqual(0, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Count());
-            }
-        }
-
-        [TestMethod]
-        public async Task ManagedUsernamePasswordCommonAuthorityTestAsync()
-        {
-            using (var httpManager = new MockHttpManager())
-            {
-                httpManager.AddInstanceDiscoveryMockHandler();
-
-                // user realm discovery
-                httpManager.AddMockHandler(
-                    new MockHttpMessageHandler
-                    {
-                        ExpectedMethod = HttpMethod.Get,
-                        ResponseMessage = new HttpResponseMessage(HttpStatusCode.OK)
-                        {
-                            Content = new StringContent(
-                                "{\"ver\":\"1.0\",\"account_type\":\"Managed\",\"domain_name\":\"id.com\"}")
-                        },
-                        ExpectedQueryParams = new Dictionary<string, string>
-                        {
-                            {"api-version", "1.0"}
-                        }
-                    });
-
-                httpManager.AddMockHandler(
-                    new MockHttpMessageHandler
-                    {
-                        ExpectedMethod = HttpMethod.Post,
-                        ResponseMessage = MockHelpers.CreateInvalidRequestTokenResponseMessage()
-                    });
-
-                PublicClientApplication app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                        .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                        .WithHttpManager(httpManager)
-                                                        .BuildConcrete();
-
-                // Call acquire token
-                MsalServiceException result = await AssertException.TaskThrowsAsync<MsalServiceException>(
-#pragma warning disable CS0618 // Type or member is obsolete
-                    async () => await app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        _password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
-#pragma warning restore CS0618
-                // Check inner exception
-                Assert.AreEqual(MsalError.InvalidRequest, result.ErrorCode);
-
-                // There should be no cached entries.
-                Assert.AreEqual(0, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Count());
-            }
-        }
-
-        [TestMethod]
-
-        public async Task ManagedUsernamePasswordAcquireTokenTestAsync()
-        {
-            using (var httpManager = new MockHttpManager())
-            {
-                httpManager.AddInstanceDiscoveryMockHandler();
-                AddMockResponseforManagedAccounts(httpManager);
-
-                httpManager.AddMockHandler(
-                    new MockHttpMessageHandler
-                    {
-                        ExpectedMethod = HttpMethod.Post,
-                        ResponseMessage = MockHelpers.CreateSuccessTokenResponseMessage(),
-                        ExpectedPostData = new Dictionary<string, string>
-                        {
-                            {"grant_type", "password"},
-                            {"username", TestConstants.s_user.Username},
-                        }
-                    });
-
-                PublicClientApplication app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                        .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                                                        .WithHttpManager(httpManager)
-                                                        .BuildConcrete();
-
-#pragma warning disable CS0618 // Type or member is obsolete
-                AuthenticationResult result = await app.AcquireTokenByUsernamePassword(
-                    TestConstants.s_scope,
-                    TestConstants.s_user.Username,
-                    _password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
-#pragma warning restore CS0618
-
-                Assert.IsNotNull(result);
-                Assert.AreEqual("some-access-token", result.AccessToken);
-                Assert.IsNotNull(result.Account);
-                Assert.AreEqual(TestConstants.s_user.Username, result.Account.Username);
-            }
-        }
-
-        [TestMethod]
-        public async Task ManagedUsernameNoPasswordAcquireTokenTestAsync()
-        {
-            string password = null;
-            using (var httpManager = new MockHttpManager())
-            {
-                httpManager.AddInstanceDiscoveryMockHandler();
-                AddMockResponseforManagedAccounts(httpManager);
-
-                PublicClientApplication app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                        .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                                                        .WithHttpManager(httpManager)
-                                                        .BuildConcrete();
-
-                // Call acquire token
-#pragma warning disable CS0618 // Type or member is obsolete
-                MsalClientException result = await AssertException.TaskThrowsAsync<MsalClientException>(
-                    async () => await app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        password).ExecuteAsync(CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
-#pragma warning restore CS0618
-                // Check error code
-                Assert.AreEqual(MsalError.PasswordRequiredForManagedUserError, result.ErrorCode);
-
-                // There should be no cached entries.
-                Assert.AreEqual(0, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Count());
-            }
-        }
-
-        [TestMethod]
-        public async Task ManagedUsernameIncorrectPasswordAcquireTokenTestAsync()
-        {
-            using (var httpManager = new MockHttpManager())
-            {
-                httpManager.AddInstanceDiscoveryMockHandler();
-                AddMockResponseforManagedAccounts(httpManager);
-
-                string str = "y";
-
-                httpManager.AddMockHandler(
-                    new MockHttpMessageHandler
-                    {
-                        ExpectedMethod = HttpMethod.Post,
-                        ResponseMessage = MockHelpers.CreateInvalidGrantTokenResponseMessage(),
-                        ExpectedPostData = new Dictionary<string, string>
-                        {
-                            {"grant_type", "password"},
-                            {"username", TestConstants.s_user.Username},
-                            {"password", "y"}
-                        }
-                    });
-
-                PublicClientApplication app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                        .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                                                        .WithHttpManager(httpManager)
-                                                        .BuildConcrete();
-
-                // Call acquire token
-#pragma warning disable CS0618 // Type or member is obsolete
-                MsalUiRequiredException result = await Assert.ThrowsAsync<MsalUiRequiredException>(
-                    () => app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        str).ExecuteAsync(CancellationToken.None)).ConfigureAwait(false);
-#pragma warning restore CS0618
-                // Check error code
-                Assert.AreEqual(MsalError.InvalidGrantError, result.ErrorCode);
-
-                // There should be no cached entries.
-                Assert.AreEqual(0, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Count());
-            }
-        }
-
-        [TestMethod]
-        public async Task UsernamePasswordInvalidClientTestAsync()
-        {
-            using (var httpManager = new MockHttpManager())
-            {
-                httpManager.AddInstanceDiscoveryMockHandler();
-
-                // user realm discovery
-                httpManager.AddMockHandler(
-                    new MockHttpMessageHandler
-                    {
-                        ExpectedMethod = HttpMethod.Get,
-                        ResponseMessage = new HttpResponseMessage(HttpStatusCode.OK)
-                        {
-                            Content = new StringContent(
-                                "{\"ver\":\"1.0\",\"account_type\":\"Managed\",\"domain_name\":\"id.com\"}")
-                        },
-                        ExpectedQueryParams = new Dictionary<string, string>
-                        {
-                            {"api-version", "1.0"}
-                        }
-                    });
-
-                // AAD
-                httpManager.AddMockHandler(
-                    new MockHttpMessageHandler
-                    {
-                        ExpectedUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-                        ExpectedMethod = HttpMethod.Post,
-                        ResponseMessage = MockHelpers.CreateInvalidClientResponseMessage()
-                    });
-
-                PublicClientApplication app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                        .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                        .WithHttpManager(httpManager)
-                                                        .BuildConcrete();
-
-                // Call acquire token
-#pragma warning disable CS0618 // Type or member is obsolete
-                MsalServiceException result = await Assert.ThrowsAsync<MsalServiceException>(
-                    () => app.AcquireTokenByUsernamePassword(
-                        TestConstants.s_scope,
-                        TestConstants.s_user.Username,
-                        _password).ExecuteAsync()).ConfigureAwait(false);
-#pragma warning restore CS0618
-                // Check inner exception
-                Assert.AreEqual(MsalError.InvalidClient, result.ErrorCode);
 
                 // There should be no cached entries.
                 Assert.AreEqual(0, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Count());

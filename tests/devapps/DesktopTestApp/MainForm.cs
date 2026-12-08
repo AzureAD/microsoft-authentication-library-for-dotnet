@@ -8,7 +8,6 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -39,7 +38,6 @@ namespace DesktopTestApp
         private const string B2CPolicyWithDotAuthority = "https://msidlabb2c.b2clogin.com/tfp/msidlabb2c.onmicrosoft.com/B2C_1_B2C.SignUpPolicyICM/";
         private const string B2CEditProfileAuthority = "https://msidlabb2c.b2clogin.com/tfp/msidlabb2c.onmicrosoft.com/B2C_1_ProfileEditPolicy/";
         public const string B2CCustomDomainAuthority = "https://public.msidlabb2c.com/tfp/public.msidlabb2c.com/B2C_1_signupsignin_userflow/";
-        public const string B2CROPCAuthority = "https://msidlabb2c.b2clogin.com/tfp/msidlabb2c.onmicrosoft.com/B2C_1_ROPC_Auth";
 
         private bool IsForceRefreshEnabled => forceRefreshCheckBox.Checked;
 
@@ -48,12 +46,17 @@ namespace DesktopTestApp
         public MainForm()
         {
             InitializeComponent();
+            acquireTokenByUPButton.Click -= acquireTokenByUPButton_Click;
+            ropcB2CAT.Click -= RopcB2CAT_Click;
+            acquireTokenByUPButton.Dispose();
+            ropcB2CAT.Dispose();
+            userPasswordTextBox.Dispose();
+            passwordLabel.Dispose();
             tabControl1.Appearance = TabAppearance.FlatButtons;
             tabControl1.ItemSize = new Size(0, 1);
             tabControl1.SizeMode = TabSizeMode.Fixed;
             tabControl1.Selecting += TabControl1_Selecting;
             logLevel.SelectedIndex = logLevel.Items.Count - 1;
-            userPasswordTextBox.PasswordChar = '*';
         }
 
         protected override void OnLoad(EventArgs e)
@@ -197,48 +200,10 @@ namespace DesktopTestApp
             }
         }
 
-        private async void acquireTokenByUPButton_Click(object sender, EventArgs e)
+        // The unchanged Designer still references these handlers; their controls are removed at construction.
+        private void acquireTokenByUPButton_Click(object sender, EventArgs e)
         {
-            try
-            {
-                _publicClientHandler.PublicClientApplication = PublicClientApplicationBuilder
-                    .Create(CurrentClientId)
-                    .WithAuthority("https://login.microsoftonline.com/organizations")
-                    .BuildConcrete();
-
-                await AcquireTokenByUsernamePasswordAsync().ConfigureAwait(true);
-            }
-            catch (Exception exc)
-            {
-                CreateException(exc);
-            }
-        }
-
-        private async Task AcquireTokenByUsernamePasswordAsync()
-        {
-            try
-            {
-                ClearResultPageInfo();
-                userPasswordTextBox.PasswordChar = '*';
-
-                string username = loginHintTextBox.Text; //Can be blank for U/P
- #pragma warning disable CS0618 // Type or member is obsolete
-                AuthenticationResult authResult = await _publicClientHandler.PublicClientApplication
-                    .AcquireTokenByUsernamePassword(
-                        SplitScopeString(scopes.Text),
-                        username,
-                        userPasswordTextBox.Text)
-                    .ExecuteAsync(CancellationToken.None)
-                    .ConfigureAwait(true);
-#pragma warning restore CS0618
-
-                SetResultPageInfo(authResult);
-                RefreshUserList();
-            }
-            catch (Exception exc)
-            {
-                CreateException(exc);
-            }
+            throw new NotSupportedException("The username/password scenario has been removed.");
         }
 
         private async void acquireTokenSilent_Click(object sender, EventArgs e)
@@ -700,20 +665,9 @@ namespace DesktopTestApp
             }
         }
 
-        private async void RopcB2CAT_Click(object sender, EventArgs e)
+        private void RopcB2CAT_Click(object sender, EventArgs e)
         {
-            try
-            {
-                _publicClientHandler.PublicClientApplication = PublicClientApplicationBuilder
-                   .Create(_b2CClientId)
-                   .WithB2CAuthority(B2CROPCAuthority)
-                   .BuildConcrete();
-                await AcquireTokenByUsernamePasswordAsync().ConfigureAwait(true);
-            }
-            catch (Exception exc)
-            {
-                CreateException(exc);
-            }
+            throw new NotSupportedException("The B2C username/password scenario has been removed.");
         }
         
         private async Task GetB2CClientIdFromLabAsync()

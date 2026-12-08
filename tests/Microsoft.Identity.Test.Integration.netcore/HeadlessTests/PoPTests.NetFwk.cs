@@ -47,7 +47,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
     {
 
         private static readonly string[] s_keyvaultScope = { "https://vault.azure.net/.default" };
-        private static readonly string[] s_ropcScope = { "User.Read" };
+        private static readonly string[] s_userScope = { "User.Read" };
 
         private const string ProtectedUrl = "https://www.contoso.com/path1/path2?queryParam1=a&queryParam2=b";
 
@@ -296,26 +296,19 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         }
 
         [RunOn(TargetFrameworks.NetCore, SkipConditions.Linux)]
-        public async Task ROPC_PopTestWithRSAAsync()
+        public async Task UserFic_PopTestWithRSAAsync()
         {
             var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
-            string secret = LabResponseHelper.FetchSecretString(app.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
-
-            // Use the lab response app and tenant for consistency instead of mixing configurations
-            var confidentialApp = ConfidentialClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority($"https://login.microsoftonline.com/{user.TenantId}")
-                .WithClientSecret(secret)
-                .WithExperimentalFeatures(true)
-                .Build();
+            var confidentialApp = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
 
             //RSA provider
             var popConfig = new PoPAuthenticationConfiguration(new Uri(ProtectedUrl));
             popConfig.PopCryptoProvider = new RSACertificatePopCryptoProvider(GetCertificate());
             popConfig.HttpMethod = HttpMethod.Get;
 
-            var result = await (confidentialApp as IByUsernameAndPassword).AcquireTokenByUsernamePassword(s_ropcScope, user.Upn, user.GetOrFetchPassword())
+            var request = await UserFicTestHelper.CreateRequestAsync(confidentialApp, s_userScope, user).ConfigureAwait(false);
+            var result = await request
                 .WithSignedHttpRequestProofOfPossession(popConfig)
                 .ExecuteAsync(CancellationToken.None)
                 .ConfigureAwait(false);
@@ -727,45 +720,6 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         }
 
 #if NET_CORE
-        [RunOn(SkipConditions.OneBranchBuild | SkipConditions.Linux)]
-        public async Task WamUsernamePasswordRequestWithPOPAsync()
-        {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
-            string[] scopes = { "User.Read" };
-
-            WamLoggerValidator wastestLogger = new WamLoggerValidator();
-
-            IPublicClientApplication pca = PublicClientApplicationBuilder
-               .Create(app.AppId)
-               .WithAuthority(app.Authority, "organizations")
-               .WithLogging(wastestLogger)
-               .WithBroker(new BrokerOptions(BrokerOptions.OperatingSystems.Windows))
-               .Build();
-
-            Assert.IsTrue(pca.IsProofOfPossessionSupportedByClient(), "Either the broker is not configured or it does not support POP.");
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var result = await pca
-                .AcquireTokenByUsernamePassword(
-                    scopes,
-                    user.Upn,
-                    user.GetOrFetchPassword())
-                .WithProofOfPossession("nonce", HttpMethod.Get, new Uri(ProtectedUrl))
-                .ExecuteAsync().ConfigureAwait(false);
-            #pragma warning restore CS0618
-
-            MsalAssert.AssertAuthResult(result, TokenSource.Broker, user.TenantId, scopes, true);
-
-            Assert.IsTrue(wastestLogger.HasLogged);
-
-            PoPValidator.VerifyPoPToken(
-                app.AppId,
-                ProtectedUrl,
-                HttpMethod.Get,
-                result);
-        }
-
         [TestMethod]
         public void CheckPopRuntimeBrokerSupportTest()
         {

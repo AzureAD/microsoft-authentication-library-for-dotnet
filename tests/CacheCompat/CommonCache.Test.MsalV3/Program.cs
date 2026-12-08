@@ -67,12 +67,17 @@ namespace CommonCache.Test.MsalV2
                     }
                     catch (MsalUiRequiredException)
                     {
-                        #pragma warning disable CS0618 // Type or memeber is obsolete
+                        // A cold cache requires manual sign-in and MFA; subsequent checks stay silent.
                         var result = await app
-                            .AcquireTokenByUsernamePassword(scopes, labUserData.Upn, labUserData.Password)
+                            .AcquireTokenInteractive(scopes)
+                            .WithLoginHint(labUserData.Upn)
                             .ExecuteAsync(CancellationToken.None)
                             .ConfigureAwait(false);
-                        #pragma warning restore CS0618
+
+                        if (!string.Equals(result.Account.Username, labUserData.Upn, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException($"Sign in with the configured cache-compat user {labUserData.Upn}.");
+                        }
 
                         if (string.IsNullOrWhiteSpace(result.AccessToken))
                         {

@@ -1,37 +1,151 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
-#if !ANDROID && !iOS // U/P not available on Android and iOS
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Client.AppConfig;
+using Microsoft.Identity.Client.AuthScheme.PoP;
+using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal;
-using Microsoft.Identity.Client.TelemetryCore;
+using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Test.Common;
-using Microsoft.Identity.Test.Common.Core.Helpers;
-using Microsoft.Identity.Test.Integration.Infrastructure;
+using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.Identity.Test.LabInfrastructure;
 using Microsoft.Identity.Test.Unit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace Microsoft.Identity.Test.Integration.HeadlessTests
+namespace Microsoft.Identity.Test.Integration.Infrastructure
 {
-    [TestClass]
-    public class UsernamePasswordIntegrationTests
+    // Shared ID4SLAB1 setup requires the lab certificate, matching per-user FIC bindings
+    // and delegated application consent. It preserves the configured user without a password fallback.
+    internal static class UserFicTestHelper
     {
-        private static readonly string[] s_scopes = { "User.Read" };
+        internal const string TenantId = "10c419d4-4a50-45b2-aa4e-919fb84df24f";
+        private const string AgentIdentity = "ab18ca07-d139-4840-8b3b-4be9610c6ed5";
+        private const string AssertionClientId = "aab5089d-e764-47e3-9f28-cc11c2513821";
+        private static readonly string[] s_exchangeScopes = { "api://AzureADTokenExchange/.default" };
 
-        // HTTP Telemetry Constants
-        private static Guid CorrelationId = new Guid("ad8c894a-557f-48c0-b045-c129590c344e");
-        private readonly string XClientCurrentTelemetryROPC = $"{TelemetryConstants.HttpTelemetrySchemaVersion}|1003,{CacheRefreshReason.NotApplicable:D},,,|0,1,1,,,";
-        private readonly string XClientCurrentTelemetryROPCFailure = $"{TelemetryConstants.HttpTelemetrySchemaVersion}|1003,{CacheRefreshReason.NotApplicable:D},,,|0,1,1,,,";
-        private const string UPApiId = "1003";
-        private const string B2CROPCAuthority = "https://msidlabb2c.b2clogin.com/tfp/msidlabb2c.onmicrosoft.com/B2C_1_ROPC_Auth";
-        private static readonly string[] s_b2cScopes = { "https://msidlabb2c.onmicrosoft.com/msidlabb2capi/read" };
+        internal static ConfidentialClientApplicationBuilder CreateClientBuilder(string clientId)
+        {
+            return CreateCertificateClientBuilder(clientId)
+                .WithExtraQueryParameters(new Dictionary<string, (string value, bool includeInCacheKey)>
+                {
+                    { "slice", ("first", false) }
+                });
+        }
+
+        private static ConfidentialClientApplicationBuilder CreateCertificateClientBuilder(string clientId)
+        {
+            X509Certificate2 certificate = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
+            if (certificate is null || !certificate.HasPrivateKey)
+            {
+                throw new InvalidOperationException("UserFIC integration tests require the installed lab certificate with its private key.");
+            }
+
+            return ConfidentialClientApplicationBuilder
+                .Create(clientId)
+                .WithAuthority("https://login.microsoftonline.com/", TenantId)
+                .WithCertificate(certificate, sendX5C: true)
+                .WithExperimentalFeatures(true);
+        }
+
+        internal static async Task<AcquireTokenByUserFederatedIdentityCredentialParameterBuilder> CreateRequestAsync(
+            IConfidentialClientApplication client,
+            IEnumerable<string> scopes,
+            UserConfig user,
+            Func<Task<string>> assertionProvider = null)
+        {
+            if (client is null)
+            {
+                throw new ArgumentNullException(nameof(client));
+            }
+
+            if (user is null)
+            {
+                throw new ArgumentNullException(nameof(user));
+            }
+
+            if (!string.Equals(user.TenantId, TenantId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("This UserFIC bootstrap is restricted to ID4SLAB1.", nameof(user));
+            }
+
+            if (string.IsNullOrWhiteSpace(user.Upn))
+            {
+                throw new ArgumentException("UserFIC requires the configured lab user's UPN.", nameof(user));
+            }
+
+            string assertion = await (assertionProvider ?? GetUserAssertionAsync)().ConfigureAwait(false);
+            return ((IByUserFederatedIdentityCredential)client)
+                .AcquireTokenByUserFederatedIdentityCredential(scopes, user.Upn, assertion);
+        }
+
+        internal static async Task<AuthenticationResult> AcquireTokenAsync(
+            IConfidentialClientApplication client,
+            IEnumerable<string> scopes,
+            UserConfig user,
+            CancellationToken cancellationToken = default)
+        {
+            var request = await CreateRequestAsync(client, scopes, user).ConfigureAwait(false);
+            return await request.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<string> GetUserAssertionAsync()
+        {
+            var assertionApp = ConfidentialClientApplicationBuilder
+                .Create(AgentIdentity)
+                .WithAuthority("https://login.microsoftonline.com/", TenantId)
+                .WithExperimentalFeatures(true)
+                .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
+                .WithClientAssertion((AssertionRequestOptions options) =>
+                {
+                    if (!string.Equals(options.ClientAssertionFmiPath, AgentIdentity, StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException("Unexpected FMI path for the lab UserFIC assertion.");
+                    }
+
+                    return GetAppCredentialAsync(options.ClientAssertionFmiPath);
+                })
+                .Build();
+
+            var result = await assertionApp.AcquireTokenForClient(s_exchangeScopes)
+                .WithFmiPathForClientAssertion(AgentIdentity)
+                .ExecuteAsync()
+                .ConfigureAwait(false);
+
+            return result.AccessToken;
+        }
+
+        private static async Task<string> GetAppCredentialAsync(string fmiPath)
+        {
+            if (string.IsNullOrEmpty(fmiPath))
+            {
+                throw new ArgumentNullException(nameof(fmiPath));
+            }
+
+            var client = CreateCertificateClientBuilder(AssertionClientId)
+                .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
+                .Build();
+
+            var result = await client.AcquireTokenForClient(s_exchangeScopes)
+                .WithFmiPath(fmiPath)
+                .ExecuteAsync()
+                .ConfigureAwait(false);
+
+            return result.AccessToken;
+        }
+    }
+
+    [TestClass]
+    public class UserFicTestHelperTests
+    {
+        private const string Assertion = "fake.assertion.jwt";
+        private const string Authority = "https://login.microsoftonline.com/" + UserFicTestHelper.TenantId + "/";
 
         [TestInitialize]
         public void TestInitialize()
@@ -39,286 +153,163 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             ApplicationBase.ResetStateForTest();
         }
 
-        #region Happy Path Tests
         [TestMethod]
-        public async Task ROPC_AAD_Async()
+        [DataRow("first@example.com")]
+        [DataRow("second@example.com")]
+        public async Task CreateRequestAsync_PreservesOriginalUserScopesAndRefreshTokenAsync(string username)
         {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
-            await RunHappyPathTestAsync(user, app).ConfigureAwait(false);
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            httpManager.AddInstanceDiscoveryMockHandler();
+            httpManager.AddMockHandler(new MockHttpMessageHandler
+            {
+                ExpectedUrl = Authority + "oauth2/v2.0/token",
+                ExpectedMethod = HttpMethod.Post,
+                ExpectedPostData = new Dictionary<string, string>
+                {
+                    { OAuth2Parameter.GrantType, OAuth2GrantType.UserFic },
+                    { OAuth2Parameter.Username, username },
+                    { OAuth2Parameter.UserFederatedIdentityCredential, Assertion },
+                    { OAuth2Parameter.Scope, "openid profile offline_access User.Read" }
+                },
+                UnExpectedPostData = new Dictionary<string, string>
+                {
+                    { OAuth2Parameter.Password, "" }
+                },
+                ResponseMessage = MockHelpers.CreateSuccessTokenResponseMessage()
+            });
+            var client = BuildClient(httpManager);
+            var user = new UserConfig { TenantId = UserFicTestHelper.TenantId, Upn = username };
+            int assertionCalls = 0;
+
+            // Act
+            var request = await UserFicTestHelper.CreateRequestAsync(client, ["User.Read"], user, () =>
+            {
+                assertionCalls++;
+                return Task.FromResult(Assertion);
+            }).ConfigureAwait(false);
+            var result = await request.ExecuteAsync().ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(1, assertionCalls);
+            Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+            Assert.IsNotNull(client.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single());
         }
 
         [TestMethod]
-        public async Task ROPC_AAD_CCA_Async()
+        public async Task CreateRequestAsync_UserFicPreservesSignedHttpRequestProofOfPossessionAsync()
         {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
-            await RunHappyPathTestAsync(user, app, isPublicClient: false).ConfigureAwait(false);
-        }
-
-        [RunOn(TargetFrameworks.NetCore)]
-        [TestCategory(TestCategories.Arlington)]
-        public async Task ARLINGTON_ROPC_AAD_CCA_Async()
-        {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserArlington).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.MsalAppArlingtonCCA).ConfigureAwait(false);
-            user.AzureEnvironment = LabConstants.AzureEnvironmentUsGovernment;
-            await RunHappyPathTestAsync(user, app, isPublicClient: false, cloud:Cloud.Arlington).ConfigureAwait(false);
-        }
-
-        [RunOn(TargetFrameworks.NetCore, SkipConditions.FederatedDisabled)]
-        public async Task ROPC_ADFSv4Federated_Async()
-        {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserFederated).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
-            await RunHappyPathTestAsync(user, app).ConfigureAwait(false);
-        }
-
-        [TestCategory(TestCategories.ADFS)]
-        [RunOn(TargetFrameworks.NetCore, SkipConditions.FederatedDisabled)]
-        public async Task AcquireTokenFromAdfsUsernamePasswordAsync()
-        {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserFederated).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppAdfsNativeClient).ConfigureAwait(false);
-
-            // Use the new ADFS authority and disable validation since ADFS infrastructure is not fully available
-            Uri authorityUri = new Uri("https://fs.id4slab1.com/adfs");
-            
-            var msalPublicClient = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(authorityUri, validateAuthority: false)
-                .WithTestLogging()
-                .Build();
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            AuthenticationResult authResult = await msalPublicClient
-                .AcquireTokenByUsernamePassword(s_scopes, user.Upn, user.GetOrFetchPassword())
-                .ExecuteAsync()
-                .ConfigureAwait(false);
-            #pragma warning restore CS0618
-
-            Assert.IsNotNull(authResult);
-            Assert.AreEqual(TokenSource.IdentityProvider, authResult.AuthenticationResultMetadata.TokenSource);
-            Assert.IsNotNull(authResult.AccessToken);
-            Assert.IsNotNull(authResult.IdToken);
-        }
-
-        #endregion
-
-        [RunOn(TargetFrameworks.NetCore)]
-        public async Task ROPC_B2C_Async()
-        {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserB2C).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.B2CAppIdLabsAppB2C).ConfigureAwait(false);
-            await RunB2CHappyPathTestAsync(user, app).ConfigureAwait(false);
-        }
-
-        private async Task RunHappyPathTestAsync(UserConfig user, AppConfig app, string federationMetadata = "", bool isPublicClient = true, Cloud cloud = Cloud.Public)
-        {
-            var factory = new HttpSnifferClientFactory();
-            IClientApplicationBase clientApp = null;
-
-            if (isPublicClient)
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            httpManager.AddInstanceDiscoveryMockHandler();
+            httpManager.AddMockHandler(new MockHttpMessageHandler
             {
-                clientApp = PublicClientApplicationBuilder
-                            .Create(app.AppId)
-                            .WithTestLogging()
-                            .WithHttpClientFactory(factory)
-                            .WithAuthority(app.Authority, "organizations")
-                            .Build();
-            }
-            else
-            {
-                var clientAppBuilder = ConfidentialClientApplicationBuilder
-                            .Create(app.AppId)
-                            .WithTestLogging()
-                            .WithHttpClientFactory(factory)
-                            .WithAuthority(app.Authority);
-
-                if (cloud == Cloud.Arlington)
+                ExpectedUrl = Authority + "oauth2/v2.0/token",
+                ExpectedMethod = HttpMethod.Post,
+                ExpectedPostData = new Dictionary<string, string>
                 {
-                    clientAppBuilder.WithClientSecret(LabResponseHelper.FetchSecretString(TestConstants.MsalArlingtonCCAKeyVaultSecretName, LabResponseHelper.KeyVaultSecretsProviderMsid));
-                }
-                else
+                    { OAuth2Parameter.GrantType, OAuth2GrantType.UserFic },
+                    { OAuth2Parameter.UserFederatedIdentityCredential, Assertion },
+                    { OAuth2Parameter.TokenType, "pop" }
+                },
+                UnExpectedPostData = new Dictionary<string, string>
                 {
-                    clientAppBuilder.WithCertificate(CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName), true);
-                }
-
-                 clientApp = clientAppBuilder.Build();
-            }
-
-            AuthenticationResult authResult
-                = await GetAuthenticationResultWithAssertAsync(
-                    user,
-                    app,
-                    factory,
-                    clientApp,
-                    federationMetadata,
-                    CorrelationId).ConfigureAwait(false);
-
-            if (AuthorityInfo.FromAuthorityUri(app.Authority + "/" + user.TenantId, false).AuthorityType == AuthorityType.Aad)
+                    { OAuth2Parameter.Password, "" }
+                },
+                ResponseMessage = MockHelpers.CreateSuccessResponseMessage(MockHelpers.GetPopTokenResponse())
+            });
+            var client = BuildClient(httpManager);
+            var user = new UserConfig { TenantId = UserFicTestHelper.TenantId, Upn = "user@example.com" };
+            var configuration = new PoPAuthenticationConfiguration(new Uri("https://www.contoso.com/resource"))
             {
-                AssertTenantProfiles(authResult.Account.GetTenantProfiles(), authResult.TenantId);
-            }
-            else
-            {
-                Assert.IsNull(authResult.Account.GetTenantProfiles());
-            }
+                HttpMethod = HttpMethod.Get
+            };
 
-            // If test fails with "user needs to consent to the application, do an interactive request" error,
-            // Do the following:
-            // 1) Add in code to pull the user's password, and put a breakpoint there.
-            // string password = ((LabUser)user).GetPassword();
-            // 2) Using the MSAL Desktop app, make sure the ClientId matches the one used in integration testing.
-            // 3) Do the interactive sign-in with the MSAL Desktop app with the username and password from step 1.
-            // 4) After successful log-in, remove the password line you added in with step 1, and run the integration test again.
+            try
+            {
+                // Act
+                var request = await UserFicTestHelper.CreateRequestAsync(client, ["User.Read"], user,
+                    () => Task.FromResult(Assertion)).ConfigureAwait(false);
+                var result = await request.WithSignedHttpRequestProofOfPossession(configuration)
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual("pop", result.TokenType);
+                var claims = IdToken.Parse(result.AccessToken).ClaimsPrincipal;
+                Assert.AreEqual("GET", claims.FindFirst("m").Value);
+                Assert.AreEqual("/resource", claims.FindFirst("p").Value);
+            }
+            finally
+            {
+                PoPCryptoProviderFactory.Reset();
+            }
         }
 
-        private async Task RunB2CHappyPathTestAsync(UserConfig user, AppConfig app, string federationMetadata = "")
+        [TestMethod]
+        [DataRow("45ff0c17-f8b5-489b-b7fd-2fedebbec0c4", "user@example.com")]
+        [DataRow(UserFicTestHelper.TenantId, "")]
+        [DataRow(UserFicTestHelper.TenantId, " ")]
+        public async Task CreateRequestAsync_InvalidUser_DoesNotAcquireAssertionAsync(string tenantId, string username)
         {
-            var factory = new HttpSnifferClientFactory();
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            var client = BuildClient(httpManager);
+            var user = new UserConfig { TenantId = tenantId, Upn = username };
+            bool assertionRequested = false;
 
-            var msalPublicClient = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithB2CAuthority(B2CROPCAuthority)
-                .WithTestLogging()
-                .WithHttpClientFactory(factory)
-                .Build();
+            // Act
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                UserFicTestHelper.CreateRequestAsync(client, ["User.Read"], user, () =>
+                {
+                    assertionRequested = true;
+                    return Task.FromResult(Assertion);
+                })).ConfigureAwait(false);
 
-            #pragma warning disable CS0618 // Type or member is obsolete
-            AuthenticationResult authResult = await msalPublicClient
-                .AcquireTokenByUsernamePassword(s_b2cScopes, user.Upn, user.GetOrFetchPassword())
-                .WithCorrelationId(CorrelationId)
-                .WithFederationMetadata(federationMetadata)
-                .ExecuteAsync(CancellationToken.None)
-                .ConfigureAwait(false);
-            #pragma warning restore CS0618
-
-            Assert.IsNotNull(authResult);
-            Assert.AreEqual(TokenSource.IdentityProvider, authResult.AuthenticationResultMetadata.TokenSource);
-            Assert.IsNotNull(authResult.AccessToken);
-            Assert.IsNotNull(authResult.IdToken);
-            AssertCcsRoutingInformationIsNotSent(factory);
-
-            var acc = (await msalPublicClient.GetAccountsAsync().ConfigureAwait(false)).Single();
-            var claimsPrincipal = acc.GetTenantProfiles().Single().ClaimsPrincipal;
-
-            Assert.AreNotEqual(TokenResponseHelper.NullPreferredUsernameDisplayLabel, acc.Username);
-            Assert.IsNotNull(claimsPrincipal.FindFirst("Name"));
-            Assert.IsNotNull(claimsPrincipal.FindFirst("nbf"));
-            Assert.IsNotNull(claimsPrincipal.FindFirst("exp"));
-
-            // If test fails with "user needs to consent to the application, do an interactive request" error,
-            // Do the following: 
-            // 1) Add in code to pull the user's password, and put a breakpoint there.
-            // string password = ((LabUser)user).GetPassword();
-            // 2) Using the MSAL Desktop app, make sure the ClientId matches the one used in integration testing.
-            // 3) Do the interactive sign-in with the MSAL Desktop app with the username and password from step 1.
-            // 4) After successful log-in, remove the password line you added in with step 1, and run the integration test again.
+            // Assert
+            Assert.IsFalse(assertionRequested);
         }
 
-        private async Task<AuthenticationResult> GetAuthenticationResultWithAssertAsync(
-            UserConfig user,
-            AppConfig app,
-            HttpSnifferClientFactory factory,
-            IClientApplicationBase clientApp,
-            string federationMetadata,
-            Guid testCorrelationId)
+        [TestMethod]
+        public async Task CreateRequestAsync_AssertionFailure_IsPropagatedAsync()
         {
-            AuthenticationResult authResult;
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            var client = BuildClient(httpManager);
+            var user = new UserConfig { TenantId = UserFicTestHelper.TenantId, Upn = "user@example.com" };
+            var expected = new InvalidOperationException("Assertion acquisition failed.");
 
-            if (clientApp is IPublicClientApplication publicClientApp)
-            {
-                #pragma warning disable CS0618 // Type or member is obsolete
-                authResult = await publicClientApp
-                .AcquireTokenByUsernamePassword(s_scopes, user.Upn, user.GetOrFetchPassword())
-                .WithCorrelationId(testCorrelationId)
-                .WithFederationMetadata(federationMetadata)
-                .ExecuteAsync(CancellationToken.None)
-                .ConfigureAwait(false);
-                #pragma warning restore CS0618
-            }
-            else
-            {
-                authResult = await (((IConfidentialClientApplication)clientApp) as IByUsernameAndPassword)
-                .AcquireTokenByUsernamePassword(s_scopes, user.Upn, user.GetOrFetchPassword())
-                .WithCorrelationId(testCorrelationId)
-                .ExecuteAsync(CancellationToken.None)
-                .ConfigureAwait(false);
-            }
+            // Act
+            var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                UserFicTestHelper.CreateRequestAsync(client, ["User.Read"], user,
+                    () => Task.FromException<string>(expected))).ConfigureAwait(false);
 
-            Console.WriteLine("Access Token: " + authResult.AccessToken);
-
-            Assert.IsNotNull(authResult);
-            Assert.AreEqual(TokenSource.IdentityProvider, authResult.AuthenticationResultMetadata.TokenSource);
-            Assert.IsNotNull(authResult.AccessToken);
-            Assert.IsNotNull(authResult.IdToken);
-            Assert.IsTrue(string.Equals(user.Upn, authResult.Account.Username, StringComparison.InvariantCultureIgnoreCase));
-            AssertTelemetryHeaders(factory, false, user, app);
-            AssertCcsRoutingInformationIsSent(factory, user);                        
-
-            return authResult;
+            // Assert
+            Assert.AreSame(expected, actual);
         }
 
-        private void AssertCcsRoutingInformationIsSent(HttpSnifferClientFactory factory, UserConfig user)
+        [TestMethod]
+        public async Task CreateRequestAsync_NullInputs_AreRejectedAsync()
         {
-            var CcsHeader = TestCommon.GetCcsHeaderFromSnifferFactory(factory);
-            Assert.AreEqual($"x-anchormailbox:upn:{user.Upn}", $"{CcsHeader.Key}:{CcsHeader.Value.FirstOrDefault()}");
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            var client = BuildClient(httpManager);
+            var user = new UserConfig { TenantId = UserFicTestHelper.TenantId, Upn = "user@example.com" };
+
+            // Act and Assert
+            await Assert.ThrowsAsync<ArgumentNullException>(() =>
+                UserFicTestHelper.CreateRequestAsync(null, ["User.Read"], user)).ConfigureAwait(false);
+            await Assert.ThrowsAsync<ArgumentNullException>(() =>
+                UserFicTestHelper.CreateRequestAsync(client, ["User.Read"], null)).ConfigureAwait(false);
         }
 
-        private void AssertCcsRoutingInformationIsNotSent(HttpSnifferClientFactory factory)
+        private static ConfidentialClientApplication BuildClient(MockHttpManager httpManager)
         {
-            var (req, _) = factory.RequestsAndResponses.Single(x =>
-                x.Item1.RequestUri.AbsoluteUri.Contains("oauth2/v2.0/token") &&
-                x.Item2.StatusCode == HttpStatusCode.OK);
-
-            Assert.IsFalse(req.Headers.Any(h => h.Key == Constants.CcsRoutingHintHeader));
-        }
-
-        private void AssertTenantProfiles(IEnumerable<TenantProfile> tenantProfiles, string tenantId)
-        {
-            Assert.IsNotNull(tenantProfiles);
-            Assert.IsGreaterThan(0, tenantProfiles.Count());
-
-            TenantProfile tenantProfile = tenantProfiles.Single(tp => tp.TenantId == tenantId);
-            Assert.IsNotNull(tenantProfile);
-            Assert.IsNotNull(tenantProfile.ClaimsPrincipal);
-            Assert.IsNotNull(tenantProfile.ClaimsPrincipal.FindFirst(claim => claim.Type == "tid" && claim.Value == tenantId));
-        }
-
-        private void AssertTelemetryHeaders(HttpSnifferClientFactory factory, bool IsFailure, UserConfig user, AppConfig app)
-        {
-            // Ensure that a request to the token endpoint was made using the expected authority.
-            var (req, _) = factory.RequestsAndResponses.Single(x =>
-                x.Item1.RequestUri.AbsoluteUri.StartsWith(app.Authority, StringComparison.OrdinalIgnoreCase) &&
-                x.Item1.RequestUri.AbsoluteUri.EndsWith("oauth2/v2.0/token", StringComparison.OrdinalIgnoreCase) &&
-                x.Item2.StatusCode == HttpStatusCode.OK);
-
-            var telemetryCurrentValue = req.Headers.Single(h => h.Key == TelemetryConstants.XClientCurrentTelemetry).Value;
-            HttpTelemetryRecorder httpTelemetryRecorder = new HttpTelemetryRecorder();
-
-            string csvCurrent = telemetryCurrentValue.FirstOrDefault();
-
-            if (!IsFailure)
-            {
-                Assert.AreEqual(XClientCurrentTelemetryROPC, csvCurrent);
-
-                httpTelemetryRecorder.SplitCurrentCsv(csvCurrent);
-                httpTelemetryRecorder.CheckSchemaVersion(csvCurrent);
-
-                Assert.AreEqual(UPApiId, httpTelemetryRecorder.ApiId.FirstOrDefault(e => e.Contains(UPApiId)));
-                Assert.IsFalse(httpTelemetryRecorder.ForceRefresh);
-            }
-            else
-            {
-                Assert.AreEqual(XClientCurrentTelemetryROPCFailure, csvCurrent);
-                httpTelemetryRecorder.CheckSchemaVersion(csvCurrent);
-                httpTelemetryRecorder.SplitCurrentCsv(csvCurrent);
-
-                Assert.AreEqual(UPApiId, httpTelemetryRecorder.ApiId.FirstOrDefault(e => e.Contains(UPApiId)));
-                Assert.IsFalse(httpTelemetryRecorder.ForceRefresh);
-            }
+            return ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithClientSecret(TestConstants.ClientSecret)
+                .WithAuthority(Authority)
+                .WithExperimentalFeatures(true)
+                .WithHttpManager(httpManager)
+                .BuildConcrete();
         }
     }
 }
-#endif

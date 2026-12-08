@@ -31,64 +31,51 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         public async Task AuthorityMigrationAsync()
         {
             var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
+            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
 
-            IPublicClientApplication pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId)
                 .WithAuthority("https://login.windows.net/" + user.TenantId + "/")
                 .WithTestLogging()
                 .Build();
 
             Trace.WriteLine("Acquire a token using a not so common authority alias");
 
-            #pragma warning disable CS0618 // Type or member is obsolete
-            AuthenticationResult authResult = await pca.AcquireTokenByUsernamePassword(
-               s_scopes,
-                user.Upn,
-                user.GetOrFetchPassword())
-                // BugBug https://identitydivision.visualstudio.com/Engineering/_workitems/edit/776308/
-                // sts.windows.net fails when doing instance discovery, e.g.:
-                // https://sts.windows.net/common/discovery/instance?api-version=1.1&authorization_endpoint=https%3A%2F%2Fsts.windows.net%2Ff645ad92-e38d-4d1a-b510-d1b09a74a8ca%2Foauth2%2Fv2.0%2Fauthorize
+            var request = await UserFicTestHelper.CreateRequestAsync(userClient, s_scopes, user).ConfigureAwait(false);
+            AuthenticationResult authResult = await request
                 .WithTenantId(user.TenantId)
                 .ExecuteAsync()
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
 
             Assert.IsNotNull(authResult.AccessToken);
 
             Trace.WriteLine("Acquire a token silently using the common authority alias");
 
-            authResult = await pca.AcquireTokenSilent(s_scopes, (await pca.GetAccountsAsync().ConfigureAwait(false)).First())
+            var account = await userClient.GetAccountAsync(authResult.Account.HomeAccountId.Identifier).ConfigureAwait(false);
+            authResult = await userClient.AcquireTokenSilent(s_scopes, account)
                 .WithTenantId("common")
                 .ExecuteAsync()
                 .ConfigureAwait(false);
 
             Assert.IsNotNull(authResult.AccessToken);
+            Assert.AreEqual(TokenSource.Cache, authResult.AuthenticationResultMetadata.TokenSource);
         }
 
         [TestMethod]
         public async Task FailedAuthorityValidationTestAsync()
         {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
+            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
 
-            IPublicClientApplication pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
+            var client = UserFicTestHelper.CreateClientBuilder(app.AppId)
                 .WithAuthority("https://bogus.microsoft.com/common")
                 .WithTestLogging()
                 .Build();
 
             Trace.WriteLine("Acquire a token using a not so common authority alias");
 
-            #pragma warning disable CS0618 // Type or member is obsolete
             MsalServiceException exception = await AssertException.TaskThrowsAsync<MsalServiceException>(() =>
-                 pca.AcquireTokenByUsernamePassword(
-                    s_scopes,
-                     user.Upn,
-                     user.GetOrFetchPassword())
+                 client.AcquireTokenForClient(["https://graph.microsoft.com/.default"])
                      .ExecuteAsync())
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
 
             Assert.Contains("AADSTS50049", exception.Message);
             Assert.AreEqual("invalid_instance", exception.ErrorCode);
@@ -97,26 +84,19 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task AuthorityValidationTestWithFalseValidateAuthorityAsync()
         {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
+            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
 
-            IPublicClientApplication pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
+            var client = UserFicTestHelper.CreateClientBuilder(app.AppId)
                 .WithAuthority("https://bogus.microsoft.com/common", false)
                 .WithTestLogging()
                 .Build();
 
             Trace.WriteLine("Acquire a token using a not so common authority alias");
 
-            #pragma warning disable CS0618 // Type or member is obsolete
             _ = await AssertException.TaskThrowsAsync<HttpRequestException>(() =>
-                 pca.AcquireTokenByUsernamePassword(
-                    s_scopes,
-                     user.Upn,
-                     user.GetOrFetchPassword())
+                 client.AcquireTokenForClient(["https://graph.microsoft.com/.default"])
                      .ExecuteAsync())
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
         }
 
         /// <summary>
