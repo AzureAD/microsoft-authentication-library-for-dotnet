@@ -200,13 +200,6 @@ namespace Microsoft.Identity.Client
             string homeAccountId =
                 msalAccessTokenCacheItem?.HomeAccountId ??
                 msalIdTokenCacheItem?.HomeAccountId;
-            string environment = msalAccessTokenCacheItem?.Environment ??
-                msalIdTokenCacheItem?.Environment;
-            if (environment is not null && environment.StartsWith("https://", StringComparison.Ordinal))
-            {
-                environment = new Uri(environment).Host;
-            }
-
             ClaimsPrincipal = msalIdTokenCacheItem?.IdToken.ClaimsPrincipal;
 
             if (account != null)
@@ -215,6 +208,13 @@ namespace Microsoft.Identity.Client
             }
             else if (!string.IsNullOrEmpty(homeAccountId))
             {
+                string environment = msalAccessTokenCacheItem?.Environment ??
+                    msalIdTokenCacheItem?.Environment;
+                if (environment is not null && environment.StartsWith("https://", StringComparison.Ordinal))
+                {
+                    environment = new Uri(environment).Host;
+                }
+
                 Account = new Account(
                     homeAccountId,
                     msalIdTokenCacheItem?.GetUsername(),
