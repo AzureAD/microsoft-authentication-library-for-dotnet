@@ -10,19 +10,30 @@ using Microsoft.Identity.Client.Core;
 namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 {
 #pragma warning disable SYSLIB5006 // The BCL backport marks ML-DSA APIs as experimental.
-    internal static class MlDsaCertificateSigner
+    internal sealed class MlDsaCertificateSigner
     {
-        internal static byte[] Sign(string message, X509Certificate2 certificate, string algorithm, ILoggerAdapter logger = null)
+        internal byte[] SignCertificate(string message, X509Certificate2 certificate, string algorithm, ILoggerAdapter logger = null)
         {
             if (!certificate.HasPrivateKey)
             {
                 throw MissingPrivateKey();
             }
 
+            MLDsa acquiredKey;
+            try
+            {
+                acquiredKey = certificate.GetMLDsaPrivateKey();
+            }
+            catch (Exception ex) when (ex is CryptographicException || ex is NotSupportedException)
+            {
+                throw new MsalClientException(MsalError.InvalidClientAssertion,
+                    "The runtime/provider cannot access the certificate's ML-DSA private key. Check credential loading and signing permissions; same-key signing fallback cannot repair key access.", ex);
+            }
+
             try
             {
                 // If this accessor fails, no supported same-key handle is available to the fallback.
-                using (MLDsa key = certificate.GetMLDsaPrivateKey())
+                using (MLDsa key = acquiredKey)
                 {
                     if (key is null)
                     {
@@ -31,7 +42,8 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
                     if (!string.Equals(key.Algorithm.Name, algorithm, StringComparison.Ordinal))
                     {
-                        throw new ArgumentException("The signing algorithm does not match the ML-DSA key.", nameof(algorithm));
+                        throw new MsalClientException(MsalError.InvalidClientAssertion,
+                            "The certificate and its associated private key use different ML-DSA algorithms. Supply the matching certificate and private key.");
                     }
 
                     return Sign(key, certificate.GetPublicKey(), Encoding.UTF8.GetBytes(message), logger);
@@ -41,16 +53,23 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             {
                 throw new MsalClientException(
                     MsalError.PlatformNotSupported,
-                    "ML-DSA requires a usable certificate-associated private key and a supported signing implementation.",
+                    "The runtime/provider cannot access the certificate's ML-DSA private key. Use a runtime/provider that can load this credential; signing fallback cannot repair key access.",
                     ex);
             }
         }
 
         internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data, ILoggerAdapter logger = null)
         {
+            return SignWithFallback(key, certificatePublicKey, data, logger, SymCryptMlDsa.Sign);
+        }
+
+        internal static byte[] SignWithFallback(MLDsa key, byte[] certificatePublicKey, byte[] data,
+            ILoggerAdapter logger, Func<MLDsa, byte[], byte[], byte[]> fallback)
+        {
             string backend = "Native";
             bool succeeded = false;
             Exception nativeFailure = null;
+            Exception fallbackFailure = null;
             try
             {
                 try
@@ -60,11 +79,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                     succeeded = true;
                     return signature;
                 }
-                catch (NotSupportedException ex)
-                {
-                    nativeFailure = ex;
-                }
-                catch (CryptographicException ex) when (ex.HResult == unchecked((int)0x80090029)) // NTE_NOT_SUPPORTED
+                catch (Exception ex) when (CanFallbackToSymCrypt(ex))
                 {
                     nativeFailure = ex;
                 }
@@ -77,12 +92,13 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 backend = "SymCrypt";
                 try
                 {
-                    byte[] signature = SymCryptMlDsa.Sign(key, certificatePublicKey, data);
+                    byte[] signature = fallback(key, certificatePublicKey, data);
                     succeeded = true;
                     return signature;
                 }
-                catch (Exception fallbackFailure)
+                catch (Exception ex)
                 {
+                    fallbackFailure = ex;
                     throw new CryptographicException(
                         "Native ML-DSA signing failed (0x" + nativeFailure.HResult.ToString("X8") + "). " +
                         SymCryptMlDsa.DescribeFailure(fallbackFailure),
@@ -93,7 +109,9 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             {
                 try
                 {
-                    logger?.Info($"ML-DSA signing backend={backend}; outcome={(succeeded ? "success" : "failure")}; nativeHResult=0x{(nativeFailure?.HResult ?? 0):X8}");
+                    logger?.Info($"ML-DSA signing backend={backend}; outcome={(succeeded ? "success" : "failure")}; nativeHResult=0x{(nativeFailure?.HResult ?? 0):X8}; " +
+                        $"fallback={SymCryptMlDsa.SafeFailureCode(fallbackFailure)}; fallbackHResult=0x{(fallbackFailure?.InnerException?.HResult ?? fallbackFailure?.HResult ?? 0):X8}; " +
+                        $"nativeCode=0x{(fallbackFailure?.Data["SymCryptNativeError"] as uint? ?? 0):X8}; win32={(fallbackFailure?.InnerException as System.ComponentModel.Win32Exception)?.NativeErrorCode ?? 0}");
                 }
                 catch (Exception)
                 {
@@ -102,8 +120,15 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             }
         }
 
+        // NotSupported reports an unavailable operation; NTE_NOT_SUPPORTED is the provider equivalent.
+        // These describe this SignData operation, not a permanent OS-wide limitation.
+        // Key acquisition and permission/credential errors are deliberately outside this predicate.
+        internal static bool CanFallbackToSymCrypt(Exception exception) =>
+            exception is NotSupportedException ||
+            exception is CryptographicException && exception.HResult == unchecked((int)0x80090029);
+
         private static MsalClientException MissingPrivateKey() => new MsalClientException(
-            MsalError.CertWithoutPrivateKey, "An ML-DSA private key is required to sign the client assertion.");
+            MsalError.CertWithoutPrivateKey, "Supply the ML-DSA certificate with its accessible matching private key and grant the application signing access. Do not weaken key export protection.");
     }
 #pragma warning restore SYSLIB5006
 }

@@ -3,7 +3,7 @@ parameters:
 
 stages:
 
-- template: template-mldsa-stages.yaml
+- template: mldsa/template-mldsa-stages.yaml
 
 # ──────────────────────────────────────────────
 # Stage 1 — Build & Prepare Artifacts

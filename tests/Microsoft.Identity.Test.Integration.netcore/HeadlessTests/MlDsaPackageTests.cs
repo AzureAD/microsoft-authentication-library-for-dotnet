@@ -19,7 +19,17 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
     public class MlDsaPackageTests
     {
         private static readonly string[] s_algorithms = { "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" };
-        private static readonly string[] s_targets = { "net10.0", "net8.0", "net462", "net472" };
+        private static readonly string[] s_targets = OperatingSystem.IsWindows() ?
+            new[] { "net10.0", "net8.0", "net462", "net472" } : new[] { "net10.0" };
+        public static IEnumerable<object[]> ModernTargets =>
+            s_targets.Where(t => !t.StartsWith("net4", StringComparison.Ordinal)).Select(t => new object[] { t });
+        public static IEnumerable<object[]> PublishCases =>
+            ModernTargets.SelectMany(t => new[] { new object[] { t[0], false }, new object[] { t[0], true } });
+        public static IEnumerable<object[]> LazyCases => s_targets.SelectMany(t =>
+            (t == "net462" ? s_algorithms : new[] { "ML-DSA-44" }).Select(a => new object[] { t, a }));
+        public static IEnumerable<object[]> RejectionCases =>
+            s_targets.Select(t => new object[] { "native-rejected-token", false, t })
+                .Concat(new[] { new object[] { "rejected-token", true, "net10.0" } });
         private static string s_password;
         private static string s_fixtures;
         public TestContext TestContext { get; set; }
@@ -36,8 +46,8 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         {
             s_password = Guid.NewGuid().ToString("N");
             s_fixtures = Path.Combine(MlDsaProcess.Work, "fixtures-" + Guid.NewGuid().ToString("N"));
-            int exit = MlDsaProcess.Run("powershell.exe", new[] { "-NoProfile", "-NonInteractive", "-File",
-                Path.Combine(MlDsaProcess.Repository, "build", "new-mldsa-validation-fixtures.ps1"),
+            int exit = MlDsaProcess.Run(OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh", new[] { "-NoProfile", "-NonInteractive", "-File",
+                Path.Combine(MlDsaProcess.Repository, "build", "mldsa", "new-mldsa-validation-fixtures.ps1"),
                 "-OutputDirectory", s_fixtures, "-OpenSsl", MlDsaProcess.OpenSsl, "-IncludeClassical" }, password: s_password);
             Assert.AreEqual(0, exit, "ML-DSA fixture generation is a required setup step.");
         }
@@ -83,12 +93,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         }
 
         [TestMethod]
-        [DataRow("net10.0", "ML-DSA-44")]
-        [DataRow("net8.0", "ML-DSA-44")]
-        [DataRow("net472", "ML-DSA-44")]
-        [DataRow("net462", "ML-DSA-44")]
-        [DataRow("net462", "ML-DSA-65")]
-        [DataRow("net462", "ML-DSA-87")]
+        [DynamicData(nameof(LazyCases))]
         public void FreshProcessLoadsSymCryptOnlyForSupportedFallback(string target, string algorithm)
         {
             string path = Path.Combine(CaseDirectory(), "lazy.json");
@@ -113,13 +118,15 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                     Assert.AreEqual("PASS", report.RootElement.GetProperty("verifiedFallback").GetString());
                     Assert.AreEqual("PASS", report.RootElement.GetProperty("initializationReused").GetString());
                     string expected = Path.Combine(MlDsaProcess.ConsumerDirectory, "bin", "Release", target,
-                        "runtimes", "win-x64", "native", "symcrypt.dll");
+                        "runtimes", OperatingSystem.IsWindows() ? "win-x64" : "linux-x64", "native",
+                        OperatingSystem.IsWindows() ? "symcrypt.dll" : "libsymcrypt.so");
                     Assert.AreEqual(Path.GetFullPath(expected), Path.GetFullPath(report.RootElement.GetProperty("loadedNativeAsset").GetString()), true);
                 }
             }
         }
 
         [TestMethod]
+        [TestCategory("WindowsOnly")]
         [DynamicData(nameof(HostingCases))]
         public void FrameworkHostLoadsOnlyTrustedPackagedAssets(string target, string mode, string algorithm)
         {
@@ -153,6 +160,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         }
 
         [TestMethod]
+        [TestCategory("WindowsOnly")]
         [DataRow("missing")]
         [DataRow("corrupt")]
         [DataRow("wrong-architecture")]
@@ -209,8 +217,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         }
 
         [TestMethod]
-        [DataRow("net8.0")]
-        [DataRow("net10.0")]
+        [DynamicData(nameof(ModernTargets))]
         public void InstalledNetstandardAssetRetainsNativeSigningAndProviderExportPolicy(string target)
         {
             string root = CaseDirectory();
@@ -245,7 +252,8 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             }
             string denial = Path.Combine(root, "export-denied.json");
             Assert.AreEqual(0, MlDsaProcess.Run("dotnet", new[]
-            { Path.Combine(output, "MlDsaValidation.dll"), "binding-regression", "export-denied", Fixture("ML-DSA-44"), denial },
+            { Path.Combine(output, "MlDsaValidation.dll"), "binding-regression",
+                OperatingSystem.IsWindows() ? "export-denied" : "injected-export-denied", Fixture("ML-DSA-44"), denial },
                 password: s_password));
             using (JsonDocument report = Attach(denial))
             {
@@ -253,16 +261,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 Assert.AreEqual("PASS", report.RootElement.GetProperty("nativeSigning").GetString());
                 Assert.AreEqual("PASS", report.RootElement.GetProperty("exportDenial").GetString());
                 Assert.AreEqual(1, report.RootElement.GetProperty("providerExportAttempts").GetInt32());
-                Assert.IsFalse(report.RootElement.GetProperty("injectedExportDenial").GetBoolean());
+                Assert.AreEqual(!OperatingSystem.IsWindows(), report.RootElement.GetProperty("injectedExportDenial").GetBoolean());
             }
         }
 
         [TestMethod]
-        [DataRow("rejected-token", true, "net10.0")]
-        [DataRow("native-rejected-token", false, "net10.0")]
-        [DataRow("native-rejected-token", false, "net8.0")]
-        [DataRow("native-rejected-token", false, "net462")]
-        [DataRow("native-rejected-token", false, "net472")]
+        [DynamicData(nameof(RejectionCases))]
         public void VerifiedAssertionSurvivesTokenEndpointRejection(string mode, bool injected, string target)
         {
             string reportPath = Path.Combine(CaseDirectory(), "report.json");
@@ -305,10 +309,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         }
 
         [TestMethod]
-        [DataRow("net8.0", false)]
-        [DataRow("net8.0", true)]
-        [DataRow("net10.0", false)]
-        [DataRow("net10.0", true)]
+        [DynamicData(nameof(PublishCases))]
         public void PublishedConsumerLoadsItsNativeAsset(string target, bool singleFile)
         {
             string root = CaseDirectory();
@@ -320,7 +321,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 Assert.AreEqual(0, MlDsaProcess.Run("dotnet", new[]
                 {
                     "publish", Path.Combine(MlDsaProcess.ConsumerDirectory, "MlDsaValidation.csproj"),
-                    "-c", "Release", "-f", target, "-r", "win-x64", "--self-contained", "false", "-o", publish,
+                    "-c", "Release", "-f", target, "-r", OperatingSystem.IsWindows() ? "win-x64" : "linux-x64", "--self-contained", "false", "-o", publish,
                     "-p:TargetFrameworks=" + target, "-p:MsalValidationVersion=" + manifest.RootElement.GetProperty("version").GetString(),
                     "-p:RestorePackagesPath=" + Path.Combine(MlDsaProcess.Work, "packages"),
                     "-p:PublishSingleFile=" + singleFile, "-p:IncludeNativeLibrariesForSelfExtract=true"
@@ -328,11 +329,11 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             }
             if (singleFile)
             {
-                Assert.IsEmpty(Directory.GetFiles(publish, "symcrypt.dll", SearchOption.AllDirectories));
+                Assert.IsEmpty(Directory.GetFiles(publish, OperatingSystem.IsWindows() ? "symcrypt.dll" : "libsymcrypt.so", SearchOption.AllDirectories));
                 Assert.IsFalse(File.Exists(Path.Combine(publish, "Microsoft.Identity.Client.dll")));
             }
             string prefix = Path.Combine(root, "deployment");
-            Assert.AreEqual(0, MlDsaProcess.Run(Path.Combine(publish, "MlDsaValidation.exe"),
+            Assert.AreEqual(0, MlDsaProcess.Run(Path.Combine(publish, OperatingSystem.IsWindows() ? "MlDsaValidation.exe" : "MlDsaValidation"),
                 new[] { "deployment", prefix }, environment: new Dictionary<string, string>
                 { ["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = extraction }));
             using (JsonDocument report = Attach(prefix + ".json"))
@@ -424,7 +425,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         }
         private static void RemoveSymCrypt(string root)
         {
-            foreach (string path in Directory.GetFiles(root, "symcrypt.dll", SearchOption.AllDirectories)) { File.Delete(path); }
+            foreach (string path in Directory.GetFiles(root, OperatingSystem.IsWindows() ? "symcrypt.dll" : "libsymcrypt.so", SearchOption.AllDirectories)) { File.Delete(path); }
         }
         private void VerifySignatures(string prefix, bool symCrypt)
         {

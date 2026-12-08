@@ -21,6 +21,6 @@
                                       $(MsalSymCryptValidationAssets)\runtimes\linux-arm64\native\libsymcrypt.so" />
     </ItemGroup>
     <Error Condition="!Exists('%(_RequiredSymCryptAsset.Identity)')"
-           Text="Missing validation asset %(_RequiredSymCryptAsset.Identity). Run build/get-symcrypt-validation-assets.ps1." />
+           Text="Missing validation asset %(_RequiredSymCryptAsset.Identity). Run build/mldsa/get-symcrypt-validation-assets.ps1." />
   </Target>
 </Project>

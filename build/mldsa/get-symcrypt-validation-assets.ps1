@@ -5,7 +5,7 @@
 param(
     [ValidateSet('win-x64', 'win-arm64', 'linux-x64', 'linux-arm64')]
     [string[]] $RuntimeIdentifier = @('win-x64', 'win-arm64', 'linux-x64', 'linux-arm64'),
-    [string] $OutputDirectory = (Join-Path $PSScriptRoot '..\artifacts\symcrypt')
+    [string] $OutputDirectory = (Join-Path $PSScriptRoot '..\..\artifacts\symcrypt')
 )
 
 $ErrorActionPreference = 'Stop'

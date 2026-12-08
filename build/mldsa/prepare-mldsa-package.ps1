@@ -7,7 +7,7 @@ param(
     [switch] $WithoutSymCrypt
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
+$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Use a fresh package artifact directory.' }
 New-Item -ItemType Directory "$output\feed", "$output\consumer", "$output\build" | Out-Null

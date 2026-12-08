@@ -15,17 +15,22 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 #pragma warning disable SYSLIB5006 // Keep the BCL backport's experimental APIs internal.
     internal static class SymCryptMlDsa
     {
-#if !NET462
         private const int PrivateKeyFormat = 2;
         private const int PublicKeyFormat = 3;
         private static readonly Lazy<NativeApi> s_api = new Lazy<NativeApi>(() => new NativeApi());
+        private static bool SupportsFallback =>
+#if NET462
+            false;
+#else
+            true;
 #endif
 
         internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data)
         {
-#if NET462
-            throw new NotSupportedException("SymCrypt fallback is not supported by the net462 asset. Native ML-DSA signing remains available when the provider supports it.");
-#else
+            if (!SupportsFallback)
+            {
+                throw new NotSupportedException("SymCrypt fallback is not supported by the net462 asset. Use a newer MSAL target for fallback; native ML-DSA signing remains available when the provider supports it.");
+            }
             string stage = "export";
             try
             {
@@ -89,7 +94,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             {
                 throw Failure(stage, exception);
             }
-#endif
         }
 
         internal static string DescribeFailure(string errorCode) => errorCode switch
@@ -99,11 +103,27 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             "mldsa_symcrypt_asset_missing" => "The packaged SymCrypt native asset is missing. Check the application's native asset deployment.",
             "mldsa_symcrypt_native_load" => "The SymCrypt native library could not load. Check its architecture and native dependencies.",
             "mldsa_symcrypt_abi" => "SymCrypt exports or ABI are incompatible with the required 103.13 contract.",
-            "mldsa_symcrypt_export" => "The certificate provider denied or does not support private-key export for SymCrypt fallback.",
-            "mldsa_symcrypt_key_import" => "SymCrypt could not import a signing key matching the certificate.",
-            "mldsa_symcrypt_signing" => "SymCrypt failed while signing the ML-DSA assertion.",
+            "mldsa_symcrypt_export" => "The certificate provider denied or does not support private-key export for SymCrypt fallback. Use a provider capable of native ML-DSA signing; do not weaken key protection.",
+            "mldsa_symcrypt_key_import" => "SymCrypt could not import a signing key matching the certificate. Check the credential association and compatible native package.",
+            "mldsa_symcrypt_signing" => "SymCrypt failed while signing the ML-DSA assertion. Check the native error code and supported package version.",
             _ => "SymCrypt fallback failed unexpectedly."
         };
+
+        internal static string SafeFailureCode(Exception failure)
+        {
+            if (failure is null)
+            { return "none"; }
+            if (failure is NotSupportedException)
+            { return "unsupported_target"; }
+            string code = (failure as MsalClientException)?.ErrorCode;
+            return code switch
+            {
+                "mldsa_symcrypt_platform" or "mldsa_symcrypt_architecture" or "mldsa_symcrypt_asset_missing" or
+                "mldsa_symcrypt_native_load" or "mldsa_symcrypt_abi" or "mldsa_symcrypt_export" or
+                "mldsa_symcrypt_key_import" or "mldsa_symcrypt_signing" => code,
+                _ => "unknown"
+            };
+        }
 
         internal static string DescribeFailure(Exception failure)
         {
@@ -138,7 +158,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return failure;
         }
 
-#if !NET462
         internal static string GetRuntimeIdentifier(bool windows, bool linux, string architecture)
         {
             if (!windows && !linux)
@@ -146,6 +165,24 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             if (architecture != "x64" && architecture != "arm64")
             { throw Failure("architecture"); }
             return (windows ? "win-" : "linux-") + architecture;
+        }
+
+        private static string GetCurrentRuntimeIdentifier(out bool windows)
+        {
+#if NET462
+            // This target lacks RuntimeInformation and is rejected before Lazy initialization.
+            windows = false;
+            throw new NotSupportedException("SymCrypt fallback requires a newer MSAL target.");
+#else
+            windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+            string architecture = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X64 => "x64",
+                Architecture.Arm64 => "arm64",
+                _ => "unsupported"
+            };
+            return GetRuntimeIdentifier(windows, RuntimeInformation.IsOSPlatform(OSPlatform.Linux), architecture);
+#endif
         }
 
         private static int GetParameters(MLDsaAlgorithm algorithm) => algorithm.Name switch
@@ -194,17 +231,8 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
             internal NativeApi()
             {
-                string architecture = RuntimeInformation.ProcessArchitecture switch
-                {
-                    Architecture.X64 => "x64",
-                    Architecture.Arm64 => "arm64",
-                    _ => "unsupported"
-                };
-                bool windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-                bool linux = RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
-
+                string rid = GetCurrentRuntimeIdentifier(out bool windows);
                 string fileName = windows ? "symcrypt.dll" : "libsymcrypt.so";
-                string rid = GetRuntimeIdentifier(windows, linux, architecture);
                 string path = null;
 #if NET8_0_OR_GREATER
                 // The host supplies absolute native probe directories, including single-file extraction.
@@ -369,7 +397,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate uint SignData(SafeMlDsaKey key, [In] byte[] data, UIntPtr size, IntPtr context, UIntPtr contextSize,
             uint flags, [Out] byte[] signature, UIntPtr signatureSize);
-#endif
     }
 #pragma warning restore SYSLIB5006
 }

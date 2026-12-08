@@ -334,7 +334,20 @@ internal static class BindingRegressionProbe
             object initialized = null;
             for (int i = 0; i < 3; i++)
             {
+#if NET8_0_OR_GREATER
+                long allocated = GC.GetAllocatedBytesForCurrentThread();
+#endif
+                var clock = Stopwatch.StartNew();
                 byte[] signature = (byte[])sign.Invoke(null, new object[] { key, certificate.GetPublicKey(), input, null });
+                clock.Stop();
+                if (i == 0)
+                {
+                    report["coldFallbackMilliseconds"] = clock.Elapsed.TotalMilliseconds;
+#if NET8_0_OR_GREATER
+                    report["coldFallbackAllocatedBytes"] = GC.GetAllocatedBytesForCurrentThread() - allocated;
+#endif
+                    report["coldMeasurementIncludes"] = "First adapter initialization and reflection invocation; no HTTP";
+                }
                 if (!native.VerifyData(input, signature)) { throw new CryptographicException("Fallback verification failed."); }
                 object api = lazy.GetType().GetProperty("Value").GetValue(lazy);
                 if (i > 0 && !ReferenceEquals(initialized, api))

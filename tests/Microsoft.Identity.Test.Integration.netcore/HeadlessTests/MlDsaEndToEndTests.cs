@@ -19,7 +19,18 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         {
             get
             {
-                foreach (string target in new[] { "net10.0", "net8.0", "net462", "net472" })
+                bool symCrypt = false;
+                string path = Environment.GetEnvironmentVariable("MSAL_MLDSA_LIVE_CONFIG");
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    using (JsonDocument configuration = JsonDocument.Parse(File.ReadAllText(path)))
+                    {
+                        symCrypt = configuration.RootElement.TryGetProperty("ExpectedBackend", out JsonElement backend) &&
+                            backend.ValueKind == JsonValueKind.String && backend.GetString() == "SymCrypt";
+                    }
+                }
+                foreach (string target in symCrypt ? new[] { "net10.0", "net8.0", "net472" } :
+                    new[] { "net10.0", "net8.0", "net462", "net472" })
                 {
                     yield return new object[] { target, Environment.GetEnvironmentVariable("MSAL_MLDSA_E2E_ALGORITHM") ?? "UNCONFIGURED" };
                 }
@@ -51,6 +62,16 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                     Assert.AreEqual("PASS", report.RootElement.GetProperty(field).GetString(), field);
                 }
                 Assert.IsGreaterThanOrEqualTo(1, report.RootElement.GetProperty("tokenExchanges").GetInt32());
+                using (JsonDocument config = JsonDocument.Parse(File.ReadAllText(configuration)))
+                {
+                    if (config.RootElement.TryGetProperty("ExpectedBackend", out JsonElement expected) &&
+                        expected.ValueKind == JsonValueKind.String)
+                    {
+                        Assert.AreEqual(expected.GetString(), report.RootElement.GetProperty("backend").GetString());
+                        if (expected.GetString() == "SymCrypt")
+                        { Assert.AreEqual("PASS", report.RootElement.GetProperty("naturalFallback").GetString()); }
+                    }
+                }
             }
         }
     }

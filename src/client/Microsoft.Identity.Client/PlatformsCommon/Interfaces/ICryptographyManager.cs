@@ -3,8 +3,6 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Collections.Generic;
-using Microsoft.Identity.Client.Internal;
 
 namespace Microsoft.Identity.Client.PlatformsCommon.Interfaces
 {
@@ -16,7 +14,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Interfaces
         string CreateSha256HashHex(string input);
         byte[] CreateSha256HashBytes(string input);
         byte[] SignWithRsa(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding);
-        byte[] SignWithMlDsaPrivateKey(string message, X509Certificate2 certificate, string algorithm);
-        string CreateClientAssertion(string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims);
+        string CreateClientAssertion(string payload, X509Certificate2 certificate, bool sendX5C, bool useRsaPssAndSha256Thumbprint);
     }
 }

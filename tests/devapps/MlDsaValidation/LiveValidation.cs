@@ -39,6 +39,7 @@ internal static class LiveValidation
         public string Thumbprint { get; set; }
         public string Commit { get; set; }
         public string PackageSha256 { get; set; }
+        public string ExpectedBackend { get; set; }
     }
 
     internal static async Task<int> RunAsync(string configurationPath, string reportPath)
@@ -183,6 +184,11 @@ internal static class LiveValidation
                         throw new InvalidOperationException("A verified, real token-endpoint exchange was required.");
                     }
                     report["liveEsts"] = "PASS";
+                    if (configuration.ExpectedBackend is not null &&
+                        !Equals(report["backend"], configuration.ExpectedBackend))
+                    {
+                        throw new InvalidOperationException("The designated live signing backend was not selected.");
+                    }
                     stage = "cache";
                     api = "Subsequent AcquireTokenForClient.ExecuteAsync";
                     int exchanges = transport.TokenExchanges;

@@ -3,4 +3,4 @@ trigger: none
 pr: none
 # Enablement comes from definition variables, like normal PR/main CI.
 stages:
-- template: template-mldsa-stages.yaml
+- template: mldsa/template-mldsa-stages.yaml
