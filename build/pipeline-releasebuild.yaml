@@ -2,6 +2,11 @@
 # Release builds are only manually triggered.
 trigger: none
 pr: none
+parameters:
+- name: mldsaE2ECredentialSource
+  type: string
+  default: store
+  values: [store, secureFile]
 
 variables:
   BuildPlatform: 'any cpu'
@@ -14,6 +19,7 @@ stages:
 - template: template-build-and-run-all-tests.yaml
   parameters:
     DataFileDirectory: 'Release'
+    mldsaE2ECredentialSource: ${{ parameters.mldsaE2ECredentialSource }}
 
   # Pack and sign packages (depends on Build stage from template above)
 - stage: PackAndSign

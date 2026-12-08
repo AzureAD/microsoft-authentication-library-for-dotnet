@@ -728,7 +728,7 @@ namespace Microsoft.Identity.Test.Unit
                     .Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                     .WithHttpManager(harness.HttpManager)
-                    .WithPlatformProxy(new PssFailingPlatformProxy(cryptographyManager))
+                    .WithPlatformProxy(new TestCryptographyPlatformProxy(cryptographyManager))
                     .WithCertificate(certificate)
                     .BuildConcrete();
 
@@ -789,14 +789,14 @@ namespace Microsoft.Identity.Test.Unit
         }
 
 #if NETFRAMEWORK
-        private sealed class PssFailingPlatformProxy : NetDesktopPlatformProxy
+        internal sealed class TestCryptographyPlatformProxy : NetDesktopPlatformProxy
 #else
-        private sealed class PssFailingPlatformProxy : NetCorePlatformProxy
+        internal sealed class TestCryptographyPlatformProxy : NetCorePlatformProxy
 #endif
         {
             private readonly ICryptographyManager _cryptographyManager;
 
-            public PssFailingPlatformProxy(ICryptographyManager cryptographyManager)
+            public TestCryptographyPlatformProxy(ICryptographyManager cryptographyManager)
                 : base(new NullLogger())
             {
                 _cryptographyManager = cryptographyManager;
@@ -812,7 +812,7 @@ namespace Microsoft.Identity.Test.Unit
 
             public int Pkcs1SigningAttempts { get; private set; }
 
-            public override byte[] SignWithCertificate(
+            public override byte[] SignWithRsa(
                 string message,
                 X509Certificate2 certificate,
                 RSASignaturePadding signaturePadding)
@@ -824,7 +824,7 @@ namespace Microsoft.Identity.Test.Unit
                 }
 
                 Pkcs1SigningAttempts++;
-                return base.SignWithCertificate(message, certificate, signaturePadding);
+                return base.SignWithRsa(message, certificate, signaturePadding);
             }
         }
 

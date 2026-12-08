@@ -323,6 +323,48 @@ namespace Microsoft.Identity.Test.Unit
             }
         }
 
+        [TestMethod]
+        public void RsaCompatibilityRetryRebuildsHeaderButPreservesPayload()
+        {
+            // Arrange
+            using (RSA key = RSA.Create(2048))
+            using (X509Certificate2 certificate = new CertificateRequest(
+                "CN=Retry", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
+            {
+                var manager = new RsaRetryCryptographyManager();
+                var jwt = new JsonWebToken(manager, TestConstants.ClientId, "aud");
+
+                // Act
+                string assertion = jwt.Sign(certificate, true, true);
+
+                // Assert
+                Assert.HasCount(2, manager.Inputs);
+                string[] first = manager.Inputs[0].Split('.');
+                string[] second = manager.Inputs[1].Split('.');
+                Assert.AreEqual(first[1], second[1]);
+                Assert.AreNotEqual(first[0], second[0]);
+                var decoded = new JwtSecurityToken(assertion);
+                Assert.AreEqual("RS256", decoded.Header.Alg);
+                Assert.AreEqual(Base64UrlHelpers.Encode(certificate.GetCertHash()), decoded.Header["x5t"]);
+                Assert.IsFalse(decoded.Header.ContainsKey("x5t#S256"));
+                Assert.AreEqual(Convert.ToBase64String(certificate.RawData), decoded.Header["x5c"]);
+                Assert.IsTrue(key.VerifyData(Encoding.UTF8.GetBytes(manager.Inputs[1]),
+                    Base64UrlHelpers.DecodeBytes(assertion.Split('.')[2]), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+            }
+        }
+
+        private sealed class RsaRetryCryptographyManager : CommonCryptographyManager
+        {
+            internal List<string> Inputs { get; } = new List<string>();
+            public override byte[] SignWithRsa(string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
+            {
+                Inputs.Add(message);
+                if (signaturePadding == RSASignaturePadding.Pss) { throw new CryptographicException("Injected PSS incompatibility."); }
+                return base.SignWithRsa(message, certificate, signaturePadding);
+            }
+        }
+
         private static X509Certificate2 CreateCertificate(ECDsa key)
         {
             return new CertificateRequest("CN=EC assertion test", key, HashAlgorithmName.SHA256)
@@ -368,11 +410,11 @@ namespace Microsoft.Identity.Test.Unit
         {
             public int SigningAttempts { get; private set; }
 
-            public override byte[] SignWithCertificate(
+            public override byte[] SignWithRsa(
                 string message, X509Certificate2 certificate, RSASignaturePadding signaturePadding)
             {
                 SigningAttempts++;
-                return base.SignWithCertificate(message, certificate, signaturePadding);
+                return base.SignWithRsa(message, certificate, signaturePadding);
             }
         }
 
@@ -382,8 +424,8 @@ namespace Microsoft.Identity.Test.Unit
 
             public bool ThrowOnSigning { get; set; }
 
-            public override string CreateClientAssertion(
-                string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, IDictionary<string, object> headerClaims)
+            internal override byte[] SignClientAssertionInput(
+                string input, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile)
             {
                 SigningAttempts++;
                 if (ThrowOnSigning)
@@ -391,7 +433,7 @@ namespace Microsoft.Identity.Test.Unit
                     throw new CryptographicException("Signing failed.");
                 }
 
-                return base.CreateClientAssertion(payload, certificate, signingProfile, headerClaims);
+                return base.SignClientAssertionInput(input, certificate, signingProfile);
             }
         }
     }

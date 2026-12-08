@@ -3,7 +3,7 @@
 
 using System;
 using System.ComponentModel;
-using System.Runtime.InteropServices;
+using Microsoft.Identity.Client.PlatformsCommon.Shared;
 
 namespace Microsoft.Identity.Client.KeyAttestation.Attestation
 {
@@ -17,48 +17,31 @@ namespace Microsoft.Identity.Client.KeyAttestation.Attestation
         /// </summary>
         /// <param name="path">Absolute path to AttestationClientLib.dll</param>
         /// <returns>Module handle (never zero on success).</returns>
-        /// <exception cref="Win32Exception">
-        /// Thrown when <c>kernel32!LoadLibraryW</c> returns <c>NULL</c>.
+        /// <exception cref="MsalClientException">
+        /// Preserves the Win32Exception as the inner exception when the OS loader fails.
         /// </exception>
-        [DllImport("kernel32",
-                   EntryPoint = "LoadLibraryW",
-                   CharSet = CharSet.Unicode,
-                   SetLastError = true,
-                   ExactSpelling = true)]
-        private static extern IntPtr LoadLibraryW(string path);
-
         internal static IntPtr Load(string path)
         {
-            if (string.IsNullOrEmpty(path))
-                throw new ArgumentNullException(nameof(path));
-
-            IntPtr h = LoadLibraryW(path);
-
-            if (h == IntPtr.Zero)
+            try
             {
-                // Preserve Win32 error code for diagnosis
-                int err = Marshal.GetLastWin32Error();
-
-                throw new MsalClientException(
-                        "attestationmodule_load_failure",
-                        $"Key Attestation Module load failed " +
-                        $"(error={err}, " +
-                        $"Unable to load {path}");
+                // Preserve MAA's existing dependency search; SymCrypt requests restricted flags.
+                return WindowsNativeLibrary.Load(path, 0);
             }
-
-            return h;
+            catch (Win32Exception error)
+            {
+                throw new MsalClientException(
+                    "attestationmodule_load_failure",
+                    $"Key Attestation Module load failed (Win32 error={error.NativeErrorCode}).",
+                    error);
+            }
         }
 
         /// <summary>
         /// Optionally expose a Free helper so callers can unload if needed.
         /// </summary>
-        [DllImport("kernel32", SetLastError = true)]
-        private static extern bool FreeLibrary(IntPtr hModule);
-
         internal static void Free(IntPtr handle)
         {
-            if (handle != IntPtr.Zero)
-                FreeLibrary(handle);
+            WindowsNativeLibrary.Free(handle);
         }
     }
 }

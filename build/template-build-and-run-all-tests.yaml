@@ -1,13 +1,19 @@
 parameters:
   DataFileDirectory: 'Release'
+  mldsaE2ECredentialSource: store
 
 stages:
+
+- template: mldsa/template-mldsa-stages.yaml
+  parameters:
+    mldsaE2ECredentialSource: ${{ parameters.mldsaE2ECredentialSource }}
 
 # ──────────────────────────────────────────────
 # Stage 1 — Build & Prepare Artifacts
 # ──────────────────────────────────────────────
 - stage: Build
   displayName: 'Build'
+  dependsOn: []
   jobs:
 
   - job: 'PreBuildCheck'
@@ -99,6 +105,7 @@ stages:
       inputs:
         testSelector: 'testAssemblies'
         testAssemblyVer2: '**\Microsoft.Identity.Test.Unit\bin\**\net4*\Microsoft.Identity.Test.Unit.dll'
+        testFiltercriteria: 'TestCategory!=MlDsaProvider'
         searchFolder: '$(System.DefaultWorkingDirectory)'
         runInParallel: true
         codeCoverageEnabled: false
@@ -112,6 +119,7 @@ stages:
       inputs:
         testSelector: 'testAssemblies'
         testAssemblyVer2: '**\Microsoft.Identity.Test.Unit\bin\**\net4*\Microsoft.Identity.Test.Unit.dll'
+        testFiltercriteria: 'TestCategory!=MlDsaProvider'
         searchFolder: '$(System.DefaultWorkingDirectory)'
         runInParallel: true
         codeCoverageEnabled: false
@@ -150,6 +158,7 @@ stages:
       inputs:
         testSelector: 'testAssemblies'
         testAssemblyVer2: '**\Microsoft.Identity.Test.Unit\bin\**\net8.0\Microsoft.Identity.Test.Unit.dll'
+        testFiltercriteria: 'TestCategory!=MlDsaProvider'
         searchFolder: '$(System.DefaultWorkingDirectory)'
         runInParallel: true
         codeCoverageEnabled: false
@@ -182,6 +191,7 @@ stages:
       inputs:
         testSelector: 'testAssemblies'
         testAssemblyVer2: '**\Microsoft.Identity.Test.Unit\bin\**\net10.0\Microsoft.Identity.Test.Unit.dll'
+        testFiltercriteria: 'TestCategory!=MlDsaProvider'
         searchFolder: '$(System.DefaultWorkingDirectory)'
         runInParallel: true
         codeCoverageEnabled: true
@@ -305,6 +315,7 @@ stages:
       inputs:
         testSelector: 'testAssemblies'
         testAssemblyVer2: '**\Microsoft.Identity.Test.Integration.netcore\bin\**\net10.0\Microsoft.Identity.Test.Integration.NetCore.dll'
+        testFiltercriteria: 'TestCategory!=MlDsaIntegration&TestCategory!=MlDsaE2E'
         searchFolder: '$(System.DefaultWorkingDirectory)'
         rerunFailedTests: true
         rerunMaxAttempts: '3'

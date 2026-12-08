@@ -396,6 +396,7 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
+        [TestCategory("WindowsOnly")]
         public void Ecdsa_NonExportableCngKeyAndCallerLifetime()
         {
             if (!System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
@@ -465,7 +466,7 @@ namespace Microsoft.Identity.Test.Unit
         private sealed class RsaSigningSpy : CommonCryptographyManager
         {
             internal int Calls { get; private set; }
-            public override byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding padding)
+            public override byte[] SignWithRsa(string message, X509Certificate2 certificate, RSASignaturePadding padding)
             {
                 Calls++;
                 throw new CryptographicException("An ECDSA assertion must not use the RSA signer.");

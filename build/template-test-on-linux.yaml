@@ -145,7 +145,7 @@ steps:
   inputs:
     command: 'test'
     projects: 'tests/Microsoft.Identity.Test.Unit/Microsoft.Identity.Test.Unit.csproj'
-    arguments: '--configuration ${{ parameters.BuildConfiguration }} --framework net8.0 --filter "FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests"'
+    arguments: '--configuration ${{ parameters.BuildConfiguration }} --framework net8.0 --filter "(FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests)&TestCategory!=MlDsaProvider&TestCategory!=WindowsOnly"'
 
 - task: CmdLine@2
   displayName: 'Clear local NuGet cache'
@@ -160,7 +160,7 @@ steps:
     arguments: >
       --configuration ${{ parameters.BuildConfiguration }}
       --framework net10.0
-      --filter "FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests"
+      --filter "(FullyQualifiedName~InMemoryManagedIdentityKeyProviderTests|FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~PoPTests)&TestCategory!=MlDsaProvider&TestCategory!=WindowsOnly"
 
 - task: DotNetCoreCLI@2
   displayName: 'Wotnet workload restore'
@@ -178,7 +178,7 @@ steps:
     configuration: ${{ parameters.BuildConfiguration }}
 
 - script: |
-    dotnet test **/Microsoft.Identity.Test.Integration.netcore/Microsoft.Identity.Test.Integration.NetCore.csproj --framework net10.0 -l "console;verbosity=detailed"
+    dotnet test **/Microsoft.Identity.Test.Integration.netcore/Microsoft.Identity.Test.Integration.NetCore.csproj --framework net10.0 --filter "TestCategory!=MlDsaIntegration&TestCategory!=MlDsaE2E" -l "console;verbosity=detailed"
   displayName: 'Run Integration tests .NET'
   env:
     CERTIFICATE_LOCATION: $(generateLabCert.certDir)
