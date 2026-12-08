@@ -227,26 +227,24 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
 
         [TestMethod]
         [TestCategory(TestCategories.Arlington)]
-        [TestCategory("ManualMfa")]
         public async Task ArlingtonWebAPIAccessingGraphOnBehalfOfUserTestAsync()
         {
             var arligntonUser = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserArlington).ConfigureAwait(false);
             arligntonUser.AzureEnvironment = LabConstants.AzureEnvironmentUsGovernment;
 
-            var msalPublicClient = PublicClientApplicationBuilder.Create("cb7faed4-b8c0-49ee-b421-f5ed16894c83")
-                                                                 .WithAuthority("https://login.microsoftonline.us/organizations")
-                                                                 .WithRedirectUri(TestConstants.RedirectUri)
-                                                                 .WithTestLogging()
-                                                                 .Build();
+            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.MsalAppArlingtonCCA).ConfigureAwait(false);
+            var userClient = UserFicTestHelper.CreateClientBuilder(
+                app.AppId,
+                arligntonUser,
+                "https://login.microsoftonline.us/",
+                _keyVaultMsidLab.GetSecretByName(TestConstants.MsalArlingtonCCAKeyVaultSecretName).Value)
+                .WithTestLogging()
+                .Build();
 
-            // Manual MFA: use -- MSTest.CaptureTraceOutput=false to see the device-code prompt.
-            var authResult = await msalPublicClient.AcquireTokenWithDeviceCode(
-                new[] { "https://arlmsidlab1.us/IDLABS_APP_Confidential_Client/user_impersonation" }, deviceCode =>
-                {
-                    Console.WriteLine(deviceCode.Message);
-                    return Task.CompletedTask;
-                })
-                .ExecuteAsync()
+            var authResult = await UserFicTestHelper.AcquireTokenAsync(
+                userClient,
+                new[] { "https://arlmsidlab1.us/IDLABS_APP_Confidential_Client/user_impersonation" },
+                arligntonUser)
                 .ConfigureAwait(false);
 
             MsalAssert.AssertAuthResult(authResult, arligntonUser);

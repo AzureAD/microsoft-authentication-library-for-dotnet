@@ -9,6 +9,7 @@ using Microsoft.Identity.Test.LabInfrastructure;
 using Microsoft.Identity.Test.Unit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Identity.Test.Common.Core.Helpers;
+using Microsoft.Identity.Test.Integration.Infrastructure;
 
 namespace Microsoft.Identity.Test.Integration.HeadlessTests
 {
@@ -91,7 +92,6 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
 
         [RunOn(SkipConditions.OneBranchBuild)]
         [Ignore("Temporarily disabled while CIAM test tenant login is blocked. Re-enable after tenant access is restored.")]
-        [TestCategory("ManualMfa")]
         public async Task OBOCiam_CustomDomain_ReturnsValidTokens()
         {
             string authorityCud = "https://login.msidlabsciam.com/fe362aec-5d43-45d1-b730-9755e60dc3b9/v2.0/";
@@ -102,27 +102,18 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.MsalAppCiam).ConfigureAwait(false);
 
             //Acquire tokens
-            var msalPublicClient = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(app.Authority, false)
-                .WithRedirectUri(app.RedirectUri)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId, user, app.Authority)
                 .Build();
 
-            // Manual MFA: use -- MSTest.CaptureTraceOutput=false to see the device-code prompt.
-            var result = await msalPublicClient
-                .AcquireTokenWithDeviceCode(new[] { app.DefaultScopes }, deviceCode =>
-                {
-                    Console.WriteLine(deviceCode.Message);
-                    return Task.CompletedTask;
-                })
-                .ExecuteAsync()
+            var result = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, new[] { app.DefaultScopes }, user)
                 .ConfigureAwait(false);
 
             Assert.IsNotNull(result.AccessToken);
             Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
             Assert.IsTrue(
                 string.Equals(user.Upn, result.Account.Username, StringComparison.OrdinalIgnoreCase),
-                $"Sign in as the configured CIAM user {user.Upn}.");
+                $"UserFIC must return the configured CIAM user {user.Upn}.");
 
             var userAssertion = new UserAssertion(result.AccessToken);
             string atHash = userAssertion.AssertionHash;

@@ -21,8 +21,8 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.Identity.Test.Integration.Infrastructure
 {
-    // Shared ID4SLAB1 setup requires the lab certificate, matching per-user FIC bindings
-    // and delegated application consent. It preserves the configured user without a password fallback.
+    // Unattended setup requires matching per-user FIC bindings and delegated application consent.
+    // ID4SLAB1 uses the lab assertion chain; other tenants require CI-issued assertions.
     internal static class UserFicTestHelper
     {
         internal const string TenantId = "10c419d4-4a50-45b2-aa4e-919fb84df24f";
@@ -39,7 +39,45 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
                 });
         }
 
-        private static ConfidentialClientApplicationBuilder CreateCertificateClientBuilder(string clientId)
+        internal static ConfidentialClientApplicationBuilder CreateClientBuilder(
+            string clientId,
+            UserConfig user,
+            string authority,
+            string clientSecret = null)
+        {
+            if (user is null)
+            {
+                throw new ArgumentNullException(nameof(user));
+            }
+
+            if (string.IsNullOrWhiteSpace(user.TenantId))
+            {
+                throw new ArgumentException("UserFIC requires the configured lab tenant.", nameof(user));
+            }
+
+            string authorityHost = new Uri(authority).GetLeftPart(UriPartial.Authority);
+            var builder = clientSecret is null
+                ? CreateCertificateClientBuilder(clientId, authorityHost, user.TenantId)
+                : ConfidentialClientApplicationBuilder.Create(clientId)
+                    .WithAuthority(authorityHost, user.TenantId)
+                    .WithClientSecret(clientSecret)
+                    .WithExperimentalFeatures(true);
+
+            if (string.Equals(user.TenantId, TenantId, StringComparison.OrdinalIgnoreCase))
+            {
+                builder.WithExtraQueryParameters(new Dictionary<string, (string value, bool includeInCacheKey)>
+                {
+                    { "slice", ("first", false) }
+                });
+            }
+
+            return builder;
+        }
+
+        private static ConfidentialClientApplicationBuilder CreateCertificateClientBuilder(
+            string clientId,
+            string authorityHost = "https://login.microsoftonline.com/",
+            string tenantId = TenantId)
         {
             X509Certificate2 certificate = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
             if (certificate is null || !certificate.HasPrivateKey)
@@ -49,7 +87,7 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
 
             return ConfidentialClientApplicationBuilder
                 .Create(clientId)
-                .WithAuthority("https://login.microsoftonline.com/", TenantId)
+                .WithAuthority(authorityHost, tenantId)
                 .WithCertificate(certificate, sendX5C: true)
                 .WithExperimentalFeatures(true);
         }
@@ -70,9 +108,10 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
                 throw new ArgumentNullException(nameof(user));
             }
 
-            if (!string.Equals(user.TenantId, TenantId, StringComparison.OrdinalIgnoreCase))
+            string authorityTenant = new Uri(client.Authority).AbsolutePath.Trim('/').Split('/')[0];
+            if (!string.Equals(user.TenantId, authorityTenant, StringComparison.OrdinalIgnoreCase))
             {
-                throw new ArgumentException("This UserFIC bootstrap is restricted to ID4SLAB1.", nameof(user));
+                throw new ArgumentException("The UserFIC client authority must target the configured lab user's tenant.", nameof(user));
             }
 
             if (string.IsNullOrWhiteSpace(user.Upn))
@@ -80,7 +119,8 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
                 throw new ArgumentException("UserFIC requires the configured lab user's UPN.", nameof(user));
             }
 
-            string assertion = await (assertionProvider ?? GetUserAssertionAsync)().ConfigureAwait(false);
+            string assertion = await (assertionProvider ?? (() => GetConfiguredUserAssertionAsync(user.TenantId)))()
+                .ConfigureAwait(false);
             return ((IByUserFederatedIdentityCredential)client)
                 .AcquireTokenByUserFederatedIdentityCredential(scopes, user.Upn, assertion);
         }
@@ -93,6 +133,27 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
         {
             var request = await CreateRequestAsync(client, scopes, user).ConfigureAwait(false);
             return await request.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // Other tenants must supply a CI-issued assertion with matching user FIC bindings.
+        // Never reuse the ID4SLAB1 assertion across clouds or fall back to interactive authentication.
+        private static Task<string> GetConfiguredUserAssertionAsync(string tenantId)
+        {
+            string variableName = $"MSAL_TEST_USER_FIC_ASSERTION_{tenantId.Replace("-", "").ToUpperInvariant()}";
+            string assertion = Environment.GetEnvironmentVariable(variableName);
+            if (!string.IsNullOrWhiteSpace(assertion))
+            {
+                return Task.FromResult(assertion);
+            }
+
+            if (string.Equals(tenantId, TenantId, StringComparison.OrdinalIgnoreCase))
+            {
+                return GetUserAssertionAsync();
+            }
+
+            throw new InvalidOperationException(
+                $"Noninteractive UserFIC setup is missing for tenant {tenantId}. " +
+                $"Provision the user FIC binding and supply a CI-issued assertion in {variableName}.");
         }
 
         private static async Task<string> GetUserAssertionAsync()
@@ -197,6 +258,59 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
         }
 
         [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task CreateRequestAsync_UserFicCacheSupportsPublicClientSilentAcquisitionAsync(bool useMsalV2)
+        {
+            using var httpManager = new MockHttpManager();
+            httpManager.AddInstanceDiscoveryMockHandler();
+            httpManager.AddMockHandler(new MockHttpMessageHandler
+            {
+                ExpectedUrl = Authority + "oauth2/v2.0/token",
+                ExpectedMethod = HttpMethod.Post,
+                ExpectedPostData = new Dictionary<string, string>
+                {
+                    { OAuth2Parameter.GrantType, OAuth2GrantType.UserFic }
+                },
+                ResponseMessage = MockHelpers.CreateSuccessTokenResponseMessage(
+                    "User.Read",
+                    MockHelpers.CreateIdToken(TestConstants.Uid, "user@example.com", UserFicTestHelper.TenantId),
+                    MockHelpers.CreateClientInfo(TestConstants.Uid, UserFicTestHelper.TenantId))
+            });
+            var client = BuildClient(httpManager);
+            var user = new UserConfig { TenantId = UserFicTestHelper.TenantId, Upn = "user@example.com" };
+            var request = await UserFicTestHelper.CreateRequestAsync(client, ["User.Read"], user,
+                () => Task.FromResult(Assertion)).ConfigureAwait(false);
+            var firstResult = await request.ExecuteAsync().ConfigureAwait(false);
+            var publicClient = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithAuthority(Authority)
+                .WithHttpManager(httpManager)
+                .Build();
+            var sourceSerializer = (ITokenCacheSerializer)client.UserTokenCache;
+            var destinationSerializer = (ITokenCacheSerializer)publicClient.UserTokenCache;
+
+            if (useMsalV2)
+            {
+#pragma warning disable CS0618 // Preserve the existing MSAL v2 cache compatibility contract.
+                destinationSerializer.DeserializeMsalV2(sourceSerializer.SerializeMsalV2());
+#pragma warning restore CS0618
+            }
+            else
+            {
+                destinationSerializer.DeserializeMsalV3(sourceSerializer.SerializeMsalV3());
+            }
+
+            var account = (await publicClient.GetAccountsAsync().ConfigureAwait(false)).Single();
+            var cachedResult = await publicClient.AcquireTokenSilent(firstResult.Scopes, account)
+                .ExecuteAsync().ConfigureAwait(false);
+
+            Assert.AreEqual(TokenSource.IdentityProvider, firstResult.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(TokenSource.Cache, cachedResult.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(firstResult.Account.HomeAccountId.Identifier, account.HomeAccountId.Identifier);
+            Assert.AreEqual(firstResult.AccessToken, cachedResult.AccessToken);
+        }
+
+        [TestMethod]
         public async Task CreateRequestAsync_UserFicPreservesSignedHttpRequestProofOfPossessionAsync()
         {
             // Arrange
@@ -267,6 +381,64 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
 
             // Assert
             Assert.IsFalse(assertionRequested);
+        }
+
+        [TestMethod]
+        [DataRow("45ff0c17-f8b5-489b-b7fd-2fedebbec0c4", "https://login.microsoftonline.us/")]
+        [DataRow("fe362aec-5d43-45d1-b730-9755e60dc3b9", "https://msidlabciam6.ciamlogin.com/")]
+        public async Task CreateRequestAsync_PreservesConfiguredTenantAndCloudAsync(string tenantId, string authority)
+        {
+            using var httpManager = new MockHttpManager();
+            httpManager.AddMockHandler(new MockHttpMessageHandler
+            {
+                ExpectedUrl = $"{authority.TrimEnd('/')}/{tenantId}/oauth2/v2.0/token",
+                ExpectedMethod = HttpMethod.Post,
+                ExpectedPostData = new Dictionary<string, string>
+                {
+                    { OAuth2Parameter.GrantType, OAuth2GrantType.UserFic },
+                    { OAuth2Parameter.Username, "user@example.com" },
+                    { OAuth2Parameter.UserFederatedIdentityCredential, Assertion },
+                    { OAuth2Parameter.Scope, "openid profile offline_access User.Read" }
+                },
+                UnExpectedPostData = new Dictionary<string, string>
+                {
+                    { OAuth2Parameter.Password, "" }
+                },
+                ResponseMessage = MockHelpers.CreateSuccessTokenResponseMessage()
+            });
+            var user = new UserConfig { TenantId = tenantId, Upn = "user@example.com" };
+            var client = UserFicTestHelper.CreateClientBuilder(TestConstants.ClientId, user, authority, TestConstants.ClientSecret)
+                .WithHttpManager(httpManager)
+                .WithInstanceDiscovery(false)
+                .Build();
+            bool assertionRequested = false;
+
+            var request = await UserFicTestHelper.CreateRequestAsync(client, ["User.Read"], user, () =>
+            {
+                assertionRequested = true;
+                return Task.FromResult(Assertion);
+            }).ConfigureAwait(false);
+            var result = await request.ExecuteAsync().ConfigureAwait(false);
+
+            Assert.IsTrue(assertionRequested);
+            Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(new Uri(authority).Host, new Uri(client.Authority).Host);
+            Assert.AreEqual(tenantId, new Uri(client.Authority).AbsolutePath.Trim('/').Split('/')[0]);
+        }
+
+        [TestMethod]
+        public async Task CreateRequestAsync_MissingTenantAssertion_ReportsProvisioningBlockerAsync()
+        {
+            string tenantId = Guid.NewGuid().ToString();
+            var user = new UserConfig { TenantId = tenantId, Upn = "user@example.com" };
+            var client = UserFicTestHelper.CreateClientBuilder(
+                TestConstants.ClientId, user, "https://login.microsoftonline.com/", TestConstants.ClientSecret).Build();
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                UserFicTestHelper.CreateRequestAsync(client, ["User.Read"], user)).ConfigureAwait(false);
+
+            StringAssert.Contains(exception.Message, "Noninteractive UserFIC setup is missing");
+            StringAssert.Contains(exception.Message, $"MSAL_TEST_USER_FIC_ASSERTION_{tenantId.Replace("-", "").ToUpperInvariant()}");
         }
 
         [TestMethod]

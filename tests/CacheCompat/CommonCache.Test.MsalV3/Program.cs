@@ -67,31 +67,66 @@ namespace CommonCache.Test.MsalV2
                     }
                     catch (MsalUiRequiredException)
                     {
-                        // A cold cache requires manual sign-in and MFA; subsequent checks stay silent.
-                        var result = await app
-                            .AcquireTokenInteractive(scopes)
-                            .WithLoginHint(labUserData.Upn)
-                            .ExecuteAsync(CancellationToken.None)
-                            .ConfigureAwait(false);
+                        var result = await AcquireUserFicTokenAsync(labUserData, scopes, testInputData).ConfigureAwait(false);
 
                         if (!string.Equals(result.Account.Username, labUserData.Upn, StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new InvalidOperationException($"Sign in with the configured cache-compat user {labUserData.Upn}.");
+                            throw new InvalidOperationException($"UserFIC must return the configured cache-compat user {labUserData.Upn}.");
                         }
 
                         if (string.IsNullOrWhiteSpace(result.AccessToken))
                         {
-                            results.Add(new CacheExecutorAccountResult(labUserData.Upn, string.Empty, false));
+                            throw new InvalidOperationException("The UserFIC bootstrap did not return an access token.");
                         }
-                        else
-                        {
-                            Console.WriteLine($"got token for '{result.Account.Username}' without the cache");
-                            results.Add(new CacheExecutorAccountResult(labUserData.Upn, result.Account.Username, false));
-                        }
+
+                        Console.WriteLine($"got token for '{result.Account.Username}' without the cache");
+                        results.Add(new CacheExecutorAccountResult(labUserData.Upn, result.Account.Username, false));
                     }
                 }
 
                 return results;
+            }
+
+            // The same cache-test application must have a confidential credential and user FIC bindings.
+            // Supply these inputs securely from CI; never use LabUserData.Password for app authentication.
+            private static async Task<AuthenticationResult> AcquireUserFicTokenAsync(
+                LabUserData user,
+                string[] scopes,
+                TestInputData testInputData)
+            {
+                string assertion = GetRequiredEnvironmentVariable(
+                    $"MSAL_TEST_USER_FIC_ASSERTION_{user.TenantId.Replace("-", "").ToUpperInvariant()}");
+                string clientSecret = GetRequiredEnvironmentVariable(
+                    $"MSAL_TEST_USER_FIC_CLIENT_SECRET_{user.ClientId.Replace("-", "").ToUpperInvariant()}");
+                var client = ConfidentialClientApplicationBuilder.Create(user.ClientId)
+                    .WithAuthority(user.Authority)
+                    .WithClientSecret(clientSecret)
+                    .WithExperimentalFeatures(true)
+                    .Build();
+
+                FileBasedTokenCacheHelper.ConfigureUserCache(
+                    testInputData.StorageType,
+                    client.UserTokenCache,
+                    CommonCacheTestUtils.MsalV2CacheFilePath,
+                    CommonCacheTestUtils.MsalV3CacheFilePath);
+
+                return await ((IByUserFederatedIdentityCredential)client)
+                    .AcquireTokenByUserFederatedIdentityCredential(scopes, user.Upn, assertion)
+                    .ExecuteAsync(CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+
+            private static string GetRequiredEnvironmentVariable(string variableName)
+            {
+                string value = Environment.GetEnvironmentVariable(variableName);
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    throw new InvalidOperationException(
+                        $"Noninteractive UserFIC setup is missing. Provision the application credential and user FIC binding, " +
+                        $"then supply {variableName} securely from CI.");
+                }
+
+                return value;
             }
         }
     }
