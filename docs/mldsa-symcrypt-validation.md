@@ -209,10 +209,10 @@ scripts. For CI, the existing templates use:
 
 | Setting | Required configuration |
 | --- | --- |
-| `RunMlDsaIntegration=true` | Existing capable Windows agent plus required Debian 13 container job; fork PRs excluded. Generates disposable fixtures, publishes strict TRX and deletes PFX files. Windows executes 57 package cases; Linux executes 18 applicable package cases and the real provider suite. |
+| `RunMlDsaIntegration=true` | Existing capable Windows agent plus required Debian 13 container job; fork PRs excluded. Generates disposable fixtures, publishes strict TRX and deletes PFX files. Windows executes 59 package cases; Linux executes 19 applicable package cases and the real provider suite, including explicit netstandard single-file consumption. |
 | `RunMlDsaE2E=true` | Authorized **non-PR** run only; keep false until accepting service and credentials exist. Missing prerequisites fail enabled runs. |
 | Endpoint | `MldsaE2EAuthority`, `MldsaE2EClientId`, `MldsaE2EScope` |
-| Certificate selection | `MldsaE2EAlgorithm`, `MldsaE2ESendX5C`, plus either the existing authorized `MldsaE2ESecureFile` and secret `MldsaE2EPfxPassword`, or `MldsaE2EThumbprint` in `LocalMachine\My`. `DownloadSecureFile@1` supplies its returned path; no leftover VM PFX is assumed. |
+| Certificate selection | Choose the compile-time `mldsaE2ECredentialSource` parameter: `secureFile` for the existing authorized `MldsaE2ESecureFile` plus secret `MldsaE2EPfxPassword`, or the default `store` for `MldsaE2EThumbprint` in `LocalMachine\My`. All pipeline entry points forward this parameter. Keep `MldsaE2EAlgorithm` and `MldsaE2ESendX5C` as existing variables. `DownloadSecureFile@1` supplies its returned path; no leftover VM PFX is assumed. A runtime variable cannot control template inclusion. |
 | Designated backend | Set `MldsaE2EExpectedBackend=SymCrypt` for natural-fallback acceptance. Native success fails that case. net462 is not selected for this explicitly unsupported fallback scenario; all three remaining targets are required. No injected provider is used in E2E. |
 
 During rotation update the existing approved secure file/password or thumbprint
@@ -249,6 +249,8 @@ not token-network latency or a statistically controlled performance guarantee.
 | .NET 8 | 3.788 / 28,224 | 4.613 / 37,592 | 4.938 / 35,024 |
 
 No latency benefit from bypassing the probe was demonstrated in this run.
+Other hosts/runs can show a benefit; binding safety, not a universal performance
+claim, is the reason for the conservative cache disposition.
 The direct-adapter comparison allocated about 2.5 KB less per call, but does
 not implement or justify a safe backend cache. All 510 injected calls per
 manager still attempted native signing. Concurrent calls and a second manager

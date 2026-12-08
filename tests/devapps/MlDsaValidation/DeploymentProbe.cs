@@ -22,6 +22,8 @@ internal static class DeploymentProbe
             ["status"] = "FAIL",
             ["mode"] = "Explicit SymCrypt deployment validation; not natural fallback or certificate loading",
             ["runtime"] = Environment.Version.ToString(),
+            ["msalTarget"] = typeof(ConfidentialClientApplicationBuilder).Assembly
+                .GetCustomAttribute<System.Runtime.Versioning.TargetFrameworkAttribute>().FrameworkName,
 #if !NETFRAMEWORK
             ["nativeProbeDirectories"] = AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES")
 #endif

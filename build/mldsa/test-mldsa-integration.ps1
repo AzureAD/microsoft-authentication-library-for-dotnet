@@ -50,7 +50,7 @@ try {
     $env:MSAL_MLDSA_OPENSSL = $OpenSsl
     $category = if ($Layer -eq 'Integration') { 'MlDsaIntegration' } else { 'MlDsaE2E' }
     $windowsHost = [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)
-    $expected = if ($Layer -eq 'Integration') { if ($windowsHost) { 57 } else { 18 } } else { 4 }
+    $expected = if ($Layer -eq 'Integration') { if ($windowsHost) { 59 } else { 19 } } else { 4 }
     if ($Layer -eq 'E2E' -and
         (Get-Content $env:MSAL_MLDSA_LIVE_CONFIG -Raw | ConvertFrom-Json).ExpectedBackend -eq 'SymCrypt') { $expected = 3 }
     $filter = "TestCategory=$category"

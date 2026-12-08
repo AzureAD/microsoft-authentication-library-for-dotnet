@@ -1,9 +1,12 @@
 parameters:
   DataFileDirectory: 'Release'
+  mldsaE2ECredentialSource: store
 
 stages:
 
 - template: mldsa/template-mldsa-stages.yaml
+  parameters:
+    mldsaE2ECredentialSource: ${{ parameters.mldsaE2ECredentialSource }}
 
 # ──────────────────────────────────────────────
 # Stage 1 — Build & Prepare Artifacts

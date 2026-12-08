@@ -1,4 +1,8 @@
 parameters:
+- name: mldsaE2ECredentialSource
+  type: string
+  default: store
+  values: [store, secureFile]
 - name: layers
   type: object
   default: [Integration, E2E]
@@ -110,7 +114,7 @@ stages:
             if ($LASTEXITCODE) { throw 'Provider restore failed.' }
             ./build/mldsa/test-mldsa.ps1 -TargetFramework net48,net8.0,net10.0 -OpenSsl $openssl -ResultsDirectory '$(Agent.TempDirectory)\mldsa-provider-$(Build.BuildId)'
           displayName: Required Windows provider regressions
-      - ${{ if and(eq(layer, 'E2E'), ne(variables['MldsaE2ESecureFile'], '')) }}:
+      - ${{ if and(eq(layer, 'E2E'), eq(parameters.mldsaE2ECredentialSource, 'secureFile')) }}:
         - task: DownloadSecureFile@1
           name: mldsaCredential
           displayName: Download existing authorized ML-DSA credential
@@ -127,7 +131,8 @@ stages:
             MLDSA_CLIENT_ID: $(MldsaE2EClientId)
             MLDSA_SCOPE: $(MldsaE2EScope)
             MLDSA_ALGORITHM: $(MldsaE2EAlgorithm)
-            MLDSA_PFX: $(mldsaCredential.secureFilePath)
+            ${{ if eq(parameters.mldsaE2ECredentialSource, 'secureFile') }}:
+              MLDSA_PFX: $(mldsaCredential.secureFilePath)
             MLDSA_THUMBPRINT: $(MldsaE2EThumbprint)
             MLDSA_X5C: $(MldsaE2ESendX5C)
             MLDSA_EXPECTED_BACKEND: $(MldsaE2EExpectedBackend)

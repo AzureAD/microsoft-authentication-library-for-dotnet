@@ -10,7 +10,7 @@ using Microsoft.Identity.Client.Core;
 namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 {
 #pragma warning disable SYSLIB5006 // The BCL backport marks ML-DSA APIs as experimental.
-    internal sealed class MlDsaCertificateSigner
+    internal class MlDsaCertificateSigner
     {
         internal byte[] SignCertificate(string message, X509Certificate2 certificate, string algorithm, ILoggerAdapter logger = null)
         {
@@ -19,20 +19,21 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 throw MissingPrivateKey();
             }
 
-            MLDsa acquiredKey;
             try
             {
-                acquiredKey = certificate.GetMLDsaPrivateKey();
-            }
-            catch (Exception ex) when (ex is CryptographicException || ex is NotSupportedException)
-            {
-                throw new MsalClientException(MsalError.InvalidClientAssertion,
-                    "The runtime/provider cannot access the certificate's ML-DSA private key. Check credential loading and signing permissions; same-key signing fallback cannot repair key access.", ex);
-            }
+                MLDsa acquiredKey;
+                try
+                {
+                    // Key acquisition cannot be repaired by a SignData fallback.
+                    acquiredKey = GetPrivateKey(certificate);
+                }
+                catch (Exception ex) when (ex is CryptographicException ||
+                    ex is NotSupportedException && !(ex is PlatformNotSupportedException))
+                {
+                    throw new MsalClientException(MsalError.InvalidClientAssertion,
+                        "The runtime/provider cannot access the certificate's ML-DSA private key. Check credential loading and signing permissions; same-key signing fallback cannot repair key access.", ex);
+                }
 
-            try
-            {
-                // If this accessor fails, no supported same-key handle is available to the fallback.
                 using (MLDsa key = acquiredKey)
                 {
                     if (key is null)
@@ -57,6 +58,8 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                     ex);
             }
         }
+
+        internal virtual MLDsa GetPrivateKey(X509Certificate2 certificate) => certificate.GetMLDsaPrivateKey();
 
         internal static byte[] Sign(MLDsa key, byte[] certificatePublicKey, byte[] data, ILoggerAdapter logger = null)
         {

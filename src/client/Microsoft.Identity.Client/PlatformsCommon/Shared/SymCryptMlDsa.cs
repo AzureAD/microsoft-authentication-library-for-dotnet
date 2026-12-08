@@ -167,6 +167,13 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return (windows ? "win-" : "linux-") + architecture;
         }
 
+        internal static bool IsFullyQualifiedNativePath(string path, bool windows) =>
+            !string.IsNullOrEmpty(path) && (windows ?
+                (path.Length >= 3 && char.IsLetter(path[0]) && path[1] == ':' &&
+                    (path[2] == '\\' || path[2] == '/')) ||
+                path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal) :
+                path[0] == '/');
+
         private static string GetCurrentRuntimeIdentifier(out bool windows)
         {
 #if NET462
@@ -234,17 +241,17 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 string rid = GetCurrentRuntimeIdentifier(out bool windows);
                 string fileName = windows ? "symcrypt.dll" : "libsymcrypt.so";
                 string path = null;
-#if NET8_0_OR_GREATER
+#if NET8_0_OR_GREATER || NETSTANDARD2_0
                 // The host supplies absolute native probe directories, including single-file extraction.
                 // Load an absolute asset from those directories; a bare-name load can fall through to
                 // ambient OS search paths on Unix, even with DllImportSearchPath restrictions.
                 foreach (string directory in ((string)AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") ?? string.Empty)
                     .Split(new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (Path.IsPathFullyQualified(directory))
+                    if (IsFullyQualifiedNativePath(directory, windows))
                     {
-                        string candidate = Path.Combine(directory, fileName);
-                        if (File.Exists(candidate))
+                        string candidate = FindAsset(Path.GetFullPath(directory), rid, fileName);
+                        if (candidate is not null)
                         {
                             path = candidate;
                             break;

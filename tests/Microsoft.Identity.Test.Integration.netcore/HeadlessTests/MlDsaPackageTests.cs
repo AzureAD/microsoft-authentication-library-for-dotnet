@@ -24,7 +24,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         public static IEnumerable<object[]> ModernTargets =>
             s_targets.Where(t => !t.StartsWith("net4", StringComparison.Ordinal)).Select(t => new object[] { t });
         public static IEnumerable<object[]> PublishCases =>
-            ModernTargets.SelectMany(t => new[] { new object[] { t[0], false }, new object[] { t[0], true } });
+            ModernTargets.SelectMany(t => new[]
+            {
+                new object[] { t[0], false, false },
+                new object[] { t[0], true, false },
+                new object[] { t[0], true, true }
+            });
         public static IEnumerable<object[]> LazyCases => s_targets.SelectMany(t =>
             (t == "net462" ? s_algorithms : new[] { "ML-DSA-44" }).Select(a => new object[] { t, a }));
         public static IEnumerable<object[]> RejectionCases =>
@@ -310,7 +315,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
 
         [TestMethod]
         [DynamicData(nameof(PublishCases))]
-        public void PublishedConsumerLoadsItsNativeAsset(string target, bool singleFile)
+        public void PublishedConsumerLoadsItsNativeAsset(string target, bool singleFile, bool forceNetstandard)
         {
             string root = CaseDirectory();
             string publish = Path.Combine(root, "publish");
@@ -324,7 +329,8 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                     "-c", "Release", "-f", target, "-r", OperatingSystem.IsWindows() ? "win-x64" : "linux-x64", "--self-contained", "false", "-o", publish,
                     "-p:TargetFrameworks=" + target, "-p:MsalValidationVersion=" + manifest.RootElement.GetProperty("version").GetString(),
                     "-p:RestorePackagesPath=" + Path.Combine(MlDsaProcess.Work, "packages"),
-                    "-p:PublishSingleFile=" + singleFile, "-p:IncludeNativeLibrariesForSelfExtract=true"
+                    "-p:PublishSingleFile=" + singleFile, "-p:IncludeNativeLibrariesForSelfExtract=true",
+                    "-p:MsalValidationForceNetstandard=" + forceNetstandard
                 }), "The real package-only consumer must publish successfully.");
             }
             if (singleFile)
@@ -339,6 +345,10 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             using (JsonDocument report = Attach(prefix + ".json"))
             {
                 Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
+                if (forceNetstandard)
+                {
+                    Assert.AreEqual(".NETStandard,Version=v2.0", report.RootElement.GetProperty("msalTarget").GetString());
+                }
                 StringAssert.StartsWith(report.RootElement.GetProperty("nativeAsset").GetString(),
                     (singleFile ? extraction : publish) + Path.DirectorySeparatorChar);
             }
