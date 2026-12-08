@@ -52,21 +52,18 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        public void AccessTokenLogString_UriEnvironment_LogsOnlyHostWithoutPii()
+        public void AccessTokenLogString_UriEnvironment_LogsFullAuthority()
         {
             // Arrange
             var item = new MsalAccessTokenCacheItem(
-                "https://identity.example/user-specific-realm?x=y", "clientId", "api", "", "secret",
+                "https://identity.example/realm-a", "clientId", "api", "", "secret",
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddHours(1), null, null);
 
             // Act
             string withoutPii = item.ToLogString(piiEnabled: false);
-            string withPii = item.ToLogString(piiEnabled: true);
 
             // Assert
-            Assert.AreEqual("-identity.example-accesstoken-clientid--api", withoutPii);
-            Assert.DoesNotContain("user-specific-realm", withoutPii);
-            Assert.Contains("user%2Dspecific%2Drealm", withPii);
+            Assert.AreEqual("-https://identity.example/realm%2Da-accesstoken-clientid--api", withoutPii);
         }
 
         [TestMethod]

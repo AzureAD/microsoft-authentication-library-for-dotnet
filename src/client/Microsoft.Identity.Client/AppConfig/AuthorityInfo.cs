@@ -49,7 +49,7 @@ namespace Microsoft.Identity.Client
                     string cacheEnvironment = cacheAuthority.Uri.AbsoluteUri;
                     AppTokenCacheMetadata = new InstanceDiscoveryMetadataEntry
                     {
-                        PreferredNetwork = authorityUri.Host,
+                        PreferredNetwork = cacheEnvironment,
                         PreferredCache = cacheEnvironment,
                         Aliases = new[] { cacheEnvironment },
                         EnvironmentComparer = StringComparer.Ordinal

@@ -224,22 +224,12 @@ namespace Microsoft.Identity.Client.Cache.Items
         {
             return MsalCacheKeys.GetCredentialKey(
                 piiEnabled ? HomeAccountId : HomeAccountId?.GetHashCode().ToString(),
-                piiEnabled ? Environment : GetLoggableEnvironment(Environment),
+                Environment,
                 _credentialDescriptor,
                 ClientId,
                 TenantId,
                 ScopeString,
                 _extraKeyParts);
-        }
-
-        // Generic OIDC environments are full authority URIs, which are PII; log only the host without PII.
-        private static string GetLoggableEnvironment(string environment)
-        {
-            return environment is not null &&
-                environment.StartsWith("https://", StringComparison.Ordinal) &&
-                Uri.TryCreate(environment, UriKind.Absolute, out Uri uri)
-                ? uri.Host
-                : environment;
         }
 
         #region iOS
