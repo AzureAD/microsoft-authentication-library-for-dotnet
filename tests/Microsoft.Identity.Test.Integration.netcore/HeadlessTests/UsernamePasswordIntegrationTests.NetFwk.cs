@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
-using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
@@ -22,17 +21,14 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.Identity.Test.Integration.Infrastructure
 {
     // Unattended setup requires matching per-user FIC bindings and delegated application consent.
-    // ID4SLAB1 uses the lab assertion chain; other tenants require CI-issued assertions.
+    // ID4SLAB1 uses the MISE non-agentic CCA assertion; other tenants require CI-issued assertions.
     internal static class UserFicTestHelper
     {
-        internal const string TenantId = "10c419d4-4a50-45b2-aa4e-919fb84df24f";
-        private const string AgentIdentity = "ab18ca07-d139-4840-8b3b-4be9610c6ed5";
-        private const string AssertionClientId = "aab5089d-e764-47e3-9f28-cc11c2513821";
-        private static readonly string[] s_exchangeScopes = { "api://AzureADTokenExchange/.default" };
+        internal const string TenantId = UserFicLabAuthentication.TenantId;
 
         internal static ConfidentialClientApplicationBuilder CreateClientBuilder(string clientId)
         {
-            return CreateCertificateClientBuilder(clientId)
+            return UserFicLabAuthentication.CreateCertificateClientBuilder(clientId)
                 .WithExtraQueryParameters(new Dictionary<string, (string value, bool includeInCacheKey)>
                 {
                     { "slice", ("first", false) }
@@ -57,7 +53,7 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
 
             string authorityHost = new Uri(authority).GetLeftPart(UriPartial.Authority);
             var builder = clientSecret is null
-                ? CreateCertificateClientBuilder(clientId, authorityHost, user.TenantId)
+                ? UserFicLabAuthentication.CreateCertificateClientBuilder(clientId, authorityHost, user.TenantId)
                 : ConfidentialClientApplicationBuilder.Create(clientId)
                     .WithAuthority(authorityHost, user.TenantId)
                     .WithClientSecret(clientSecret)
@@ -72,24 +68,6 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
             }
 
             return builder;
-        }
-
-        private static ConfidentialClientApplicationBuilder CreateCertificateClientBuilder(
-            string clientId,
-            string authorityHost = "https://login.microsoftonline.com/",
-            string tenantId = TenantId)
-        {
-            X509Certificate2 certificate = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
-            if (certificate is null || !certificate.HasPrivateKey)
-            {
-                throw new InvalidOperationException("UserFIC integration tests require the installed lab certificate with its private key.");
-            }
-
-            return ConfidentialClientApplicationBuilder
-                .Create(clientId)
-                .WithAuthority(authorityHost, tenantId)
-                .WithCertificate(certificate, sendX5C: true)
-                .WithExperimentalFeatures(true);
         }
 
         internal static async Task<AcquireTokenByUserFederatedIdentityCredentialParameterBuilder> CreateRequestAsync(
@@ -119,7 +97,7 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
                 throw new ArgumentException("UserFIC requires the configured lab user's UPN.", nameof(user));
             }
 
-            string assertion = await (assertionProvider ?? (() => GetConfiguredUserAssertionAsync(user.TenantId)))()
+            string assertion = await (assertionProvider ?? (() => UserFicLabAuthentication.GetUserAssertionAsync(user.TenantId)))()
                 .ConfigureAwait(false);
             return ((IByUserFederatedIdentityCredential)client)
                 .AcquireTokenByUserFederatedIdentityCredential(scopes, user.Upn, assertion);
@@ -135,71 +113,6 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
             return await request.ExecuteAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        // Other tenants must supply a CI-issued assertion with matching user FIC bindings.
-        // Never reuse the ID4SLAB1 assertion across clouds or fall back to interactive authentication.
-        private static Task<string> GetConfiguredUserAssertionAsync(string tenantId)
-        {
-            string variableName = $"MSAL_TEST_USER_FIC_ASSERTION_{tenantId.Replace("-", "").ToUpperInvariant()}";
-            string assertion = Environment.GetEnvironmentVariable(variableName);
-            if (!string.IsNullOrWhiteSpace(assertion))
-            {
-                return Task.FromResult(assertion);
-            }
-
-            if (string.Equals(tenantId, TenantId, StringComparison.OrdinalIgnoreCase))
-            {
-                return GetUserAssertionAsync();
-            }
-
-            throw new InvalidOperationException(
-                $"Noninteractive UserFIC setup is missing for tenant {tenantId}. " +
-                $"Provision the user FIC binding and supply a CI-issued assertion in {variableName}.");
-        }
-
-        private static async Task<string> GetUserAssertionAsync()
-        {
-            var assertionApp = ConfidentialClientApplicationBuilder
-                .Create(AgentIdentity)
-                .WithAuthority("https://login.microsoftonline.com/", TenantId)
-                .WithExperimentalFeatures(true)
-                .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
-                .WithClientAssertion((AssertionRequestOptions options) =>
-                {
-                    if (!string.Equals(options.ClientAssertionFmiPath, AgentIdentity, StringComparison.Ordinal))
-                    {
-                        throw new InvalidOperationException("Unexpected FMI path for the lab UserFIC assertion.");
-                    }
-
-                    return GetAppCredentialAsync(options.ClientAssertionFmiPath);
-                })
-                .Build();
-
-            var result = await assertionApp.AcquireTokenForClient(s_exchangeScopes)
-                .WithFmiPathForClientAssertion(AgentIdentity)
-                .ExecuteAsync()
-                .ConfigureAwait(false);
-
-            return result.AccessToken;
-        }
-
-        private static async Task<string> GetAppCredentialAsync(string fmiPath)
-        {
-            if (string.IsNullOrEmpty(fmiPath))
-            {
-                throw new ArgumentNullException(nameof(fmiPath));
-            }
-
-            var client = CreateCertificateClientBuilder(AssertionClientId)
-                .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
-                .Build();
-
-            var result = await client.AcquireTokenForClient(s_exchangeScopes)
-                .WithFmiPath(fmiPath)
-                .ExecuteAsync()
-                .ConfigureAwait(false);
-
-            return result.AccessToken;
-        }
     }
 
     [TestClass]
@@ -212,6 +125,124 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
         public void TestInitialize()
         {
             ApplicationBase.ResetStateForTest();
+        }
+
+        [TestMethod]
+        public async Task AcquireLabAssertionAsync_UsesMiseCcaWithoutFmiAsync()
+        {
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            httpManager.AddMockHandler(new MockHttpMessageHandler
+            {
+                ExpectedUrl = Authority + "oauth2/v2.0/token",
+                ExpectedMethod = HttpMethod.Post,
+                ExpectedPostData = new Dictionary<string, string>
+                {
+                    { OAuth2Parameter.ClientId, "16fa95ba-096b-45b6-b321-799f48c582e6" },
+                    { OAuth2Parameter.GrantType, "client_credentials" },
+                    { OAuth2Parameter.Scope, "api://AzureADTokenExchange/.default" }
+                },
+                UnExpectedPostData = new Dictionary<string, string>
+                {
+                    { "fmi_path", "" },
+                    { OAuth2Parameter.Username, "" },
+                    { OAuth2Parameter.Password, "" }
+                },
+                ResponseMessage = MockHelpers.CreateSuccessfulClientCredentialTokenResponseMessage()
+            });
+            var client = ConfidentialClientApplicationBuilder.Create(UserFicLabAuthentication.AssertionClientId)
+                .WithAuthority(Authority)
+                .WithClientSecret(TestConstants.ClientSecret)
+                .WithInstanceDiscovery(false)
+                .WithHttpManager(httpManager)
+                .Build();
+
+            // Act
+            string assertion = await UserFicLabAuthentication.AcquireLabAssertionAsync(client).ConfigureAwait(false);
+
+            // Assert
+            Assert.IsFalse(string.IsNullOrWhiteSpace(assertion));
+        }
+
+        [TestMethod]
+        public async Task GetUserAssertionAsync_LabTenant_AcquiresWithoutCiTokenOrClientSecretAsync()
+        {
+            // Arrange
+            int calls = 0;
+            Task<string> AcquireAssertionAsync() => Task.FromResult($"assertion-{++calls}");
+
+            // Act
+            string first = await UserFicLabAuthentication.GetUserAssertionAsync(
+                UserFicTestHelper.TenantId, _ => null, AcquireAssertionAsync).ConfigureAwait(false);
+            string second = await UserFicLabAuthentication.GetUserAssertionAsync(
+                UserFicTestHelper.TenantId, _ => null, AcquireAssertionAsync).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(2, calls);
+            Assert.AreEqual("assertion-1", first);
+            Assert.AreEqual("assertion-2", second);
+        }
+
+        [TestMethod]
+        [DataRow(UserFicTestHelper.TenantId)]
+        [DataRow("45ff0c17-f8b5-489b-b7fd-2fedebbec0c4")]
+        [DataRow("fe362aec-5d43-45d1-b730-9755e60dc3b9")]
+        public async Task GetUserAssertionAsync_ConfiguredAssertion_DoesNotUseLabIdentityAsync(string tenantId)
+        {
+            // Arrange
+            string requestedVariable = null;
+            bool labAssertionRequested = false;
+
+            // Act
+            string result = await UserFicLabAuthentication.GetUserAssertionAsync(tenantId, variable =>
+            {
+                requestedVariable = variable;
+                return Assertion;
+            }, () =>
+            {
+                labAssertionRequested = true;
+                return Task.FromResult("unexpected");
+            }).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(Assertion, result);
+            Assert.AreEqual($"MSAL_TEST_USER_FIC_ASSERTION_{Guid.Parse(tenantId):N}".ToUpperInvariant(), requestedVariable);
+            Assert.IsFalse(labAssertionRequested);
+        }
+
+        [TestMethod]
+        public async Task GetUserAssertionAsync_ForeignTenant_DoesNotUseLabIdentityAsync()
+        {
+            // Arrange
+            bool labAssertionRequested = false;
+
+            // Act
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                UserFicLabAuthentication.GetUserAssertionAsync(
+                    "45ff0c17-f8b5-489b-b7fd-2fedebbec0c4", _ => null, () =>
+                    {
+                        labAssertionRequested = true;
+                        return Task.FromResult(Assertion);
+                    })).ConfigureAwait(false);
+
+            // Assert
+            Assert.IsFalse(labAssertionRequested);
+            StringAssert.Contains(exception.Message, "MSAL_TEST_USER_FIC_ASSERTION_45FF0C17F8B5489BB7FD2FEDEBBEC0C4");
+        }
+
+        [TestMethod]
+        public async Task GetUserAssertionAsync_LabAssertionFailure_IsPropagatedAsync()
+        {
+            // Arrange
+            var expected = new InvalidOperationException("Lab assertion acquisition failed.");
+
+            // Act
+            var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                UserFicLabAuthentication.GetUserAssertionAsync(UserFicTestHelper.TenantId, _ => null,
+                    () => Task.FromException<string>(expected))).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreSame(expected, actual);
         }
 
         [TestMethod]

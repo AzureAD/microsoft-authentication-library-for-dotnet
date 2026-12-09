@@ -6,6 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\Microsoft.Identity.Test.Integration.netcore\Infrastructure\UserFicLabAuthentication.cs" Link="Infrastructure\UserFicLabAuthentication.cs" />
+    <Compile Include="..\..\..\src\client\Microsoft.Identity.Lab.Api\LabInfra\CertificateHelper.cs" Link="Infrastructure\CertificateHelper.cs" />
     <ProjectReference Include="..\CommonCache.Test.Common\CommonCache.Test.Common.csproj" />
     <PackageReference Include="CommandLineParser"  />
     <ProjectReference Include="..\..\..\src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj" />

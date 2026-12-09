@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommonCache.Test.Common;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Test.Integration.Infrastructure;
 
 namespace CommonCache.Test.MsalV2
 {
@@ -87,22 +88,26 @@ namespace CommonCache.Test.MsalV2
                 return results;
             }
 
-            // The same cache-test application must have a confidential credential and user FIC bindings.
-            // Supply these inputs securely from CI; never use LabUserData.Password for app authentication.
+            // The original cache-test app must trust the lab certificate, and the original user must
+            // have a FIC matching the lab assertion. CI already installs this certificate.
             private static async Task<AuthenticationResult> AcquireUserFicTokenAsync(
                 LabUserData user,
                 string[] scopes,
                 TestInputData testInputData)
             {
-                string assertion = GetRequiredEnvironmentVariable(
-                    $"MSAL_TEST_USER_FIC_ASSERTION_{user.TenantId.Replace("-", "").ToUpperInvariant()}");
-                string clientSecret = GetRequiredEnvironmentVariable(
-                    $"MSAL_TEST_USER_FIC_CLIENT_SECRET_{user.ClientId.Replace("-", "").ToUpperInvariant()}");
-                var client = ConfidentialClientApplicationBuilder.Create(user.ClientId)
-                    .WithAuthority(user.Authority)
-                    .WithClientSecret(clientSecret)
-                    .WithExperimentalFeatures(true)
-                    .Build();
+                string assertion = await UserFicLabAuthentication.GetUserAssertionAsync(user.TenantId)
+                    .ConfigureAwait(false);
+                var builder = UserFicLabAuthentication.CreateCertificateClientBuilder(
+                    user.ClientId, new Uri(user.Authority).GetLeftPart(UriPartial.Authority), user.TenantId);
+                if (string.Equals(user.TenantId, UserFicLabAuthentication.TenantId, StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.WithExtraQueryParameters(new Dictionary<string, (string value, bool includeInCacheKey)>
+                    {
+                        { "slice", ("first", false) }
+                    });
+                }
+
+                var client = builder.Build();
 
                 FileBasedTokenCacheHelper.ConfigureUserCache(
                     testInputData.StorageType,
@@ -116,18 +121,6 @@ namespace CommonCache.Test.MsalV2
                     .ConfigureAwait(false);
             }
 
-            private static string GetRequiredEnvironmentVariable(string variableName)
-            {
-                string value = Environment.GetEnvironmentVariable(variableName);
-                if (string.IsNullOrWhiteSpace(value))
-                {
-                    throw new InvalidOperationException(
-                        $"Noninteractive UserFIC setup is missing. Provision the application credential and user FIC binding, " +
-                        $"then supply {variableName} securely from CI.");
-                }
-
-                return value;
-            }
         }
     }
 }
