@@ -31,7 +31,11 @@ namespace Microsoft.Identity.Test.Performance
                     typeof(AcquireTokenNoCacheTests),
                 };
                 AddSnapshotBenchmarks(benchmarkTypes);
-                var results = BenchmarkSwitcher.FromTypes(benchmarkTypes.ToArray()).RunAll(
+                string[] benchmarkArgs = args.Any(arg =>
+                    arg == "--filter" || arg == "-f" || arg.StartsWith("--filter=", StringComparison.Ordinal))
+                    ? args
+                    : args.Concat(new[] { "--filter", "*" }).ToArray();
+                var results = BenchmarkSwitcher.FromTypes(benchmarkTypes.ToArray()).Run(benchmarkArgs,
 #if DEBUG
                     new DebugInProcessConfig() // Allows debugging into benchmarks
                         .WithOptions(ConfigOptions.DontOverwriteResults) // When debugging locally
@@ -46,7 +50,7 @@ namespace Microsoft.Identity.Test.Performance
                         .HideColumns(Column.UnrollFactor, Column.Type, Column.InvocationCount, Column.Error, Column.StdDev, Column.Median, Column.Job)
                         .AddDiagnoser(MemoryDiagnoser.Default) // https://benchmarkdotnet.org/articles/configs/diagnosers.html
                         //.AddDiagnoser(new EtwProfiler()) // https://adamsitnik.com/ETW-Profiler/
-                 , args);
+                 );
 
                 // If no tests ran for whatever reason, throw an exception to break the build.
                 Summary summary = results?.FirstOrDefault();
