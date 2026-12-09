@@ -17,6 +17,7 @@ namespace Microsoft.Identity.Test.Performance
     public partial class Program
     {
         static partial void AddSnapshotBenchmarks(List<Type> benchmarks);
+        static partial void AddSnapshotBenchmarkConfig(ManualConfig config);
 
         public static void Main(string[] args)
         {
@@ -35,7 +36,7 @@ namespace Microsoft.Identity.Test.Performance
                     arg == "--filter" || arg == "-f" || arg.StartsWith("--filter=", StringComparison.Ordinal))
                     ? args
                     : args.Concat(new[] { "--filter", "*" }).ToArray();
-                var results = BenchmarkSwitcher.FromTypes(benchmarkTypes.ToArray()).Run(benchmarkArgs,
+                var config =
 #if DEBUG
                     new DebugInProcessConfig() // Allows debugging into benchmarks
                         .WithOptions(ConfigOptions.DontOverwriteResults) // When debugging locally
@@ -48,9 +49,10 @@ namespace Microsoft.Identity.Test.Performance
                         //.WithOptions(ConfigOptions.JoinSummary) // Should be commented for Benchmark GitHub Action to work.
                         .WithOrderer(new DefaultOrderer(SummaryOrderPolicy.Method))
                         .HideColumns(Column.UnrollFactor, Column.Type, Column.InvocationCount, Column.Error, Column.StdDev, Column.Median, Column.Job)
-                        .AddDiagnoser(MemoryDiagnoser.Default) // https://benchmarkdotnet.org/articles/configs/diagnosers.html
-                        //.AddDiagnoser(new EtwProfiler()) // https://adamsitnik.com/ETW-Profiler/
-                 );
+                        .AddDiagnoser(MemoryDiagnoser.Default); // https://benchmarkdotnet.org/articles/configs/diagnosers.html
+                                                                //.AddDiagnoser(new EtwProfiler()) // https://adamsitnik.com/ETW-Profiler/
+                AddSnapshotBenchmarkConfig(config);
+                var results = BenchmarkSwitcher.FromTypes(benchmarkTypes.ToArray()).Run(benchmarkArgs, config);
 
                 // If no tests ran for whatever reason, throw an exception to break the build.
                 Summary summary = results?.FirstOrDefault();

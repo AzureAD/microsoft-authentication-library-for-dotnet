@@ -14,13 +14,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
-using BenchmarkDotNet.Exporters.Json;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Cache;
 
 namespace Microsoft.Identity.Test.Performance
 {
-    [Config(typeof(StrategyConfig))]
     [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
     [CategoriesColumn]
     public class TokenCacheStrategyBenchmarks
@@ -374,12 +372,5 @@ namespace Microsoft.Identity.Test.Performance
             }
         }
 
-        public sealed class StrategyConfig : ManualConfig
-        {
-            public StrategyConfig()
-            {
-                AddExporter(new TokenCacheStrategyExporter(), JsonExporter.Full);
-            }
-        }
     }
 }

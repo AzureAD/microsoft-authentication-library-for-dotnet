@@ -19,14 +19,26 @@ namespace Microsoft.Identity.Test.Performance
 
         public void ExportToLog(Summary summary, ILogger logger)
         {
-            logger.WriteLine(LogKind.Default, CreateReport(summary));
+            if (ContainsStrategyBenchmarks(summary))
+            {
+                logger.WriteLine(LogKind.Default, CreateReport(summary));
+            }
         }
 
         public IEnumerable<string> ExportToFiles(Summary summary, ILogger consoleLogger)
         {
+            if (!ContainsStrategyBenchmarks(summary))
+            {
+                yield break;
+            }
             string path = Path.Combine(summary.ResultsDirectoryPath, "token-cache-strategies.md");
             File.WriteAllText(path, CreateReport(summary));
             yield return path;
+        }
+
+        private static bool ContainsStrategyBenchmarks(Summary summary)
+        {
+            return summary.BenchmarksCases.Any(benchmark => benchmark.Descriptor.Type == typeof(TokenCacheStrategyBenchmarks));
         }
 
         private static string CreateReport(Summary summary)

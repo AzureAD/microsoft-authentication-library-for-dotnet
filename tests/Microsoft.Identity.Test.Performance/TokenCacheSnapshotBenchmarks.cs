@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Exporters.Json;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Cache;
 
@@ -22,6 +23,11 @@ namespace Microsoft.Identity.Test.Performance
             benchmarks.Add(typeof(TokenCacheSnapshotBenchmarks));
             benchmarks.Add(typeof(TokenCacheRetentionBenchmarks));
             benchmarks.Add(typeof(TokenCacheStrategyBenchmarks));
+        }
+
+        static partial void AddSnapshotBenchmarkConfig(ManualConfig config)
+        {
+            config.AddExporter(new TokenCacheStrategyExporter(), JsonExporter.Full);
         }
     }
 
