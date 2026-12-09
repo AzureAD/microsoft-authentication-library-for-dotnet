@@ -4,12 +4,12 @@
 param(
     [string[]] $TargetFramework = @('net8.0', 'net10.0'),
     [string] $OpenSsl = 'openssl',
+    [Parameter(Mandatory)][string] $WilsonVersion,
     [string] $ResultsDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$assets = Join-Path $root 'artifacts\symcrypt'
 $results = if ($ResultsDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ResultsDirectory) } else {
     Join-Path $root "artifacts\mldsa-validation\unit\$([Guid]::NewGuid().ToString('N'))"
 }
@@ -28,7 +28,8 @@ try {
         $evidence = Join-Path $results "$tfm-evidence"
         $env:MSAL_MLDSA_SIGNATURE_EVIDENCE_DIRECTORY = $evidence
         & dotnet test (Join-Path $root 'tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj') `
-            -c Release -f $tfm --no-restore -p:INCLUDE_MOBILE_AND_LEGACY_TFM= "-p:MsalSymCryptValidationAssets=$assets" `
+            -c Release -f $tfm --no-restore -p:INCLUDE_MOBILE_AND_LEGACY_TFM= -p:PlatformTarget=x64 `
+            "-p:IdentityModelSymCryptVersion=$WilsonVersion" -p:SymCryptNonShippingValidation=true `
             --filter $filter --logger "trx;LogFileName=$tfm.trx" --results-directory $results `
             -- RunConfiguration.DisableAppDomain=true
         if ($LASTEXITCODE) { throw "ML-DSA validation failed for $tfm." }

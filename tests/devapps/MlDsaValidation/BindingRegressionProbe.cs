@@ -44,17 +44,21 @@ internal static class BindingRegressionProbe
             if (args[1] == "error-report")
             {
                 const string sensitive = "NEVER_REPORT_assertion_password_private_key";
-                var fallback = new MsalClientException("mldsa_symcrypt_native_load", sensitive, new Win32Exception(193, sensitive));
+                Assembly wilson = Assembly.Load("Microsoft.IdentityModel.SymCrypt");
+                Type stage = wilson.GetType("Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage", true);
+                var typed = (Exception)Activator.CreateInstance(wilson.GetType("Microsoft.IdentityModel.SymCrypt.SymCryptException", true),
+                    Enum.Parse(stage, "NativeLoad"), new Win32Exception(193, sensitive), null, 193);
+                var fallback = new MsalClientException("mldsa_symcrypt_native_load", sensitive, typed);
                 var failure = new CryptographicException(sensitive,
                     new AggregateException(sensitive, new PlatformNotSupportedException(sensitive), fallback));
                 var errors = LiveValidation.SafeErrorChain(failure);
                 string json = JsonSerializer.Serialize(errors);
-                if (errors.Count != 5 || json.Contains(sensitive) || !json.Contains("PlatformNotSupportedException") ||
+                if (errors.Count != 6 || json.Contains(sensitive) || !json.Contains("PlatformNotSupportedException") ||
                     !json.Contains("mldsa_symcrypt_native_load") || !json.Contains("\"win32Error\":193"))
                 { throw new InvalidOperationException("The bounded report lost a branch or exposed a message."); }
                 Exception deep = failure;
                 for (int i = 0; i < 20; i++) { deep = new Exception(sensitive, deep); }
-                if (LiveValidation.SafeErrorChain(deep).Count != 5) { throw new InvalidOperationException("Report bound was exceeded."); }
+                if (LiveValidation.SafeErrorChain(deep).Count != 6) { throw new InvalidOperationException("Report bound was exceeded."); }
                 report["errorChain"] = errors;
                 report["status"] = "PASS";
                 return 0;
@@ -142,13 +146,17 @@ internal static class BindingRegressionProbe
                     string expectedCode = args[1] == "missing" ? "mldsa_symcrypt_asset_missing" :
                         args[1] == "missing-exports" ? "mldsa_symcrypt_abi" : "mldsa_symcrypt_native_load";
                     if (fallbackError.ErrorCode != expectedCode) { throw new InvalidOperationException("The failure stage was lost."); }
+                    if (key.PrivateExports != 0) { throw new InvalidOperationException("Unavailable native code must not trigger private-key export."); }
+                    report["providerExportAttempts"] = key.PrivateExports;
                     if (args[1] == "missing")
                     {
-                        if (fallback.InnerException is not null) { throw new InvalidOperationException("Unexpected missing-asset cause."); }
+                        if (fallback.InnerException?.GetType().FullName != "Microsoft.IdentityModel.SymCrypt.SymCryptException" ||
+                            fallback.InnerException.InnerException is not null)
+                        { throw new InvalidOperationException("Unexpected missing-asset cause."); }
                     }
                     else if (args[1] != "missing-exports")
                     {
-                        if (fallback.InnerException is not Win32Exception win32 || win32.NativeErrorCode != 193)
+                        if (fallback.InnerException?.InnerException is not Win32Exception win32 || win32.NativeErrorCode != 193)
                         { throw new InvalidOperationException("The bad-image Win32 error was lost."); }
                         report["win32Error"] = win32.NativeErrorCode;
                     }
@@ -232,9 +240,13 @@ internal static class BindingRegressionProbe
 
     private static async Task VerifyLazyLoadingAsync(string[] args, Dictionary<string, object> report)
     {
-        Type adapter = typeof(ConfidentialClientApplicationBuilder).Assembly.GetType(
-            "Microsoft.Identity.Client.PlatformsCommon.Shared.SymCryptMlDsa", true);
-        object lazy = adapter.GetField("s_api", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+#if NET462
+        object lazy = null;
+#else
+        Type adapter = Assembly.Load("Microsoft.IdentityModel.SymCrypt").GetType(
+            "Microsoft.IdentityModel.SymCrypt.SymCryptNativeModule", true);
+        object lazy = adapter.GetField("s_module", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+#endif
         AssertNotLoaded(lazy);
         report["assemblyLoad"] = "PASS";
         ConfidentialClientApplicationBuilder.Create(Program.ClientId).Build();

@@ -11,6 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+$manifest = Get-Content "$ArtifactDirectory\package-evidence.json" -Raw | ConvertFrom-Json
 & "$PSScriptRoot\prepare-mldsa-consumer.ps1" -ArtifactDirectory $ArtifactDirectory -OutputDirectory $output -DependencySource $DependencySource
 if (-not $OpenSsl -and $Layer -eq 'Integration') {
     $OpenSsl = & "$PSScriptRoot\get-mldsa-validation-openssl.ps1" -OutputDirectory "$output\tools"
@@ -50,7 +51,7 @@ try {
     $env:MSAL_MLDSA_OPENSSL = $OpenSsl
     $category = if ($Layer -eq 'Integration') { 'MlDsaIntegration' } else { 'MlDsaE2E' }
     $windowsHost = [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)
-    $expected = if ($Layer -eq 'Integration') { if ($windowsHost) { 59 } else { 19 } } else { 4 }
+    $expected = if ($Layer -eq 'Integration') { if ($windowsHost) { 66 } else { 21 } } else { 4 }
     if ($Layer -eq 'E2E' -and
         (Get-Content $env:MSAL_MLDSA_LIVE_CONFIG -Raw | ConvertFrom-Json).ExpectedBackend -eq 'SymCrypt') { $expected = 3 }
     $filter = "TestCategory=$category"
@@ -58,7 +59,7 @@ try {
     $project = Join-Path $root 'tests\Microsoft.Identity.Test.Integration.netcore\Microsoft.Identity.Test.Integration.NetCore.csproj'
     $results = Join-Path $output 'results'
     & dotnet test $project `
-        -c Release --no-restore -p:INCLUDE_MOBILE_AND_LEGACY_TFM= --filter $filter `
+        -c Release --no-restore -p:INCLUDE_MOBILE_AND_LEGACY_TFM= "-p:IdentityModelSymCryptVersion=$($manifest.wilsonVersion)" -p:SymCryptNonShippingValidation=true --filter $filter `
         --logger "trx;LogFileName=$category.trx" --results-directory $results
     $exitCode = $LASTEXITCODE
     $trxPath = "$output\results\$category.trx"

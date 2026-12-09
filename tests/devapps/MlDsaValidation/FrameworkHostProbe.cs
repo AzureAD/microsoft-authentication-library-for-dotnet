@@ -82,7 +82,11 @@ public sealed class FrameworkHostProbe : MarshalByRefObject
         string bin = Path.Combine(applicationBase, "bin");
         string originalAssembly = Path.Combine(bin, "Microsoft.Identity.Client.dll");
         string actualAssembly = typeof(ConfidentialClientApplicationBuilder).Assembly.Location;
-        string expectedAsset = Path.Combine(bin, "runtimes", "win-x64", "native", "symcrypt.dll");
+        string expectedAsset = Path.Combine(bin, "symcrypt.dll");
+        if (!File.Exists(expectedAsset))
+        {
+            expectedAsset = Path.Combine(bin, "runtimes", "win-x64", "native", "symcrypt.dll");
+        }
         var report = new Dictionary<string, object>
         {
             ["applicationBase"] = applicationBase,
@@ -130,14 +134,18 @@ public sealed class FrameworkHostProbe : MarshalByRefObject
                 if (expectMissing)
                 {
                     JsonElement error = root.GetProperty("bindingError");
-                    while (error.TryGetProperty("inner", out JsonElement inner) && inner.ValueKind != JsonValueKind.Null)
+                    bool assetMissing = false;
+                    while (true)
                     {
+                        assetMissing |= error.TryGetProperty("errorCode", out JsonElement code) &&
+                            code.GetString() == "mldsa_symcrypt_asset_missing";
+                        if (!error.TryGetProperty("inner", out JsonElement inner) || inner.ValueKind == JsonValueKind.Null)
+                        {
+                            break;
+                        }
                         error = inner;
                     }
-                    if (result == 0 || binding != "FAIL" || loadedAsset is not null ||
-                        error.GetProperty("type").GetString() != typeof(Microsoft.Identity.Client.MsalClientException).FullName ||
-                        error.GetProperty("message").GetString() !=
-                            "The packaged SymCrypt native asset is missing. Check the application's native asset deployment.")
+                    if (result == 0 || binding != "FAIL" || loadedAsset is not null || !assetMissing)
                     {
                         throw new InvalidOperationException("An outside-bin/current-directory asset was loaded or failed for an unexpected reason.");
                     }

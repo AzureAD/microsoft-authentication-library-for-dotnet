@@ -8,6 +8,8 @@
     <TargetFrameworks>$(TargetFrameworkNet8);$(TargetFrameworkNet10)</TargetFrameworks>
     <TargetFrameworks Condition="$([MSBuild]::IsOsPlatform('Windows'))">$(TargetFrameworkNetDesktop48);$(TargetFrameworkNet8);$(TargetFrameworkNet10)</TargetFrameworks>
     <TestTfmsInParallel>false</TestTfmsInParallel>
+    <!-- Framework test libraries do not infer an executable RID. Use NuGet's runtime asset selection. -->
+    <CopyLocalRuntimeTargetAssets Condition="'$(TargetFramework)' == '$(TargetFrameworkNetDesktop48)'">true</CopyLocalRuntimeTargetAssets>
     <IsPackable>false</IsPackable>
     <!-- Linked BrowserTabActivity retains its product CLS annotation; this test assembly is not CLS-compliant. -->
     <NoWarn>$(NoWarn);CS3021</NoWarn>

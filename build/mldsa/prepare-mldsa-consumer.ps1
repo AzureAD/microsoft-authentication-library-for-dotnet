@@ -34,6 +34,8 @@ $windowsHost = [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runti
 if ($LASTEXITCODE) { throw 'Clean package restore failed.' }
 $restored = "$output\packages\microsoft.identity.client\$($manifest.version)\microsoft.identity.client.$($manifest.version).nupkg"
 if ((Get-FileHash $restored -Algorithm SHA256).Hash -ne $manifest.sha256) { throw 'Restored package hash mismatch.' }
+$restoredWilson = Join-Path $packages "microsoft.identitymodel.symcrypt\$($manifest.wilsonVersion)\microsoft.identitymodel.symcrypt.$($manifest.wilsonVersion).nupkg"
+if ((Get-FileHash $restoredWilson -Algorithm SHA256).Hash -ne $manifest.wilsonSha256) { throw 'Restored Wilson package hash mismatch.' }
 $targets = if ($windowsHost) { @('net10.0', 'net8.0', 'net462', 'net472') } else { @('net10.0') }
 foreach ($tfm in $targets) {
     & dotnet build $project -c Release -f $tfm --no-restore "-p:MsalValidationVersion=$($manifest.version)" -p:PlatformTarget=x64 @targetArguments

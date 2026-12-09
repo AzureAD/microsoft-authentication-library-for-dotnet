@@ -399,49 +399,30 @@ namespace Microsoft.Identity.Test.Unit
         [TestMethod]
         [TestCategory("SymCrypt")]
         [TestCategory("MlDsaProvider")]
-        public void SymCryptRejectsMismatchedAndDisposedKeys()
+        [DataRow(false)]
+        [DataRow(true)]
+        public void FallbackRejectsMismatchedOrMalformedPrivateKey(bool malformedExport)
         {
             // Arrange
             RequireSymCryptSupport();
-            using (MLDsa key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
-            using (MLDsa different = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
+            using (MLDsa original = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
+            using (MLDsa other = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
+            using (var key = new CapabilityTestKey(original, new PlatformNotSupportedException())
+                { CorruptPrivateExport = malformedExport })
             {
+                byte[] publicKey = (malformedExport ? original : other).ExportMLDsaPublicKey();
                 byte[] data = new byte[] { 1, 2, 3 };
-                byte[] publicKey = different.ExportMLDsaPublicKey();
 
-                // Act / Assert
-                MsalClientException mismatch = Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.Sign(key, publicKey, data));
-                Assert.AreEqual("mldsa_symcrypt_key_import", mismatch.ErrorCode);
-                key.Dispose();
-                MsalClientException disposed = Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.Sign(key, publicKey, data));
-                Assert.IsInstanceOfType<ObjectDisposedException>(disposed.InnerException);
-            }
-        }
+                // Act
+                CryptographicException failure = Assert.ThrowsExactly<CryptographicException>(() =>
+                    MlDsaCertificateSigner.Sign(key, publicKey, data));
 
-        [TestMethod]
-        [TestCategory("SymCrypt")]
-        [DataRow("2.16.840.1.101.3.4.3.17", "ML-DSA-44")]
-        [DataRow("2.16.840.1.101.3.4.3.18", "ML-DSA-65")]
-        [DataRow("2.16.840.1.101.3.4.3.19", "ML-DSA-87")]
-        [TestCategory("MlDsaProvider")]
-        public void ConcurrentSymCryptCallsUseIndependentHandles(string oid, string algorithm)
-        {
-            // Arrange
-            RequireSymCryptSupport();
-            using (var fixture = new MlDsaCertificateFixture(oid, algorithm, exportable: true))
-            {
-                byte[] data = Encoding.ASCII.GetBytes("header.payload");
-                byte[] publicKey = fixture.Certificate.GetPublicKey();
-
-                // Act / Assert
-                Parallel.For(0, 16, _ =>
-                {
-                    using (MLDsa key = fixture.Certificate.GetMLDsaPrivateKey())
-                    {
-                        byte[] signature = SymCryptMlDsa.Sign(key, publicKey, data);
-                        Assert.IsTrue(key.VerifyData(data, signature));
-                    }
-                });
+                // Assert
+                var causes = (AggregateException)failure.InnerException;
+                Assert.AreEqual("mldsa_symcrypt_key_import", ((MsalClientException)causes.InnerExceptions[1]).ErrorCode);
+                Assert.AreEqual(1, key.SignAttempts);
+                Assert.AreEqual(1, key.PrivateExports);
+                Assert.IsTrue(original.VerifyData(data, original.SignData(data)));
             }
         }
 
@@ -654,25 +635,30 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
-        [DataRow(false, false, "x64", "mldsa_symcrypt_platform")]
-        [DataRow(true, false, "x86", "mldsa_symcrypt_architecture")]
-        public void UnsupportedSymCryptTargetsHaveActionableErrors(bool windows, bool linux, string architecture, string code)
+        [DataRow(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Platform, "platform")]
+        [DataRow(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Architecture, "architecture")]
+        [DataRow(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.AssetMissing, "asset_missing")]
+        [DataRow(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.NativeLoad, "native_load")]
+        [DataRow(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Abi, "abi")]
+        [DataRow(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.PublicKeyExport, "key_import")]
+        [DataRow(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.KeyImport, "key_import")]
+        [DataRow(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Signing, "signing")]
+        public void TypedSymCryptFailuresMapWithoutMessageParsing(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage stage, string suffix)
         {
-            MsalClientException error = Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.GetRuntimeIdentifier(windows, linux, architecture));
-            Assert.AreEqual(code, error.ErrorCode);
-        }
-
-        [TestMethod]
-        [DataRow("abi")]
-        [DataRow("key_import")]
-        [DataRow("signing")]
-        public void SymCryptNativeErrorsIdentifyTheirStage(string stage)
-        {
-            // Deterministic native error injection uses the same result-checking boundary as real native calls.
-            MsalClientException error = Assert.ThrowsExactly<MsalClientException>(() => SymCryptMlDsa.Check(0x8001, stage));
-            Assert.AreEqual("mldsa_symcrypt_" + stage, error.ErrorCode);
-            StringAssert.Contains(error.Message, "00008001");
+            // Arrange
+            var cause = new CryptographicException("SENSITIVE_PROVIDER");
+            var typed = new Microsoft.IdentityModel.SymCrypt.SymCryptException(stage, cause, 0x8001, 193);
+            // Act
+            MsalClientException error = SymCryptMlDsa.MapFailure(typed);
+            // Assert
+            Assert.AreEqual("mldsa_symcrypt_" + suffix, error.ErrorCode);
+            Assert.AreSame(typed, error.InnerException);
+            Assert.AreSame(cause, error.InnerException.InnerException);
+            Assert.AreEqual(0x8001U, SymCryptMlDsa.NativeError(error));
+            Assert.AreEqual(193, SymCryptMlDsa.OsError(error));
             StringAssert.Contains(SymCryptMlDsa.DescribeFailure(error), "00008001");
+            Assert.DoesNotContain("SENSITIVE", SymCryptMlDsa.DescribeFailure(error));
+            Assert.IsEmpty(typed.Data);
         }
 
         [TestMethod]
@@ -799,20 +785,6 @@ namespace Microsoft.Identity.Test.Unit
             internal override byte[] SignClientAssertionInput(string input, X509Certificate2 certificate,
                 ClientAssertionSigningProfile profile) =>
                 _signer.SignCertificate(input, certificate, profile.Algorithm, SigningLogger);
-        }
-
-        [TestMethod]
-        [DataRow(true, @"C:\host", true)]
-        [DataRow(true, "C:/host", true)]
-        [DataRow(true, @"\\server\share", true)]
-        [DataRow(true, "C:relative", false)]
-        [DataRow(true, @"\current-drive", false)]
-        [DataRow(true, "relative", false)]
-        [DataRow(false, "/tmp/extracted", true)]
-        [DataRow(false, "relative", false)]
-        public void NativeProbePathsMustNotDependOnCurrentDirectory(bool windows, string path, bool expected)
-        {
-            Assert.AreEqual(expected, SymCryptMlDsa.IsFullyQualifiedNativePath(path, windows));
         }
 
         private sealed class KeyAccessFailureSigner : MlDsaCertificateSigner
@@ -1032,9 +1004,9 @@ namespace Microsoft.Identity.Test.Unit
             {
                 if (Environment.GetEnvironmentVariable("MSAL_REQUIRE_SYMCRYPT") == "1")
                 {
-                    Assert.Fail("Required SymCrypt assets are missing. Use the checksum-pinned acquisition script.");
+                    Assert.Fail("Required SymCrypt assets are missing. Restore the Wilson package and its native dependency.");
                 }
-                Assert.Inconclusive("Opt-in SymCrypt validation assets are not present.");
+                Assert.Inconclusive("The transitive SymCrypt native assets are not present.");
             }
         }
 
@@ -1099,6 +1071,7 @@ namespace Microsoft.Identity.Test.Unit
             private readonly Exception _exportFailure;
             internal int SignAttempts { get; private set; }
             internal int PrivateExports { get; private set; }
+            internal bool CorruptPrivateExport { get; set; }
 
             internal CapabilityTestKey(MLDsa key, Exception signingFailure, Exception exportFailure = null) : base(key.Algorithm)
             {
@@ -1120,6 +1093,10 @@ namespace Microsoft.Identity.Test.Unit
                 if (_exportFailure is not null)
                 { throw _exportFailure; }
                 _key.ExportMLDsaPrivateKey(destination);
+                if (CorruptPrivateExport)
+                {
+                    destination.Fill(byte.MaxValue);
+                }
             }
             protected override void ExportMLDsaPrivateSeedCore(Span<byte> destination) => throw new InvalidOperationException("Seed export must not be requested.");
             protected override bool TryExportPkcs8PrivateKeyCore(Span<byte> destination, out int bytesWritten) => throw new NotSupportedException();

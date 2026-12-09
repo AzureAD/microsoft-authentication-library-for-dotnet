@@ -170,5 +170,22 @@
     <AdditionalFiles Include="PublicAPI/$(TargetFramework)/PublicAPI.Unshipped.txt" />
   </ItemGroup>
 
-  <Import Project="../../../build/mldsa/symcrypt-validation.targets" />
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472' or '$(TargetFramework)' == 'netstandard2.0' or '$(TargetFramework)' == 'net8.0' or '$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Microsoft.IdentityModel.SymCrypt" />
+  </ItemGroup>
+  <Target Name="RequireReleasedSymCryptDependency" BeforeTargets="CollectPackageReferences;GenerateNuspec"
+          Condition="'$(TargetFramework)' != 'net462' and '$(TargetFramework)' != '$(TargetFrameworkNetAndroid)' and '$(TargetFramework)' != '$(TargetFrameworkNetIos)'">
+    <Error Condition="'$(IdentityModelSymCryptVersion)' == ''"
+           Text="Set IdentityModelSymCryptVersion to the actual released Wilson package before production adoption. Local validation requires an explicit prerelease version and feed." />
+    <Error Condition="$([System.String]::Copy('$(IdentityModelSymCryptVersion)').Contains('-symcrypt-validation.')) and '$(SymCryptNonShippingValidation)' != 'true'"
+           Text="A local Wilson validation package is not a released dependency. Set SymCryptNonShippingValidation=true only for local validation." />
+  </Target>
+  <Target Name="RejectShippingValidationPackage" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(IdentityModelSymCryptVersion)' == ''"
+           Text="Packing requires an explicit released Wilson dependency, or an explicitly nonshipping local validation dependency." />
+    <Error Condition="$([System.String]::Copy('$(IdentityModelSymCryptVersion)').Contains('-symcrypt-validation.')) and '$(SymCryptNonShippingValidation)' != 'true'"
+           Text="A local Wilson validation package must not enter a production MSAL package, including --no-build packing." />
+    <Error Condition="'$(SymCryptNonShippingValidation)' == 'true' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(PackageVersion)', '^\d+\.\d+\.\d+-mldsa-validation\.[0-9A-Za-z.-]+$'))"
+           Text="Nonshipping Wilson integration must not produce a production MSAL package." />
+  </Target>
 </Project>
