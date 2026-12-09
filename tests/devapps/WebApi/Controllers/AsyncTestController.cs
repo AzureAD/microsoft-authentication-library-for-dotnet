@@ -19,11 +19,13 @@ namespace WebApi.Controllers
 
         static AsyncTestController()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             s_app = ConfidentialClientApplicationBuilder
                     .Create("clientId")
                     .WithAuthority("https://login.microsoftonline.com/tenantId")
                     .WithHttpClientFactory(s_mockHttpClientFactory)
                     .WithClientSecret("secret")
+#pragma warning restore CS0618
                     .Build();
         }
 

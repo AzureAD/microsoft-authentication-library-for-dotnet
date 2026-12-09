@@ -65,9 +65,11 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.OAuth2Tests
             using (MockHttpAndServiceBundle harness = base.CreateTestHarness())
             {
                 Trace.WriteLine("1. Setup an app with a token cache with one AT");
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                            .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                                                            .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                            .WithHttpManager(harness.HttpManager)
                                                            .BuildConcrete();
 

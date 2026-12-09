@@ -72,9 +72,11 @@ namespace Microsoft.Identity.Test.Unit
         [TestMethod]
         public async Task MtlsPopWithoutCertificateAsync()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                             .Create(TestConstants.ClientId)
                             .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                             .Build();
 
             // Set WithMtlsProofOfPossession on the request without a certificate

@@ -171,8 +171,10 @@ namespace Microsoft.Identity.Test.Unit.Throttling
             using (var httpManagerAndBundle = new MockHttpAndServiceBundle())
             {
                 var httpManager = httpManagerAndBundle.HttpManager;
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -210,8 +212,10 @@ namespace Microsoft.Identity.Test.Unit.Throttling
             using (var httpManagerAndBundle = new MockHttpAndServiceBundle())
             {
                 var httpManager = httpManagerAndBundle.HttpManager;
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 

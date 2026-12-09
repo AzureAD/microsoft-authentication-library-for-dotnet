@@ -47,10 +47,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 //Act
                 //Create application
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var confidentialApp = ConfidentialClientApplicationBuilder
                             .Create(_clientId)
                             .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                             .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                             .WithHttpManager(httpManager)
                             .WithExperimentalFeatures(enableExperimentalFeatures)
                             .BuildConcrete();
@@ -139,10 +141,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 //Act
                 //Create application
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var confidentialApp = ConfidentialClientApplicationBuilder
                             .Create(clientId)
                             .WithAuthority("https://login.microsoftonline.com/", tenantId)
                             .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                             .WithHttpManager(httpManager)
                             .BuildConcrete();
 
@@ -252,10 +256,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddInstanceDiscoveryMockHandler();
                 httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var confidentialApp = ConfidentialClientApplicationBuilder
                             .Create(_clientId)
                             .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                             .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                             .WithHttpManager(httpManager)
                             .BuildConcrete();
 
@@ -313,9 +319,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             // Arrange
             using var httpManager = new MockHttpManager();
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                 .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                 .WithHttpManager(httpManager)
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
@@ -356,9 +364,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             // Arrange
             using var httpManager = new MockHttpManager();
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                 .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                 .WithHttpManager(httpManager)
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
@@ -403,9 +413,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             // Arrange
             using var httpManager = new MockHttpManager();
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                 .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                 .WithHttpManager(httpManager)
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
@@ -447,8 +459,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         public void ExtraBodyParameters_ConflictingSources_CannotBeHiddenByPartitionOverride(bool queryCollision)
         {
             // Arrange
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
             var builder = app.AcquireTokenForClient(new[] { _scope })
@@ -479,8 +493,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         public void ExtraBodyParameters_DuplicateBodyKey_Throws(bool synchronous)
         {
             // Arrange
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
             var builder = app.AcquireTokenForClient(new[] { _scope });
@@ -511,10 +527,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 // Arrange
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var confidentialApp = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                     .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(enableExperimentalFeatures)
                     .BuildConcrete();
@@ -585,10 +603,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 // Arrange
                 httpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var confidentialApp = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                     .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -621,10 +641,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                         { "optional_parameter", string.Empty }
                     });
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var confidentialApp = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                     .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -649,10 +671,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 // Arrange
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var confidentialApp1 = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                     .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -682,10 +706,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 byte[] serializedCache = ((ITokenCacheSerializer)confidentialApp1.AppTokenCache).SerializeMsalV3();
 
                 // Create app 2 and deserialize the cache state into it
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var confidentialApp2 = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
                     .WithClientSecret("ClientSecret")
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();

@@ -53,9 +53,11 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
                 AddMockHandlerAadSuccess(httpManager);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithAzureRegion("eastus1")
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
@@ -266,9 +268,11 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
         private ConfidentialClientApplication BuildCCA(IHttpManager httpManager)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             return ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
@@ -323,9 +327,11 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             const string clientIdInFile = "1d18b3b0-251b-4714-a02a-9956cec86c2d";
             const string tokenCacheFile = "MultiTenantOBOTokenCache.json";
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var ccaBuilder = ConfidentialClientApplicationBuilder
                 .Create(clientIdInFile)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .WithHttpManager(httpManager);
 
             if (authority != null)

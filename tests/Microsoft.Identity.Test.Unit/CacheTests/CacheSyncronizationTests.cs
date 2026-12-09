@@ -33,8 +33,10 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 httpManager.AddInstanceDiscoveryMockHandler();
 
                 ConfidentialClientApplication app =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithAuthority(TestConstants.AuthorityUtidTenant)
                                                               .WithCacheSynchronization(useCacheSyncronization)
                                                               .WithHttpManager(httpManager)

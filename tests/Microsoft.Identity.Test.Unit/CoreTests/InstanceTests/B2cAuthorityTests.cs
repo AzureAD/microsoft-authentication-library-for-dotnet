@@ -93,15 +93,19 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         public void MalformedAuthority_ThrowsException(string malformedAuthority)
         {
             Assert.Throws<ArgumentException>(() =>
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithB2CAuthority(malformedAuthority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build());
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .Build();
 
             Assert.Throws<ArgumentException>(() =>

@@ -26,9 +26,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 var httpManager = harness.HttpManager;
                 httpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithHttpManager(httpManager)
                                                               // this will fail if cache partitioning rules are broken (but not when cache serialization is also used)
                                                               .WithCachePartitioningAsserts(harness.ServiceBundle.PlatformProxy)

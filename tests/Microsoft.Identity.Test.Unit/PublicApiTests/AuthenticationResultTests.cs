@@ -146,9 +146,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var harness = CreateTestHarness())
             {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                   .WithRedirectUri(TestConstants.RedirectUri)
                   .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                   .WithHttpManager(harness.HttpManager)
                   .BuildConcrete();
 

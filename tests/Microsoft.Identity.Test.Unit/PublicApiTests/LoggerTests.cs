@@ -270,9 +270,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 TestIdentityLogger testLogger = new TestIdentityLogger();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret("secret")
+#pragma warning restore CS0618
                     .WithLogging(testLogger, false)
                     .WithLogging((_, _, _) => { Assert.Fail("MSAL should not use the logging callback"); })
                     .WithHttpManager(httpManager)
@@ -303,9 +305,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 TestIdentityLogger testLogger = new TestIdentityLogger();
                 StringBuilder stringBuilder;
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var appBuilder = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret("secret")
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager);
 
                 if (useCallback)
@@ -351,9 +355,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [TestMethod]
         public async Task NullExternalMsalLoggerTestAsync()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .WithExperimentalFeatures()
                 .BuildConcrete();
 
@@ -378,9 +384,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 TestIdentityLogger testLogger = new TestIdentityLogger();
                 StringBuilder stringBuilder;
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var appBuilder = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret("secret")
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager);
 
                     stringBuilder = testLogger.StringBuilder;

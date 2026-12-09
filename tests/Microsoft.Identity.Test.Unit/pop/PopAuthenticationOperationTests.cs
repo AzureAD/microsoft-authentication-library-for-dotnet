@@ -121,9 +121,11 @@ namespace Microsoft.Identity.Test.Unit.Pop
                 PoPAuthenticationConfiguration popConfig = new PoPAuthenticationConfiguration(new Uri("https://www.contoso.com/path1/path2?queryParam1=a&queryParam2=b"));
                 popConfig.HttpMethod = HttpMethod.Get;
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                 .WithHttpManager(harness.HttpManager)
                                 .WithClientSecret("some-secret")
+#pragma warning restore CS0618
                                 .WithExperimentalFeatures(true)
                                 .BuildConcrete();
 

@@ -120,9 +120,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 // Create a confidential client application with a default extra query parameter
                 // Using the new tuple-based API, specifying that app_param should be included in the cache key
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                         .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                         .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                         .WithExtraQueryParameters(new Dictionary<string, (string value, bool includeInCacheKey)>
                                                         {
                                                     { "app_param", ("app_value", true) }
@@ -292,9 +294,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 // Setup app without extra query parameters
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                         .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                         .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                         .WithHttpManager(httpManager)
                                                         .BuildConcrete();
 
@@ -351,9 +355,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 // Step 1: Create app without extra query parameters
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                         .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                         .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                         .WithHttpManager(httpManager)
                                                         .BuildConcrete();
 

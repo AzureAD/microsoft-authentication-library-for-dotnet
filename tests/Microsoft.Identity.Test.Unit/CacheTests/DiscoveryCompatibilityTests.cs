@@ -239,9 +239,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
         private static ConfidentialClientApplication CreateApplication(MockHttpManager http)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             return ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority("https://login.microsoftonline.com/" + TestConstants.Utid)
                 .WithClientSecret("synthetic-not-a-credential")
+#pragma warning restore CS0618
                 .WithInstanceDiscovery(false)
                 .WithLegacyCacheCompatibility(false)
                 .WithHttpManager(http)

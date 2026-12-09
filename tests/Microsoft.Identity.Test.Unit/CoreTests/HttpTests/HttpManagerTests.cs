@@ -733,11 +733,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.HttpTests
                 }
                 Guid correlationId = Guid.NewGuid();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                             .Create(TestConstants.ClientId)
                             .WithAuthority(TestConstants.AuthorityTestTenant)
                             .WithHttpManager(httpManager)
                             .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                             .Build();
 
                 var userAssertion = new UserAssertion(TestConstants.DefaultAccessToken);

@@ -51,11 +51,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         {
             using (var httpManager = new MockHttpManager())
             {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithAuthority(authority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
                 Assert.AreEqual(authority, app.Authority);
@@ -89,11 +91,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         {
             using (var httpManager = new MockHttpManager())
             {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithAuthority(TestConstants.DstsAuthorityTenantless, TestConstants.TenantId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
                 Assert.AreEqual(TestConstants.DstsAuthorityTenanted, app.Authority);
@@ -117,10 +121,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         [TestMethod]
         public void DstsAuthorityFlags()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                .Create(TestConstants.ClientId)
                .WithAuthority(TestConstants.DstsAuthorityTenanted)
                .WithClientSecret("secret")
+#pragma warning restore CS0618
                .Build();
 
             Assert.AreEqual(AuthorityType.Dsts, (app.AppConfig as ApplicationConfiguration).Authority.AuthorityInfo.AuthorityType);
@@ -134,10 +140,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         [TestMethod]
         public void DstsAuthority_WithTenantId_Success()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.DstsAuthorityTenanted)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .Build();
 
             Assert.AreEqual(TestConstants.DstsAuthorityTenanted, app.Authority);

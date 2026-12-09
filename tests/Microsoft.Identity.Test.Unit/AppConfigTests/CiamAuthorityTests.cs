@@ -148,9 +148,11 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
 
             static async Task TestRequestAuthorityAsync(MockHttpAndServiceBundle harness, string appAuthority, string requestAuthority, string expectedEndpoint)
             {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(Guid.NewGuid().ToString())
                                                                     .WithAuthority(appAuthority)
                                                                     .WithClientSecret("secret")
+#pragma warning restore CS0618
                                                                     .WithHttpManager(harness.HttpManager)
                                                                     .Build();
 
@@ -181,9 +183,11 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
 
             using (var harness = base.CreateTestHarness())
             {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(Guid.NewGuid().ToString())
                                                                    .WithAuthority(appAuthority)
                                                                    .WithClientSecret("secret")
+#pragma warning restore CS0618
                                                                    .WithHttpManager(harness.HttpManager)
                                                                    .Build();
 

@@ -236,9 +236,11 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             Task<bool> onMsalServiceFailureCallback(AssertionRequestOptions options, ExecutionResult result) => Task.FromResult(false);
 
             // Act
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .OnMsalServiceFailure(onMsalServiceFailureCallback)
                 .BuildConcrete();
 
@@ -251,9 +253,11 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         {
             // Act & Assert
             var ex = Assert.Throws<ArgumentNullException>(() =>
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .OnMsalServiceFailure(null)
                     .Build());
 
@@ -271,9 +275,11 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             Task onSuccessCallback(AssertionRequestOptions options, ExecutionResult result) => Task.CompletedTask;
 
             // Act
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .OnCompletion(onSuccessCallback)
                 .BuildConcrete();
 
@@ -286,9 +292,11 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         {
             // Act & Assert
             var ex = Assert.Throws<ArgumentNullException>(() =>
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .OnCompletion(null)
                     .Build());
 

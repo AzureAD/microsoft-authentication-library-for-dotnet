@@ -21,8 +21,10 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         public void OptionsAndExternalCacheAreExclusive()
         {
             var app =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
                                                               .Build();
 
@@ -30,8 +32,10 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             AssertExclusivity(app.AppTokenCache);
 
             var app2 =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                      ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                                .WithClientSecret(TestConstants.ClientSecret)                                                               
+#pragma warning restore CS0618
                                                                .Build();
             app2.AppTokenCache.SetCacheOptions(CacheOptions.EnableSharedCacheOptions);
             app2.UserTokenCache.SetCacheOptions(CacheOptions.EnableSharedCacheOptions);
@@ -40,8 +44,10 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             AssertExclusivity(app2.UserTokenCache);
 
             var app3 =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                      ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                                .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                                .Build();
             app3.UserTokenCache.SetAfterAccess((_) => { });
             app3.AppTokenCache.SetBeforeAccess((_) => { });
@@ -77,23 +83,29 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 httpManager.AddInstanceDiscoveryMockHandler();
 
                 ConfidentialClientApplication app1 =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                         .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                         .WithHttpManager(httpManager)
                                                         .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
                                                         .BuildConcrete();
 
                 ConfidentialClientApplication app2 =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                    ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                        .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                        .WithHttpManager(httpManager)
                                                        .BuildConcrete();
 
                 app2.AppTokenCache.SetCacheOptions(new CacheOptions(true));
 
                 ConfidentialClientApplication app_withoutStaticCache =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                   ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                       .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                       .WithHttpManager(httpManager)
                                                       .BuildConcrete();
 
@@ -107,8 +119,10 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 await ClientCredsAcquireAndAssertTokenSourceAsync(app2, "S2", TokenSource.Cache, 2).ConfigureAwait(false);
 
                 ConfidentialClientApplication app3 =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                      ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                          .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                          .WithHttpManager(httpManager)
                                                          .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
                                                          .BuildConcrete();
@@ -225,9 +239,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityCommonTenant);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithRedirectUri(TestConstants.RedirectUri)
                     .WithHttpManager(harness.HttpManager)
                     .BuildConcrete();
@@ -277,9 +293,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
                     .BuildConcrete();
@@ -324,9 +342,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityCommonTenant);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithRedirectUri(TestConstants.RedirectUri)
                     .WithHttpManager(harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -373,9 +393,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             };
 
             var ex = AssertException.Throws<MsalClientException>(
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 () => ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithCacheOptions(conflictingOptions)
                     .Build());
 
@@ -394,9 +416,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -456,9 +480,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -497,9 +523,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -549,9 +577,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [TestMethod]
         public async Task DisableInternalCacheOptions_AcquireTokenSilent_CcaVariant_ThrowsWithCorrectError_Async()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
                 .Build();
 

@@ -27,9 +27,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             const string cachePartitionKey = "partition_key";
             const string cachePartitionValue = "partition_value";
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .BuildConcrete();
 
             var builder = app.AcquireTokenForClient(TestConstants.s_scope)
@@ -57,9 +59,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 const string cachePartitionKey = "partition_key";
                 const string cachePartitionValue = "partition_value";
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -86,9 +90,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         public void WithCachePartitionKey_ThrowsOnNullOrEmptyKey()
         {
             // Arrange
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .BuildConcrete();
 
             var builder = app.AcquireTokenForClient(TestConstants.s_scope);
@@ -106,9 +112,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         public void WithCachePartitionKey_ThrowsOnNullValue()
         {
             // Arrange
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .BuildConcrete();
 
             var builder = app.AcquireTokenForClient(TestConstants.s_scope);
@@ -124,9 +132,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         public void WithCachePartitionKey_PartitionRefreshToken_StickyAcrossChainedCalls()
         {
             // Arrange
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .BuildConcrete();
 
             // Act: first call enables RT partition, second call adds another key without it

@@ -100,6 +100,7 @@ MSAL.NET became Generally Available with MSAL.NET 3.0.8. Since MSAL.NET moved to
 - Guides, tutorials, and detailed walkthroughs are available [on Microsoft Learn](https://learn.microsoft.com/entra/msal/dotnet/getting-started/choosing-msal-dotnet).
 - API documentation is available [on Microsoft Learn](https://learn.microsoft.com/dotnet/api/microsoft.identity.client)
 - Code samples are available from our [Samples](https://aka.ms/aaddevsamplesv2) page.
+- For confidential clients, prefer certificates or supported federated credentials. See [client-secret migration examples and compatibility guidance](docs/client-secret-migration.md), including configuration-file consumers that do not receive compiler warnings.
 
 ## Where do I file issues
 

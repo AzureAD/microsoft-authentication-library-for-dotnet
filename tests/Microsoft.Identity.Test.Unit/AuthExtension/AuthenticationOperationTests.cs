@@ -26,8 +26,10 @@ namespace Microsoft.Identity.Test.Unit
             using (var httpManager = new MockHttpManager())
             {
                 ConfidentialClientApplication app =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -74,8 +76,10 @@ namespace Microsoft.Identity.Test.Unit
             using (var httpManager = new MockHttpManager())
             {
                 ConfidentialClientApplication app =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -153,8 +157,10 @@ namespace Microsoft.Identity.Test.Unit
             using (var httpManager = new MockHttpManager())
             {
                 ConfidentialClientApplication app =
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 

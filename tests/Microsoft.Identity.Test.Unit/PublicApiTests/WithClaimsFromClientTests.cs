@@ -39,10 +39,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             // Arrange — experimental features intentionally NOT enabled: the null/whitespace
             // guard must return before the experimental-feature gate is evaluated.
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .BuildConcrete();
 
             // Act — should not throw
@@ -60,10 +62,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         public void WithClaimsFromClient_SetsClientClaimsOnCommonParameters()
         {
             // Arrange
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
 
@@ -85,10 +89,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             // WithClaimsFromClient must NOT touch CommonParameters.Claims — doing so would
             // incorrectly bypass the token cache (Claims is the server-issued bypass signal).
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
 
@@ -113,10 +119,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 harness.HttpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -152,10 +160,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 harness.HttpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -194,10 +204,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 harness.HttpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -241,10 +253,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 harness.HttpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -283,10 +297,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 harness.HttpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -328,10 +344,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 harness.HttpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();

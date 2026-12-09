@@ -948,9 +948,11 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
         private ConfidentialClientApplication BuildCCA(IHttpManager httpManager, LogCallback logCallback = null)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var builder = ConfidentialClientApplicationBuilder
                             .Create(TestConstants.ClientId)
                             .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                             .WithAuthority(TestConstants.AuthorityCommonTenant)
                             .WithHttpManager(httpManager);
             if (logCallback != null)

@@ -382,9 +382,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
         private static ConfidentialClientApplication SetupCca(MockHttpAndServiceBundle harness, LogCallback logCallback = null)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                           .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                                                           .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                           .WithHttpManager(harness.HttpManager)
                                                           .WithLogging(logCallback)
                                                           .BuildConcrete();
@@ -545,9 +547,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (MockHttpAndServiceBundle harness = base.CreateTestHarness())
             {
                 ExecutionResult capturedResult = null;
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(harness.HttpManager)
                     .OnBackgroundTokenRefreshCompleted(r => { capturedResult = r; return Task.CompletedTask; })
                     .BuildConcrete();
@@ -582,9 +586,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (MockHttpAndServiceBundle harness = base.CreateTestHarness())
             {
                 ExecutionResult capturedResult = null;
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(harness.HttpManager)
                     .OnBackgroundTokenRefreshCompleted(r => { capturedResult = r; return Task.CompletedTask; })
                     .BuildConcrete();
@@ -616,9 +622,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using MockHttpAndServiceBundle harness = CreateTestHarness();
             harness.HttpManager.AddInstanceDiscoveryMockHandler();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .WithHttpManager(harness.HttpManager)
                 .WithLogging(LocalLogCallback)
                 .OnBackgroundTokenRefreshCompleted(r => { capturedResult = r; return Task.CompletedTask; })

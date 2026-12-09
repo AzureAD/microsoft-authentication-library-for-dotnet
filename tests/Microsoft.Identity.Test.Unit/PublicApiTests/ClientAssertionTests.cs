@@ -414,8 +414,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             http.AddInstanceDiscoveryMockHandler();
 
             var handler = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                        .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                        .WithHttpManager(http)
                        .WithClientAssertion(BearerDelegate())
                        .BuildConcrete();
@@ -507,8 +509,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
                 bool checkedCaps = false;
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                           .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                           .WithClientCapabilities(TestConstants.s_clientCapabilities)
                           .WithHttpManager(http)
                           .WithClientAssertion((opts, ct) =>
@@ -535,8 +539,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [TestMethod]
         public async Task ClientAssertion_EmptyJwt_ThrowsAsync()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                       .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                       .WithClientAssertion((o, c) =>
                           Task.FromResult(new ClientSignedAssertion { Assertion = string.Empty }))
                       .BuildConcrete();
@@ -574,8 +580,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using var cts = new CancellationTokenSource();
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                       .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                       .WithClientAssertion((o, ct) =>
                       {
                           Assert.AreEqual(cts.Token, ct);
@@ -682,8 +690,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     };
 
                 // ─────────── Build the app ───────────
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                            .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                            .WithClientAssertion(popDelegate)
                            .WithAuthority($"https://login.microsoftonline.com/123456-1234-2345-1234561234")
                            .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
@@ -714,8 +724,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [TestMethod]
         public async Task WithMtlsPop_AfterBearerDelegate_Throws()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                        .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                       .WithClientAssertion(BearerDelegate())
                       .BuildConcrete();
 
@@ -737,8 +749,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             int callCount = 0;
             http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(); // first call => network
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                       .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                       .WithHttpManager(http)
                       .WithClientAssertion((o, c) =>
                       {
@@ -919,8 +933,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                             TokenBindingCertificate = currentCert
                         });
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                         .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                         .WithClientAssertion(provider)
                         .WithAuthority(new Uri($"https://login.microsoftonline.com/{tenantId}"), validateAuthority: false)
                         .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
@@ -980,8 +996,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                             TokenBindingCertificate = cert
                         });
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                         .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                         .WithClientAssertion(provider)
                         .WithAuthority(new Uri($"https://login.microsoftonline.com/{tenantId}"), validateAuthority: false)
                         .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
@@ -1017,8 +1035,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         public void ClientAssertion_CredentialTypesAndCapabilities_AreCorrect()
         {
             // Old overloads (returning string) should NOT be cert-capable and should NOT implement IClientSignedAssertionProvider
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app1 = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .WithClientAssertion((AssertionRequestOptions o) => Task.FromResult("jwt"))
                 .BuildConcrete();
 
@@ -1031,8 +1051,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 "String assertion credential must NOT be signed-assertion capable (cannot return TokenBindingCertificate).");
 
             // New overload (returning ClientSignedAssertion) SHOULD be cert-capable and implement IClientSignedAssertionProvider
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app2 = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .WithClientAssertion((AssertionRequestOptions o, CancellationToken ct) =>
                     Task.FromResult(new ClientSignedAssertion { Assertion = "jwt", TokenBindingCertificate = null }))
                 .BuildConcrete();

@@ -58,10 +58,12 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         [DataRow(TestConstants.ADFSAuthority)]
         public void WithTenantIdAtRequestLevel_Noop_AdfsGeneric(string inputAuthority)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                .Create(TestConstants.ClientId)
                .WithAuthority(inputAuthority)
                .WithClientSecret("secret")
+#pragma warning restore CS0618
                .Build();
 
             var parameterBuilder = app
@@ -83,10 +85,12 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         [DataRow(TestConstants.CiamAuthorityWithGuid)]
         public void WithTenantIdAtRequestLevel_NonAad(string inputAuthority)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                .Create(TestConstants.ClientId)
                .WithAuthority(inputAuthority)
                .WithClientSecret("secret")
+#pragma warning restore CS0618
                .Build();
 
             var parameterBuilder = app
@@ -179,10 +183,12 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         [TestMethod]
         public void WithTenantId_B2C()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
             .Create(TestConstants.ClientId)
             .WithAuthority(TestConstants.B2CAuthority)
             .WithClientSecret("secret")
+#pragma warning restore CS0618
             .Build();
 
             var parameterBuilder = app
@@ -206,10 +212,12 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         {
             // Ignore authorityValue, it's just that we don't need to create another TestData method
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .Build();
 
             var parameterBuilder = app
@@ -227,10 +235,12 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         [DynamicData(nameof(TestData.GetAuthorityWithExpectedTenantId), typeof(TestData))]
         public void AADWithTenantIdFromAuthority_Success(Uri authorityValue, string expectedTenantId)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .Build();
 
             var parameterBuilder = app
@@ -250,19 +260,23 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         {
             // Tenant and authority modifiers
             Assert.Throws<ArgumentException>(() =>
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithTenantId(tenantId)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build());
 
             // Tenant only modifier
             Assert.Throws<ArgumentException>(() =>
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithTenantId(tenantId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build());
         }
 
@@ -270,9 +284,11 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         [DataRow("malformed tenant")]
         public void WithTenantId_RequestLevel_MalformedTenant_ThrowsException(string tenantId)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
             // Tenant and authority modifiers
@@ -285,9 +301,11 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         [DataRow(null)]
         public void WithTenantIdFromAuthority_NullUriAuthority_ThrowsException(Uri authorityValue)
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .Build();
 
             Assert.Throws<ArgumentNullException>(() =>
@@ -299,9 +317,11 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         public void WithTenantIdFromAuthority_MalformedTenant_ThrowsException()
         {
             var invalidAuthorityUri = new Uri("https://login.microsoftonline.com/invalid tenant/");
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .Build();
 
             Assert.Throws<ArgumentException>(() =>
@@ -448,10 +468,12 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         {
             string tenantId = "tenant";
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(authorityHost, tenantId)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .BuildConcrete();
 
             Assert.IsInstanceOfType(app.ServiceBundle.Config.Authority, authorityTypeInstance);

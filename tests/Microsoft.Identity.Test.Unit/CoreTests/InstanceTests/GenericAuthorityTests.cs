@@ -32,11 +32,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             using (var httpManager = new MockHttpManager())
             {
                 string authority = "https://demo.duendesoftware.com";
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
                 httpManager.AddMockHandler(
@@ -81,10 +83,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 string authority = "https://demo.duendesoftware.com";
                 var requestedScopes = new[] { "all:catchreport", "email" };
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithRedirectUri("http://some_redirect_uri")
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithLegacyCacheCompatibility(false)
                     .WithOidcAuthority(authority)
@@ -134,10 +138,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
 
                 var requestedScopes = new[] { "all:catchreport", "email" };
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithRedirectUri("http://some_redirect_uri")
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithLegacyCacheCompatibility(false)
                     .WithOidcAuthority(AuthorityWithQP)
@@ -189,10 +195,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 string authority = "https://demo.duendesoftware.com";
                 var requestedScopes = new[] { "all:catchreport", "email" };
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithRedirectUri("http://some_redirect_uri")
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .WithHttpManager(httpManager)
                     .WithLegacyCacheCompatibility(false)
                     .WithOidcAuthority(authority)
@@ -264,10 +272,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         {
             // Tenant and authority modifiers
             Assert.Throws<ArgumentException>(() =>
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithOidcAuthority(malformedAuthority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build());
         }
 
@@ -279,11 +289,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             using (var httpManager = new MockHttpManager())
             {
                 string authority = "https://demo.duendesoftware.com";
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
                 string oidcEndpoint = authority + @"/" + Constants.WellKnownOpenIdConfigurationPath;
@@ -340,11 +352,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             using (var httpManager = new MockHttpManager())
             {
                 string authority = TestConstants.CiamCUDAuthorityMalformed;
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
                 httpManager.AddMockHandler(
@@ -391,11 +405,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 string authority = $"https://{microsoftHost}/organizations/2.0/";
                 string issuerWithDifferentPath = $"https://{microsoftHost}/someTenant/2.0/";
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
                 // Create OIDC document with a Microsoft host and an issuer that has matching host but different path
@@ -437,11 +453,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             {
                 string wrongIssuer = "https://wrong.issuer.com";
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(TestConstants.GenericAuthority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
                 // Create OIDC document with non-matching issuer
@@ -493,12 +511,14 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             // Arrange
             using (var httpManager = new MockHttpManager())
             {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var builder = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
                     .WithRedirectUri(TestConstants.RedirectUri)
                     .WithClientSecret(TestConstants.ClientSecret);
+#pragma warning restore CS0618
 
                 if (useCustomInstanceMetadata)
                 {
@@ -575,11 +595,13 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             using (var httpManager = new MockHttpManager(disableInternalRetries: true))
             using (var cancellation = new CancellationTokenSource())
             {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(TestConstants.GenericAuthority)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
                 string discoveryEndpoint = TestConstants.GenericAuthority + "/" + Constants.WellKnownOpenIdConfigurationPath;
                 var failedDiscovery = CreateOidcHttpHandler(discoveryEndpoint);

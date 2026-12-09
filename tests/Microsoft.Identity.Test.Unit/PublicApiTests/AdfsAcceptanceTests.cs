@@ -79,11 +79,13 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     builder.WithAdfsAuthority(authority, false) :
                     builder.WithAuthority(authority, false);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = builder
                     .WithRedirectUri("http://localhost")
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                     .Build();
 
                 AddAdfsWithTenantIdMockHandler(httpManager);
