@@ -39,7 +39,6 @@ internal static class LiveValidation
         public string Thumbprint { get; set; }
         public string Commit { get; set; }
         public string PackageSha256 { get; set; }
-        public string ExpectedBackend { get; set; }
     }
 
     internal static async Task<int> RunAsync(string configurationPath, string reportPath)
@@ -62,13 +61,10 @@ internal static class LiveValidation
             ["load"] = "NOT RUN",
             ["access"] = "NOT RUN",
             ["nativeSigning"] = "NOT RUN",
-            ["symCryptSigning"] = "NOT RUN",
             ["backend"] = "NOT RUN",
             ["assertionVerification"] = "NOT RUN",
             ["liveEsts"] = "NOT RUN",
             ["cache"] = "NOT RUN",
-            ["verifiedFallback"] = "NOT RUN",
-            ["naturalFallback"] = "NOT RUN"
         };
         string stage = "configuration";
         string api = "Read and validate live configuration";
@@ -117,11 +113,10 @@ internal static class LiveValidation
                     report["keyImplementation"] = key.GetType().FullName;
                     if (key is MLDsaCng cng)
                     {
-                        api = "MLDsaCng.GetKey / CngKey.Provider / CngKey.ExportPolicy";
+                        api = "MLDsaCng.GetKey / CngKey.Provider";
                         using (CngKey providerKey = cng.GetKey())
                         {
                             report["provider"] = providerKey.Provider.Provider;
-                            report["exportPolicy"] = providerKey.ExportPolicy.ToString();
                         }
                     }
                 }
@@ -155,18 +150,13 @@ internal static class LiveValidation
                         .WithCertificate(certificate)
                         .WithLogging((_, message, pii) =>
                         {
-                            if (pii) { return; }
-                            string backend = message.Contains("ML-DSA signing backend=Native;") ? "Native" :
-                                message.Contains("ML-DSA signing backend=SymCrypt;") ? "SymCrypt" : null;
-                            if (backend is null) { return; }
-                            signingEvents.Add(backend);
-                            report["backend"] = backend;
-                            report[backend == "Native" ? "nativeSigning" : "symCryptSigning"] =
-                                message.Contains("; outcome=success;") ? "PASS" : "FAIL";
-                            if (backend == "SymCrypt") { report["nativeSigning"] = "FAIL"; }
-                            Match error = Regex.Match(message, @"nativeHResult=(0x[0-9A-F]{8})");
-                            if (error.Success && backend == "SymCrypt")
-                            { report["nativeCapabilityError"] = error.Groups[1].Value; }
+                            if (pii)
+                            { return; }
+                            if (message.IndexOf("ML-DSA signing backend=Native;", StringComparison.Ordinal) < 0)
+                            { return; }
+                            signingEvents.Add("Native");
+                            report["backend"] = "Native";
+                            report["nativeSigning"] = message.IndexOf("; outcome=success;", StringComparison.Ordinal) >= 0 ? "PASS" : "FAIL";
                         }, LogLevel.Info, enablePiiLogging: false)
                         .WithHttpClientFactory(transport)
                         .Build();
@@ -179,16 +169,13 @@ internal static class LiveValidation
                         .ExecuteAsync(cancellation.Token).ConfigureAwait(false);
                     if (transport.TokenExchanges == 0 ||
                         first.AuthenticationResultMetadata.TokenSource != TokenSource.IdentityProvider ||
-                        string.IsNullOrEmpty(first.AccessToken) || !Equals(report["assertionVerification"], "PASS"))
+                        string.IsNullOrEmpty(first.AccessToken) || !Equals(report["assertionVerification"], "PASS") ||
+                        !Equals(report["backend"], "Native") || !Equals(report["nativeSigning"], "PASS") ||
+                        signingEvents.Count != 1)
                     {
                         throw new InvalidOperationException("A verified, real token-endpoint exchange was required.");
                     }
                     report["liveEsts"] = "PASS";
-                    if (configuration.ExpectedBackend is not null &&
-                        !Equals(report["backend"], configuration.ExpectedBackend))
-                    {
-                        throw new InvalidOperationException("The designated live signing backend was not selected.");
-                    }
                     stage = "cache";
                     api = "Subsequent AcquireTokenForClient.ExecuteAsync";
                     int exchanges = transport.TokenExchanges;
@@ -210,10 +197,6 @@ internal static class LiveValidation
         {
             report[stage] = "FAIL";
             report["failedApi"] = api;
-            if (exception is TargetInvocationException reflectionError && reflectionError.InnerException is not null)
-            {
-                exception = reflectionError.InnerException;
-            }
             // Exception messages and service bodies can contain assertions or other credentials.
             report["errorType"] = exception.GetType().FullName;
             report["hresult"] = "0x" + exception.HResult.ToString("X8");
@@ -373,35 +356,17 @@ internal static class LiveValidation
                 bool verified;
                 if (Equals(_report["backend"], "Native"))
                 {
-                    verified = SymCryptSignatureVerifier.Verify(_certificate, input, signature);
-#if NET462
-                    _report["verifier"] = "Native public-key verification (net462)";
-#else
-                    _report["verifier"] = "Independent SymCrypt public-key verification";
-#endif
-                }
-                else if (Equals(_report["backend"], "SymCrypt"))
-                {
                     using (MLDsa publicKey = _certificate.GetMLDsaPublicKey())
                     {
                         verified = publicKey is not null && publicKey.VerifyData(input, signature);
                     }
-                    _report["verifier"] = "Independent native public-key verification";
+                    _report["verifier"] = "Native ML-DSA public-key verification";
                 }
                 else
                 { throw new InvalidOperationException("No actual signing backend was observed."); }
                 if (!verified)
                 { throw new CryptographicException("Outgoing assertion verification failed."); }
                 _report["assertionVerification"] = "PASS";
-                if (Equals(_report["backend"], "SymCrypt") &&
-                    _report.ContainsKey("nativeCapabilityError"))
-                {
-                    _report["verifiedFallback"] = "PASS";
-                    if (!_report.ContainsKey("injectedCapabilityFailure"))
-                    {
-                        _report["naturalFallback"] = "PASS";
-                    }
-                }
                 TokenExchanges++;
                 _report["tokenExchanges"] = TokenExchanges;
                 _setStage("liveEsts", "HttpClientHandler.SendAsync (token endpoint)");
@@ -432,7 +397,6 @@ internal static class LiveValidation
             if (current is System.ComponentModel.Win32Exception win32) { error["win32Error"] = win32.NativeErrorCode; }
             if (current.InnerException is System.ComponentModel.Win32Exception innerWin32) { error["win32Error"] = innerWin32.NativeErrorCode; }
             if (current is MsalException msal) { error["msalErrorCode"] = SafeIdentifier(msal.ErrorCode); }
-            if (current.Data["SymCryptNativeError"] is uint nativeError) { error["symCryptError"] = "0x" + nativeError.ToString("X8"); }
             errors.Add(error);
             IEnumerable<Exception> children = current is AggregateException aggregate ? aggregate.InnerExceptions :
                 current.InnerException is null ? Array.Empty<Exception>() : new[] { current.InnerException };

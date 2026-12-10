@@ -18,7 +18,7 @@ if (-not $OpenSsl -and $Layer -eq 'Integration') {
 }
 $saved = @{}
 $liveConfig = $null
-foreach ($name in @('MSAL_MLDSA_WORK', 'MSAL_MLDSA_REPOSITORY', 'MSAL_MLDSA_OPENSSL', 'MSAL_MLDSA_LIVE_CONFIG', 'MSAL_MLDSA_E2E_ALGORITHM')) {
+foreach ($name in @('MSAL_MLDSA_WORK', 'MSAL_MLDSA_REPOSITORY', 'MSAL_MLDSA_OPENSSL', 'MSAL_MLDSA_LIVE_CONFIG', 'MSAL_MLDSA_E2E_ALGORITHM', 'MSAL_REQUIRE_NATIVE_MLDSA')) {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 try {
@@ -32,15 +32,13 @@ try {
         if (-not $pfx -and -not $thumbprint) { throw 'Required E2E needs the configured secure file or existing store credential.' }
         $manifest = Get-Content "$ArtifactDirectory\package-evidence.json" -Raw | ConvertFrom-Json
         $liveConfig = Join-Path ([IO.Path]::GetTempPath()) ("mldsa-live-" + [guid]::NewGuid().ToString('N') + '.json')
-        $backend = if ($env:MLDSA_EXPECTED_BACKEND -and -not $env:MLDSA_EXPECTED_BACKEND.StartsWith('$(')) { $env:MLDSA_EXPECTED_BACKEND } else { $null }
-        if ($backend -and $backend -notin 'Native','SymCrypt') { throw 'Expected backend must be Native or SymCrypt.' }
         @{
             Algorithm = $env:MLDSA_ALGORITHM; Authority = $env:MLDSA_AUTHORITY
             ClientId = $env:MLDSA_CLIENT_ID; Scopes = @($env:MLDSA_SCOPE)
             CredentialId = 'configured-live-credential'; SendX5C = $env:MLDSA_X5C -eq 'true'
             PfxPath = $pfx; Thumbprint = $thumbprint; StoreLocation = 'LocalMachine'
             PasswordEnvironmentVariable = 'MSAL_MLDSA_LIVE_PASSWORD'; LoadingFlags = 'EphemeralKeySet'
-            Commit = $manifest.commit; PackageSha256 = $manifest.sha256; ExpectedBackend = $backend
+            Commit = $manifest.commit; PackageSha256 = $manifest.sha256
         } | ConvertTo-Json | Set-Content $liveConfig
         $env:MSAL_MLDSA_LIVE_CONFIG = $liveConfig
         $env:MSAL_MLDSA_E2E_ALGORITHM = $env:MLDSA_ALGORITHM
@@ -48,11 +46,10 @@ try {
     $env:MSAL_MLDSA_WORK = $output
     $env:MSAL_MLDSA_REPOSITORY = $root
     $env:MSAL_MLDSA_OPENSSL = $OpenSsl
+    $env:MSAL_REQUIRE_NATIVE_MLDSA = '1'
     $category = if ($Layer -eq 'Integration') { 'MlDsaIntegration' } else { 'MlDsaE2E' }
     $windowsHost = [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)
-    $expected = if ($Layer -eq 'Integration') { if ($windowsHost) { 59 } else { 19 } } else { 4 }
-    if ($Layer -eq 'E2E' -and
-        (Get-Content $env:MSAL_MLDSA_LIVE_CONFIG -Raw | ConvertFrom-Json).ExpectedBackend -eq 'SymCrypt') { $expected = 3 }
+    $expected = if ($Layer -eq 'E2E') { 4 } elseif ($windowsHost) { 52 } else { 18 }
     $filter = "TestCategory=$category"
     if (-not $windowsHost) { $filter += '&TestCategory!=WindowsOnly' }
     $project = Join-Path $root 'tests\Microsoft.Identity.Test.Integration.netcore\Microsoft.Identity.Test.Integration.NetCore.csproj'

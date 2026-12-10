@@ -26,24 +26,14 @@ internal static class Program
 
     private static Task<int> Main(string[] args)
     {
-        if (args.Length == 2 && args[0] == "deployment")
-        {
-            return Task.FromResult(DeploymentProbe.Run(args[1]));
-        }
-        if (args.Length >= 4 && args[0] == "binding-regression")
-        {
-            return BindingRegressionProbe.RunAsync(args);
-        }
         if (args.Length == 3 && args[0] == "live")
         {
             return LiveValidation.RunAsync(args[1], args[2]);
         }
-#if NETFRAMEWORK
-        if (args.Length > 0 && args[0] == "framework-host")
+        if (args.Length == 3 && args[0] == "composite")
         {
-            return Task.FromResult(FrameworkHostProbe.RunHosted(args));
+            return CompositeValidation.RunAsync(args[1], args[2]);
         }
-#endif
         return RunCertificateAsync(args);
     }
 
@@ -51,7 +41,7 @@ internal static class Program
     {
         if (args.Length < 2)
         {
-            Console.Error.WriteLine("Usage: MlDsaValidation <pfx> <output-prefix> [flags=36] [constructor|loader] [symcrypt]");
+            Console.Error.WriteLine("Usage: MlDsaValidation <pfx> <output-prefix> [flags=36] [constructor|loader] [retry]");
             return 2;
         }
 
@@ -59,6 +49,7 @@ internal static class Program
         Directory.CreateDirectory(Path.GetDirectoryName(prefix));
         var flags = (X509KeyStorageFlags)(args.Length > 2 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 36);
         string loader = args.Length > 3 ? args[3] : "constructor";
+        bool retry = args.Length > 4 && args[4] == "retry";
         string api = loader == "loader" ? "X509CertificateLoader.LoadPkcs12" : "X509Certificate2..ctor(PFX)";
         var report = new Dictionary<string, object>
         {
@@ -73,10 +64,7 @@ internal static class Program
             ["loadingApi"] = api,
             ["certificateLoad"] = "NOT RUN",
             ["privateKeyAccess"] = "NOT RUN",
-            ["withCertificate"] = "NOT RUN",
-            ["independentVerification"] = "NOT RUN",
-            ["symCryptBinding"] = "NOT RUN",
-            ["liveTokenAcquisition"] = "NOT RUN"
+            ["withCertificate"] = "NOT RUN"
         };
 
         try
@@ -94,48 +82,63 @@ internal static class Program
                 report["issuerSignatureOid"] = certificate.SignatureAlgorithm.Value;
                 File.WriteAllBytes(prefix + ".cer", certificate.RawData);
 
-                api = "X509Certificate2.GetMLDsaPrivateKey";
-                try
+                bool classical = certificate.GetKeyAlgorithm() == "1.2.840.113549.1.1.1" ||
+                    certificate.GetKeyAlgorithm() == "1.2.840.10045.2.1";
+                if (!classical)
                 {
-                    using (MLDsa key = certificate.GetMLDsaPrivateKey())
+                    api = "X509Certificate2.GetMLDsaPrivateKey";
+                    try
                     {
-                        if (key is null || !key.ExportMLDsaPublicKey().SequenceEqual(certificate.GetPublicKey()))
+                        using (MLDsa key = certificate.GetMLDsaPrivateKey())
                         {
-                            throw new CryptographicException("The associated private key is missing or does not match the certificate.");
-                        }
-                        report["privateKeyAccess"] = "PASS";
-                        report["keyImplementation"] = key.GetType().FullName;
-                        if (key is MLDsaCng cng)
-                        {
-                            using (CngKey providerKey = cng.GetKey())
+                            if (key is null || !key.ExportMLDsaPublicKey().SequenceEqual(certificate.GetPublicKey()))
                             {
-                                report["provider"] = providerKey.Provider.Provider;
-                                report["exportPolicy"] = providerKey.ExportPolicy.ToString();
+                                throw new CryptographicException("The associated private key is missing or does not match the certificate.");
+                            }
+                            report["privateKeyAccess"] = "PASS";
+                            report["keyImplementation"] = key.GetType().FullName;
+                            if (key is MLDsaCng cng)
+                            {
+                                using (CngKey providerKey = cng.GetKey())
+                                {
+                                    report["provider"] = providerKey.Provider.Provider;
+                                    report["exportPolicy"] = providerKey.ExportPolicy.ToString();
+                                }
                             }
                         }
                     }
-                }
-                catch (Exception ex)
-                {
-                    report["privateKeyAccess"] = "FAIL";
-                    report["accessError"] = Describe(api, ex);
+                    catch (Exception ex)
+                    {
+                        report["privateKeyAccess"] = "FAIL";
+                        report["accessError"] = Describe(api, ex);
+                    }
                 }
 
                 api = "WithCertificate(certificate).AcquireTokenForClient(...).ExecuteAsync";
                 foreach (bool sendX5C in new[] { false, true })
                 {
-                    using (var transport = new CapturedTransport())
+                    using (var transport = new CapturedTransport { RetryFirstPost = retry })
                     using (var http = new HttpClient(transport))
                     {
                         transport.Client = http;
+                        int signingEvents = 0;
                         var app = ConfidentialClientApplicationBuilder.Create(ClientId)
                             .WithAuthority(Authority)
                             .WithInstanceDiscovery(false)
                             .WithCertificate(certificate)
+                            .WithLogging((_, message, pii) =>
+                            {
+                                if (!pii && message.IndexOf("ML-DSA signing backend=Native; outcome=success;", StringComparison.Ordinal) >= 0)
+                                { signingEvents++; }
+                            }, LogLevel.Info, enablePiiLogging: false)
                             .WithHttpClientFactory(transport)
                             .Build();
                         await app.AcquireTokenForClient(new[] { "https://resource.invalid/.default" })
                             .WithSendX5C(sendX5C).ExecuteAsync().ConfigureAwait(false);
+                        if (transport.TokenExchanges != (retry ? 2 : 1) || string.IsNullOrEmpty(transport.Assertion))
+                        {
+                            throw new InvalidOperationException("The captured token request did not contain a client assertion.");
+                        }
                         string[] parts = transport.Assertion.Split('.');
                         using (JsonDocument header = JsonDocument.Parse(Decode(parts[0])))
                         using (JsonDocument payload = JsonDocument.Parse(Decode(parts[1])))
@@ -146,7 +149,9 @@ internal static class Program
                                 "2.16.840.1.101.3.4.3.17" => "ML-DSA-44",
                                 "2.16.840.1.101.3.4.3.18" => "ML-DSA-65",
                                 "2.16.840.1.101.3.4.3.19" => "ML-DSA-87",
-                                _ => throw new InvalidOperationException("Expected an ML-DSA certificate.")
+                                "1.2.840.113549.1.1.1" => "PS256",
+                                "1.2.840.10045.2.1" => "ES256",
+                                _ => throw new InvalidOperationException("Unexpected certificate algorithm.")
                             };
                             JsonElement h = header.RootElement;
                             JsonElement p = payload.RootElement;
@@ -165,38 +170,38 @@ internal static class Program
                                 throw new InvalidOperationException("Assertion headers or claims are incorrect.");
                             }
                             report["algorithm"] = expected;
+                            if (classical)
+                            {
+                                byte[] input = Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]);
+                                byte[] signature = Decode(parts[2]);
+                                using (RSA rsa = certificate.GetRSAPublicKey())
+                                using (ECDsa ec = certificate.GetECDsaPublicKey())
+                                {
+                                    bool verified = expected == "PS256"
+                                        ? rsa.VerifyData(input, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pss)
+                                        : signature.Length == 64 && ec.VerifyData(input, signature, HashAlgorithmName.SHA256);
+                                    if (!verified)
+                                    { throw new CryptographicException("Classical assertion verification failed."); }
+                                }
+                                report["classicalVerification"] = "PASS";
+                            }
                         }
                         string casePrefix = prefix + (sendX5C ? "-x5c" : "-thumbprint");
                         File.WriteAllBytes(casePrefix + ".input", Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]));
                         File.WriteAllBytes(casePrefix + ".signature", Decode(parts[2]));
-                        if (args.Length > 4 && args[4] == "symcrypt")
+                        if (retry)
                         {
-                            // Test-only inspection of MSAL's own binding, not runtime-private reflection or an application API.
-                            // This is deliberately reported separately from automatic WithCertificate backend selection.
-                            api = "Packaged internal SymCrypt binding (explicit validation invocation)";
-                            try
-                            {
-                                using (MLDsa key = certificate.GetMLDsaPrivateKey())
-                                {
-                                    Type signer = typeof(ConfidentialClientApplicationBuilder).Assembly.GetType(
-                                        "Microsoft.Identity.Client.PlatformsCommon.Shared.SymCryptMlDsa", throwOnError: true);
-                                    MethodInfo sign = signer.GetMethod("Sign", BindingFlags.Static | BindingFlags.NonPublic);
-                                    byte[] input = Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]);
-                                    byte[] signature = (byte[])sign.Invoke(null, new object[] { key, certificate.GetPublicKey(), input });
-                                    File.WriteAllBytes(casePrefix + "-symcrypt.input", input);
-                                    File.WriteAllBytes(casePrefix + "-symcrypt.signature", signature);
-                                    if (!Equals(report["symCryptBinding"], "FAIL"))
-                                    {
-                                        report["symCryptBinding"] = "PASS";
-                                    }
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                report["symCryptBinding"] = "FAIL";
-                                report["bindingError"] = Describe(api, ex);
-                            }
-                            api = "WithCertificate(certificate).AcquireTokenForClient(...).ExecuteAsync";
+                            int exchanges = transport.TokenExchanges;
+                            if (signingEvents != 1)
+                            { throw new InvalidOperationException("The STS retry must reuse the signed assertion."); }
+                            AuthenticationResult cached = await app.AcquireTokenForClient(new[] { "https://resource.invalid/.default" })
+                                .WithSendX5C(sendX5C).ExecuteAsync().ConfigureAwait(false);
+                            if (cached.AuthenticationResultMetadata.TokenSource != TokenSource.Cache ||
+                                transport.TokenExchanges != exchanges || signingEvents != 1)
+                            { throw new InvalidOperationException("The subsequent acquisition must use the token cache."); }
+                            report["tokenExchanges"] = exchanges;
+                            report["signingEvents"] = signingEvents;
+                            report["cache"] = "PASS";
                         }
                     }
                 }
@@ -205,8 +210,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            string failedStage = api.StartsWith("X509", StringComparison.Ordinal) ? "certificateLoad" :
-                api.StartsWith("Packaged", StringComparison.Ordinal) ? "symCryptBinding" : "withCertificate";
+            string failedStage = api.StartsWith("X509", StringComparison.Ordinal) ? "certificateLoad" : "withCertificate";
             report[failedStage] = "FAIL";
             report["error"] = Describe(api, ex);
             return 1;
@@ -216,7 +220,7 @@ internal static class Program
             File.WriteAllText(prefix + ".json", JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
             Console.WriteLine(JsonSerializer.Serialize(report));
         }
-        return Equals(report["symCryptBinding"], "FAIL") ? 1 : 0;
+        return 0;
     }
 
     private static object Describe(string api, Exception exception) => new
@@ -224,7 +228,6 @@ internal static class Program
         api,
         type = exception.GetType().FullName,
         hresult = "0x" + exception.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture),
-        message = exception.Message,
         inner = exception.InnerException is null ? null : Describe(api, exception.InnerException)
     };
 
@@ -241,6 +244,7 @@ internal static class Program
         public HttpClient Client { get; set; }
         public string Assertion { get; private set; }
         public int TokenExchanges { get; private set; }
+        public bool RetryFirstPost { get; set; }
         public HttpClient GetHttpClient() => Client;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -255,7 +259,17 @@ internal static class Program
                 {
                     throw new InvalidOperationException("Unexpected assertion type.");
                 }
-                Assertion = form["client_assertion"];
+                string assertion = form["client_assertion"];
+                if (Assertion is not null && Assertion != assertion)
+                { throw new InvalidOperationException("The STS retry changed the assertion."); }
+                Assertion = assertion;
+                if (RetryFirstPost && TokenExchanges == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                    {
+                        Content = new StringContent("{\"error\":\"temporarily_unavailable\"}")
+                    };
+                }
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent("{\"access_token\":\"captured-transport-only\",\"token_type\":\"Bearer\",\"expires_in\":3600}")

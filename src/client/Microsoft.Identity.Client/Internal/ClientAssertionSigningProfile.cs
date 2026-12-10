@@ -3,6 +3,7 @@
 
 using System;
 using System.Formats.Asn1;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -55,6 +56,34 @@ namespace Microsoft.Identity.Client.Internal
                     "The certificate key algorithm is not supported for client assertions.")
             };
         }
+
+#pragma warning disable SYSLIB5006 // Only used by explicitly opted-in composite credentials.
+        internal static ClientAssertionSigningProfile ResolveComposite(X509Certificate2 certificate, CompositeMLDsa key)
+        {
+            string algorithm = key.Algorithm.Name switch
+            {
+                "MLDSA44-ECDSA-P256-SHA256" => "ML-DSA-44-ES256",
+                "MLDSA65-ECDSA-P256-SHA512" => "ML-DSA-65-ES256",
+                "MLDSA65-ECDSA-P384-SHA512" => "ML-DSA-65-ES384",
+                "MLDSA87-ECDSA-P384-SHA512" => "ML-DSA-87-ES384",
+                _ => throw new MsalClientException(MsalError.InvalidClientAssertion,
+                    "This composite algorithm is not supported for client assertions.")
+            };
+
+            using (CompositeMLDsa publicKey = certificate.GetCompositeMLDsaPublicKey())
+            {
+                if (publicKey is null ||
+                    !string.Equals(publicKey.Algorithm.Name, key.Algorithm.Name, StringComparison.Ordinal) ||
+                    !publicKey.ExportCompositeMLDsaPublicKey().SequenceEqual(key.ExportCompositeMLDsaPublicKey()))
+                {
+                    throw new MsalClientException(MsalError.InvalidClientAssertion,
+                        "The certificate and supplied composite key must have the same algorithm and complete public key.");
+                }
+            }
+
+            return ResolveMlDsa(certificate, algorithm);
+        }
+#pragma warning restore SYSLIB5006
 
         private static ClientAssertionSigningProfile ResolveMlDsa(X509Certificate2 certificate, string algorithm)
         {

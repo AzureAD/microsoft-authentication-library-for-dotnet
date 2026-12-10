@@ -33,10 +33,9 @@ stages:
             version: 10.0.x
         - pwsh: |
             $ErrorActionPreference = 'Stop'
-            ./build/mldsa/get-symcrypt-validation-assets.ps1
             dotnet restore src/client/Microsoft.Identity.Client/Microsoft.Identity.Client.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
             if ($LASTEXITCODE) { throw 'Product restore failed.' }
-            ./build/mldsa/prepare-mldsa-package.ps1 -OutputDirectory '$(Build.ArtifactStagingDirectory)\mldsa-package' -Version '99.0.0-mldsa-validation.ci.$(Build.BuildId)'
+            ./build/mldsa/prepare-mldsa-package.ps1 -OutputDirectory '$(Build.ArtifactStagingDirectory)\mldsa-package' -Version '99.0.0-mldsa-native-validation.ci.$(Build.BuildId)'
           displayName: Build exact nonshipping package once
         - publish: $(Build.ArtifactStagingDirectory)\mldsa-package
           artifact: mldsa-package
@@ -107,12 +106,11 @@ stages:
       - ${{ if eq(layer, 'Integration') }}:
         - powershell: |
             $ErrorActionPreference = 'Stop'
-            ./build/mldsa/get-symcrypt-validation-assets.ps1
             $openssl = ./build/mldsa/get-mldsa-validation-openssl.ps1 -OutputDirectory '$(Agent.TempDirectory)\mldsa-tools-$(Build.BuildId)'
             Write-Host "##vso[task.setvariable variable=MldsaValidationOpenSsl]$openssl"
             dotnet restore tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
             if ($LASTEXITCODE) { throw 'Provider restore failed.' }
-            ./build/mldsa/test-mldsa.ps1 -TargetFramework net48,net8.0,net10.0 -OpenSsl $openssl -ResultsDirectory '$(Agent.TempDirectory)\mldsa-provider-$(Build.BuildId)'
+            ./build/mldsa/test-mldsa.ps1 -TargetFramework net48,net8.0,net10.0 -ResultsDirectory '$(Agent.TempDirectory)\mldsa-provider-$(Build.BuildId)'
           displayName: Required Windows provider regressions
       - ${{ if and(eq(layer, 'E2E'), eq(parameters.mldsaE2ECredentialSource, 'secureFile')) }}:
         - task: DownloadSecureFile@1
@@ -135,7 +133,6 @@ stages:
               MLDSA_PFX: $(mldsaCredential.secureFilePath)
             MLDSA_THUMBPRINT: $(MldsaE2EThumbprint)
             MLDSA_X5C: $(MldsaE2ESendX5C)
-            MLDSA_EXPECTED_BACKEND: $(MldsaE2EExpectedBackend)
             MSAL_MLDSA_LIVE_PASSWORD: $(MldsaE2EPfxPassword)
       - task: PublishTestResults@2
         condition: always()

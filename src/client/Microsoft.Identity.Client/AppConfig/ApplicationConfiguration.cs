@@ -197,7 +197,12 @@ namespace Microsoft.Identity.Client
                 {
                     return certAndClaimsCred.Certificate;
                 }
-               
+
+                if (ClientCredential is CompositeCertificateClientCredential compositeCredential)
+                {
+                    return compositeCredential.Certificate;
+                }
+
                 return null;
             }
         }
