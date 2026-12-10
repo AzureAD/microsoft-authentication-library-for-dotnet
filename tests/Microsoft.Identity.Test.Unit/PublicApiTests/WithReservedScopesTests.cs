@@ -9,6 +9,7 @@ using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.Utils;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -23,11 +24,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 // Arrange
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -56,11 +55,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 // Arrange
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -88,11 +85,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 // Arrange
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();

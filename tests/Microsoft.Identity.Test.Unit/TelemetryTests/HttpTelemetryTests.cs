@@ -478,10 +478,8 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 _harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 var requestHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithClientName("testApiId")
                 .WithClientVersion("testSdkVersion")
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
@@ -509,10 +507,8 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 _harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 var requestHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithClientName("testApiId")
                 .WithClientVersion("testSdkVersion")
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
@@ -539,10 +535,8 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 _harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 var requestHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithClientName(null)
                 .WithClientVersion(null)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
@@ -597,10 +591,8 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 _harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 var requestHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(_harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -621,10 +613,8 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 _harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 var requestHandler = _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(_harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -645,10 +635,8 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 _harness.HttpManager.AddInstanceDiscoveryMockHandler();
                 var requestHandler = _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(_harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -674,10 +662,8 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
 
         private ConfidentialClientApplication CreateConfidentialClientApp()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             return ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
                 .WithHttpManager(_harness.HttpManager)
                 .BuildConcrete();

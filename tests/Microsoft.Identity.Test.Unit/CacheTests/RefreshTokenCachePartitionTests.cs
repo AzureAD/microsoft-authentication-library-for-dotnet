@@ -276,11 +276,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 const string partitionKey = "transfer_id";
                 const string partitionValue = "abc123";
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -313,11 +311,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             using (var httpManager = new MockHttpManager())
             {
                 // Arrange
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -348,11 +344,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 const string partitionKey = "session_type";
                 const string partitionValue = "transfer";
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -400,11 +394,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 const string partitionKey = "session_type";
                 const string partitionValue = "transfer";
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -447,11 +439,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 const string partitionKey = "session_type";
                 const string partitionValue = "transfer";
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -488,11 +478,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 const string partitionKey = "session_type";
                 const string partitionValue = "transfer";
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();

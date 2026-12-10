@@ -360,13 +360,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var semaphore = new OptionalSemaphoreSlim(true);
             userTokenCacheInternal.Semaphore.Returns(semaphore);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(TestConstants.AuthorityTestTenant))
                 .WithRedirectUri(TestConstants.RedirectUri)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithUserTokenCacheInternalForTest(userTokenCacheInternal)
                 .BuildConcrete();
 
@@ -403,11 +401,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
             appTokenCache.FindAccessTokenAsync(default).ReturnsForAnyArgs(TokenCacheHelper.CreateAccessTokenItem());
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAppTokenCacheInternalForTest(appTokenCache)
                 .BuildConcrete();
 
@@ -436,11 +432,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [TestMethod]
         public void IsSerializedTest()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                .Create(TestConstants.ClientId)
-               .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+               .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                .BuildConcrete();
 
             Assert.IsFalse((cca.AppTokenCache as ITokenCacheInternal).IsAppSubscribedToSerializationEvents());
@@ -466,11 +460,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             {
 
                 // Arrange
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)     
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .BuildConcrete();
                 CancellationTokenSource cts = new CancellationTokenSource();
@@ -508,11 +500,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             {
 
                 // Arrange
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .BuildConcrete();
                 CancellationTokenSource cts = new CancellationTokenSource();
@@ -553,11 +543,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             {
                 // Confirm that NoDistributedCacheUseReason is correct
                 // Arrange
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(clientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .BuildConcrete();
 

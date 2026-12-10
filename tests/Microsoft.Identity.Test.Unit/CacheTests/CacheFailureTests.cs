@@ -20,11 +20,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 string jsonContent = "LoremIpsum";
                 byte[] byteContent = Encoding.UTF8.GetBytes(jsonContent);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 MsalClientException cacheReadException = null;

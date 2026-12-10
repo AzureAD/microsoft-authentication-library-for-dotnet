@@ -77,11 +77,9 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             {
                 InitApps();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var appC = ConfidentialClientApplicationBuilder
                     .Create("other_client_id")
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(_harness.HttpManager)
                     .WithAuthority(TestConstants.AuthorityUtidTenant)
                     .BuildConcrete();

@@ -103,7 +103,6 @@ namespace NetFx
 
         private static IConfidentialClientApplication CreateCca()
         {
-            // Legacy lab-secret coverage; new apps should use the examples in docs/client-secret-migration.md.
 #pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             IConfidentialClientApplication cca = ConfidentialClientApplicationBuilder
                 .Create(s_clientIdForConfidentialApp)

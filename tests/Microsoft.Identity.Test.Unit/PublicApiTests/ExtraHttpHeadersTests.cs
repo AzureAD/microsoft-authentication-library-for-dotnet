@@ -64,12 +64,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     }
                 });
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                             .Create(_clientId)
                             .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                            .WithClientSecret("ClientSecret")
-#pragma warning restore CS0618
+                            .WithLegacyClientSecretForTest("ClientSecret")
                             .WithHttpManager(httpManager)
                             .BuildConcrete();
 
@@ -121,12 +119,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     }
                 });
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                             .Create(_clientId)
                             .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                            .WithClientSecret("ClientSecret")
-#pragma warning restore CS0618
+                            .WithLegacyClientSecretForTest("ClientSecret")
                             .WithHttpManager(httpManager)
                             .BuildConcrete();
 
@@ -162,11 +158,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 AdditionalRequestValidation = req => { foreach (var h in EnumerateAllHeaders(req)) baseline.Add(h.Key); }
             });
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app1 = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                .WithClientSecret("ClientSecret")
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithHttpManager(httpManager)
                 .BuildConcrete();
 
@@ -179,11 +173,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 AdditionalRequestValidation = req => { foreach (var h in EnumerateAllHeaders(req)) afterNull.Add(h.Key); }
             });
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app2 = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                .WithClientSecret("ClientSecret")
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithHttpManager(httpManager)
                 .BuildConcrete();
 
@@ -212,11 +204,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 }
             });
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                .WithClientSecret("ClientSecret")
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithHttpManager(httpManager)
                 .BuildConcrete();
 
@@ -247,12 +237,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 }
             });
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                .WithClientSecret("ClientSecret")
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithHttpManager(httpManager)
                 .BuildConcrete();
 

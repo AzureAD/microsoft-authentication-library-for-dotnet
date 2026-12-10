@@ -5,6 +5,7 @@ using System;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -79,13 +80,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     builder.WithAdfsAuthority(authority, false) :
                     builder.WithAuthority(authority, false);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = builder
                     .WithRedirectUri("http://localhost")
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 AddAdfsWithTenantIdMockHandler(httpManager);

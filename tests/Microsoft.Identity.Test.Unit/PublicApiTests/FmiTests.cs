@@ -23,12 +23,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 var fmiClientId = "urn:microsoft:identity:fmi";
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(fmiClientId)
                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                               .WithHttpManager(httpManager)
                                               .BuildConcrete();
 

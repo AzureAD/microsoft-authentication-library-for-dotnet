@@ -117,13 +117,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [TestMethod]
         public void ConstructorsTest()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(AadAuthorityAudience.AzureAdAndPersonalMicrosoftAccount)
                 .WithRedirectUri(TestConstants.RedirectUri)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .BuildConcrete();
 
             Assert.IsNotNull(app);
@@ -138,22 +136,18 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             Assert.AreEqual(TestConstants.ClientSecret, app.AppConfig.ClientSecret);
             Assert.IsNull(app.AppConfig.ClientCredentialCertificate);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(TestConstants.AuthorityGuestTenant), true)
-                .WithRedirectUri(TestConstants.RedirectUri).WithClientSecret("secret")
-#pragma warning restore CS0618
+                .WithRedirectUri(TestConstants.RedirectUri).WithLegacyClientSecretForTest("secret")
                 .BuildConcrete();
 
             Assert.AreEqual(TestConstants.AuthorityGuestTenant, app.Authority);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                       .WithAdfsAuthority(TestConstants.OnPremiseAuthority, true)
                                                       .WithRedirectUri(TestConstants.RedirectUri)
-                                                      .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                      .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                       .BuildConcrete();
 
             Assert.AreEqual(TestConstants.OnPremiseAuthority, app.Authority);
@@ -162,13 +156,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [TestMethod]
         public void TestConstructorWithNullRedirectUri()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(ClientApplicationBase.DefaultAuthority)
                 .WithRedirectUri(null)
-                .WithClientSecret("the_secret")
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest("the_secret")
                 .BuildConcrete();
 
             Assert.AreEqual(Constants.DefaultConfidentialClientRedirectUri, app.AppConfig.RedirectUri);
@@ -218,10 +210,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddInstanceDiscoveryMockHandler();
 
                 ConfidentialClientApplication app =
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -277,10 +267,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddMockHandler(tokenHandler);
 
                 ConfidentialClientApplication app =
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                        .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                         .WithAuthority(TestConstants.AuthorityConsumerTidTenant)
                         .WithHttpManager(httpManager)
                         .BuildConcrete();
@@ -305,10 +293,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddInstanceDiscoveryMockHandler();
 
                 ConfidentialClientApplication app =
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -363,10 +349,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -445,12 +429,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(TestConstants.OnPremiseAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
                 var appCacheAccess = app.AppTokenCache.RecordAccess();
@@ -510,11 +492,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .WithExtraQueryParameters(TestConstants.ExtraQueryParametersNoAffectOnCacheKeys)
                                                               .BuildConcrete();
@@ -540,11 +520,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -575,11 +553,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(TestConstants.OnPremiseAuthority), false)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .WithExtraQueryParameters(TestConstants.ExtraQueryParametersNoAffectOnCacheKeys)
                                                               .BuildConcrete();
@@ -734,12 +710,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
-                    .WithClientSecret("secret")
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest("secret")
                     .Build();
 
                 // OBO
@@ -1147,10 +1121,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         public async Task AcquireTokenForClient_EmptyAssertion_ThrowsArgumentExceptionAsync()
         {
             // Build a CCA whose assertion‑delegate returns NO JWT (error case)
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                        .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                         .WithClientAssertion(
                             (opts, ct) => Task.FromResult(new ClientSignedAssertion
                             {
@@ -1174,12 +1146,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -1345,12 +1315,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                           .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                           .WithRedirectUri(TestConstants.RedirectUri)
-                                                          .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                          .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                           .WithHttpManager(httpManager)
                                                           .BuildConcrete();
             return app;
@@ -1363,12 +1331,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -1414,11 +1380,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler("https://login.windows-ppe.net/98ecb0ef-bb8d-4216-b45a-70df950dc6e3/");
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority("https://login.windows-ppe.net/98ecb0ef-bb8d-4216-b45a-70df950dc6e3/")
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .Build();
 
@@ -1464,10 +1428,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 // MSAL should not auto-detect, but if it does, this test should fail because a call to IMDS is configured
                 string region = autodetectRegion ? ConfidentialClientApplication.AttemptRegionDiscovery : TestConstants.Region;
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithAzureRegion(region)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
@@ -1491,12 +1453,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -1533,12 +1493,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
                 var appCacheAccess = app.AppTokenCache.RecordAccess();
@@ -1597,12 +1555,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -1674,12 +1630,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -1702,12 +1656,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -1724,13 +1676,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(TestConstants.AuthorityTestTenant), true)
                     .WithRedirectUri(TestConstants.RedirectUri)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -1762,13 +1712,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(TestConstants.AuthorityTestTenant), true)
                     .WithRedirectUri(TestConstants.RedirectUri)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -1808,13 +1756,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(new Uri("https://" + TestConstants.ProductionPrefNetworkEnvironment + "/tfp/home/policy"), true)
                     .WithRedirectUri(TestConstants.RedirectUri)
-                    .WithClientSecret("secret")
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest("secret")
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -1832,12 +1778,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 Assert.HasCount(1, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
                 Assert.HasCount(1, app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                           .WithAuthority(new Uri("https://" + TestConstants.ProductionPrefNetworkEnvironment + "/tfp/home/policy"), true)
                                                           .WithRedirectUri(TestConstants.RedirectUri)
-                                                          .WithClientSecret("secret")
-#pragma warning restore CS0618
+                                                          .WithLegacyClientSecretForTest("secret")
                                                           .WithHttpManager(httpManager)
                                                           .BuildConcrete();
 
@@ -1854,11 +1798,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithRedirectUri(TestConstants.RedirectUri)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithHttpManager(httpManager)
                 .BuildConcrete();
 
@@ -1907,10 +1849,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -1938,13 +1878,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddInstanceDiscoveryMockHandler();
                 httpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityCommonTenant);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(TestConstants.AuthorityCommonTenant), true)
                     .WithRedirectUri(TestConstants.RedirectUri)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -1982,12 +1920,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 string[] s_userReadScope = { "User.Read" };
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                        .Create(TestConstants.ClientId)
                        .WithHttpManager(harness.HttpManager)
-                       .WithClientSecret("secret")
-#pragma warning restore CS0618
+                       .WithLegacyClientSecretForTest("secret")
                        .WithRedirectUri(TestConstants.RedirectUri)
                        .Build();
 
@@ -2020,10 +1956,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [TestMethod]
         public void EnsurePublicApiSurfaceExistsOnInterface()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             IConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                                                     .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                                                     .WithLegacyClientSecretForTest("cats")
                                                                                      .Build();
 
             // This test is to ensure that the methods we want/need on the IConfidentialClientApplication exist and compile.  This isn't testing functionality, that's done elsewhere.
@@ -2079,12 +2013,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -2184,11 +2116,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 string log = string.Empty;
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithLogging((LogLevel _, string message, bool _) => log += message)
                     .WithAuthority(tenant, true)
@@ -2223,11 +2153,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 string log = string.Empty;
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(tenant, true)
                     .WithHttpManager(httpManager)
                     .WithLogging((LogLevel _, string message, bool _) => log += message)
@@ -2256,10 +2184,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -2314,11 +2240,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     { "claims", "{\"extra_claim\":\"value\"}" }
                 };
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -2376,11 +2300,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
                 // Arrange
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -2419,10 +2341,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddInstanceDiscoveryMockHandler();
 
                 // Build the app and request a token to populate the cache
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -2462,10 +2382,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -2497,10 +2415,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [TestMethod]
         public async Task ForceRefreshAndAccessTokenHash_ThrowsException_Async()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             ConfidentialClientApplication cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                            .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                             .BuildConcrete();
 
             // Attempt to create a request that sets both ForceRefresh and an AccessTokenHash
@@ -2528,11 +2444,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddInstanceDiscoveryMockHandler();
 
                 // 1) Create app & fetch an initial token
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -2570,11 +2484,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddInstanceDiscoveryMockHandler();
 
                 // 1) Create app & fetch an initial token
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -2612,12 +2524,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 

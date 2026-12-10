@@ -225,11 +225,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                               .WithAuthority("https://login.microsoftonline.com/tid/")
-                              .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                               .WithExperimentalFeatures(true)
                               .WithHttpManager(httpManager)
                               .BuildConcrete();
@@ -339,10 +337,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 Assert.AreEqual((IReadOnlyDictionary<string, string>)parameters, result.AdditionalResponseParameters);
 
                 //Ensure not all cache parameters are required
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                        .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                         .WithExperimentalFeatures(true)
                         .WithAuthority("https://login.microsoftonline.com/tid/")
                         .WithHttpManager(httpManager)
@@ -379,10 +375,8 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 Assert.IsNull(parameters);
 
                 //Ensure missing cache parameters are not added
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                      .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                      .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                       .WithExperimentalFeatures(true)
                       .WithAuthority("https://login.microsoftonline.com/tid/")
                       .WithHttpManager(httpManager)

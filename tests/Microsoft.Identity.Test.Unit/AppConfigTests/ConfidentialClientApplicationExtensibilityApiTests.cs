@@ -10,6 +10,7 @@ using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal.ClientCredential;
 using Microsoft.Identity.Client.RP;
 using Microsoft.Identity.Test.Common;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.Identity.Test.Unit.AppConfigTests
@@ -236,11 +237,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             Task<bool> onMsalServiceFailureCallback(AssertionRequestOptions options, ExecutionResult result) => Task.FromResult(false);
 
             // Act
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .OnMsalServiceFailure(onMsalServiceFailureCallback)
                 .BuildConcrete();
 
@@ -253,11 +252,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         {
             // Act & Assert
             var ex = Assert.Throws<ArgumentNullException>(() =>
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .OnMsalServiceFailure(null)
                     .Build());
 
@@ -275,11 +272,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             Task onSuccessCallback(AssertionRequestOptions options, ExecutionResult result) => Task.CompletedTask;
 
             // Act
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .OnCompletion(onSuccessCallback)
                 .BuildConcrete();
 
@@ -292,11 +287,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         {
             // Act & Assert
             var ex = Assert.Throws<ArgumentNullException>(() =>
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .OnCompletion(null)
                     .Build());
 

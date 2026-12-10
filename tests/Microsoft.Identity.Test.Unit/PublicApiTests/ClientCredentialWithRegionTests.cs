@@ -32,12 +32,10 @@ namespace Microsoft.Identity.Test.Unit
                 const string region = "eastus";
                 Environment.SetEnvironmentVariable("REGION_NAME", region);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -74,14 +72,12 @@ namespace Microsoft.Identity.Test.Unit
                 };
                 harness.HttpManager.AddMockHandler(tokenHttpCallHandler);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithAuthority($"https://login.microsoftonline.com/common", true)
                                  .WithHttpManager(harness.HttpManager)
                                  .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 // Act
@@ -314,12 +310,10 @@ namespace Microsoft.Identity.Test.Unit
 
                 httpManager.AddMockHandler(CreateTokenResponseHttpHandler(expectRegional: true));
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithHttpManager(httpManager)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 AuthenticationResult result = await cca
@@ -347,13 +341,11 @@ namespace Microsoft.Identity.Test.Unit
 
                 var httpManager = harness.HttpManager;
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                                 .Create(TestConstants.ClientId)
                                 .WithHttpManager(httpManager)
                                 .WithAzureRegion(TestConstants.Region)
-                                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                 .Build();
 
                 await ExpectNoRegionAsync(httpManager, cca).ConfigureAwait(false);
@@ -373,12 +365,10 @@ namespace Microsoft.Identity.Test.Unit
 
                 var httpManager = harness.HttpManager;
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                                 .Create(TestConstants.ClientId)
                                 .WithHttpManager(httpManager)
-                                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                 .Build();
 
                 await ExpectNoRegionAsync(httpManager, cca).ConfigureAwait(false);
@@ -399,13 +389,11 @@ namespace Microsoft.Identity.Test.Unit
 
                 var httpManager = harness.HttpManager;
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                                 .Create(TestConstants.ClientId)
                                 .WithHttpManager(httpManager)
                                 .WithAzureRegion(TestConstants.Region)
-                                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                 .Build();
 
                 await ExpectNoRegionAsync(httpManager, cca).ConfigureAwait(false);
@@ -439,13 +427,11 @@ namespace Microsoft.Identity.Test.Unit
 
                 httpManager.AddMockHandler(CreateTokenResponseHttpHandler(expectRegional: true));
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithHttpManager(httpManager)
                                  .WithAzureRegion(TestConstants.Region)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 AuthenticationResult result = await cca
@@ -476,13 +462,11 @@ namespace Microsoft.Identity.Test.Unit
                 httpManager.AddInstanceDiscoveryMockHandler();
                 httpManager.AddMockHandler(CreateTokenResponseHttpHandler(expectRegional: false));
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithHttpManager(httpManager)
                                  .WithAzureRegion(ConfidentialClientApplicationBuilder.DisableForceRegion)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 AuthenticationResult result = await cca
@@ -497,21 +481,17 @@ namespace Microsoft.Identity.Test.Unit
         public void WithAzureRegionThrowsOnNullArg()
         {
             AssertException.Throws<ArgumentNullException>(
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 () => ConfidentialClientApplicationBuilder
                              .Create(TestConstants.ClientId)
                              .WithAzureRegion(null)
-                             .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                             .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                              .Build());
 
             AssertException.Throws<ArgumentNullException>(
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                () => ConfidentialClientApplicationBuilder
                             .Create(TestConstants.ClientId)
                             .WithAzureRegion(string.Empty)
-                            .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                             .Build());
 
         }
@@ -563,12 +543,10 @@ namespace Microsoft.Identity.Test.Unit
                 httpManager.AddInstanceDiscoveryMockHandler();
                 httpManager.AddMockHandler(CreateTokenResponseHttpHandler(expectRegional: false));
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 // Act
@@ -662,14 +640,12 @@ namespace Microsoft.Identity.Test.Unit
                 httpManager.AddMockHandler(discoveryHandler);
                 httpManager.AddMockHandler(tokenHttpCallHandler);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithAuthority("https://" + TestConstants.PpeOrgEnvironment + "/common", true) //login.windows-ppe.org is not known to MSAL
                                  .WithHttpManager(httpManager)
                                  .WithAzureRegion(EastUsRegion)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -756,14 +732,12 @@ namespace Microsoft.Identity.Test.Unit
                     harness.HttpManager.AddMockHandler(tokenHttpCallHandler);
                 }
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithAuthority("https://" + TestConstants.PpeOrgEnvironment + "/common", validateAuthority)//login.windows-ppe.org is not known to MSAL or AAD
                                  .WithHttpManager(harness.HttpManager)
                                  .WithAzureRegion(EastUsRegion)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 if (!authorityIsValid && validateAuthority)
@@ -841,14 +815,12 @@ namespace Microsoft.Identity.Test.Unit
                 };
                 harness.HttpManager.AddMockHandler(tokenHttpCallHandler);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithAuthority($"https://{inputEnv}/common", true)
                                  .WithHttpManager(harness.HttpManager)
                                  .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 AuthenticationResult result = await app
@@ -933,14 +905,12 @@ namespace Microsoft.Identity.Test.Unit
 
                 httpManager.AddMockHandler(handler);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithAuthority("https://invalid.com/common")
                                  .WithRedirectUri(TestConstants.RedirectUri)
                                  .WithHttpManager(httpManager)
-                                 .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 // Act
@@ -994,12 +964,10 @@ namespace Microsoft.Identity.Test.Unit
 
         private static IConfidentialClientApplication CreateCca(MockHttpManager httpManager, string region, bool hasCustomInstanceMetadata = false, bool hasCustomInstanceMetadataUri = false)
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var builder = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithHttpManager(httpManager)
-                                 .WithClientSecret(TestConstants.ClientSecret);
-#pragma warning restore CS0618
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret);
 
             if (region != null)
             {

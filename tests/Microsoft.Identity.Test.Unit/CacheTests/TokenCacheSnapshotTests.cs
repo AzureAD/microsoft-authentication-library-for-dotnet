@@ -869,10 +869,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             // Arrange
             const string Tenant = "11111111-1111-1111-1111-111111111111";
             const string Scope = "https://resource/.default";
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create("snapshot-tests")
-                .WithClientSecret("synthetic-test-credential")
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest("synthetic-test-credential")
                 .WithAuthority($"https://login.microsoftonline.com/{Tenant}")
                 .WithInstanceDiscovery(false)
                 .WithHttpClientFactory(new NoNetworkFactory())
@@ -913,10 +911,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             using var httpManager = new MockHttpManager();
             httpManager.AddInstanceDiscoveryMockHandler();
             httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAuthority(TestConstants.AuthorityUtidTenant)
                 .WithHttpManager(httpManager)
                 .Build();
@@ -1084,10 +1080,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             // Arrange
             using var httpManager = new MockHttpManager();
             httpManager.AddInstanceDiscoveryMockHandler();
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAuthority(TestConstants.AuthorityUtidTenant)
                 .WithLegacyCacheCompatibility(false)
                 .WithHttpManager(httpManager)

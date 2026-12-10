@@ -286,11 +286,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                                             .WithAuthority(new Uri(TestConstants.B2CLoginAuthority), true)
-                                                                            .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                                                                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                                             .WithHttpManager(httpManager)
                                                                             .BuildConcrete();
 

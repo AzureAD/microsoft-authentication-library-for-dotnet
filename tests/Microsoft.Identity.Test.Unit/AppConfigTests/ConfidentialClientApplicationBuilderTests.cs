@@ -114,10 +114,8 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestConstructor()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                          .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                          .WithLegacyClientSecretForTest("cats")
                                                           .Build();
 
             Assert.AreEqual(TestConstants.ClientId, cca.AppConfig.ClientId);
@@ -201,9 +199,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             var cca = ConfidentialClientApplicationBuilder.CreateWithApplicationOptions(ccaOptions).Build();
             Assert.IsTrue((cca.AppConfig as ApplicationConfiguration).CacheSynchronizationEnabled);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
-            cca = ConfidentialClientApplicationBuilder.Create(Guid.NewGuid().ToString()).WithClientSecret(TestConstants.ClientSecret).Build();
-#pragma warning restore CS0618
+            cca = ConfidentialClientApplicationBuilder.Create(Guid.NewGuid().ToString()).WithLegacyClientSecretForTest(TestConstants.ClientSecret).Build();
             Assert.IsTrue((cca.AppConfig as ApplicationConfiguration).CacheSynchronizationEnabled);
         }
 
@@ -272,14 +268,10 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         {
             const string ClientId = "9340c42a-f5de-4a80-aea0-874adc2ca325";
             const string AppIdUri = "https://microsoft.onmicrosoft.com/aa3e634f-58b3-4eb7-b4ed-244c44c29c47";
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
-            var cca = ConfidentialClientApplicationBuilder.Create(ClientId).WithClientSecret("cats").Build();
-#pragma warning restore CS0618
+            var cca = ConfidentialClientApplicationBuilder.Create(ClientId).WithLegacyClientSecretForTest("cats").Build();
             Assert.AreEqual(ClientId, cca.AppConfig.ClientId);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
-            cca = ConfidentialClientApplicationBuilder.Create(AppIdUri).WithClientSecret("cats").Build();
-#pragma warning restore CS0618
+            cca = ConfidentialClientApplicationBuilder.Create(AppIdUri).WithLegacyClientSecretForTest("cats").Build();
             Assert.AreEqual(AppIdUri, cca.AppConfig.ClientId);
         }
 
@@ -287,11 +279,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         public void TestConstructor_ClientIdOverride()
         {
             const string ClientId = "73cc145e-798f-430c-8d6d-618f1a5802e9";
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                                 .WithClientId(ClientId)
-                                                                .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                                .WithLegacyClientSecretForTest("cats")
                                                                 .Build();
             Assert.AreEqual(ClientId, cca.AppConfig.ClientId);
         }
@@ -302,12 +292,10 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             const string ClientName = "my client name";
             const string ClientVersion = "1.2.3.4-prerelease";
             var cca =
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                             .WithClientName(ClientName)
                                                             .WithClientVersion(ClientVersion)
-                                                            .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                            .WithLegacyClientSecretForTest("cats")
                                                             .Build();
             Assert.AreEqual(ClientName, cca.AppConfig.ClientName);
             Assert.AreEqual(ClientVersion, cca.AppConfig.ClientVersion);
@@ -316,10 +304,8 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestConstructor_WithDebugLoggingCallback()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                                .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                                .WithLegacyClientSecretForTest("cats")
                                                                 .WithDebugLoggingCallback()
                                                                 .Build();
             Assert.IsNotNull(cca.AppConfig.LoggingCallback);
@@ -329,11 +315,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         public void TestConstructor_WithHttpClientFactory()
         {
             var httpClientFactory = NSubstitute.Substitute.For<IMsalHttpClientFactory>();
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                                 .WithHttpClientFactory(httpClientFactory)
-                                                                .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                                .WithLegacyClientSecretForTest("cats")
                                                                 .Build();
             Assert.AreEqual(httpClientFactory, cca.AppConfig.HttpClientFactory);
         }
@@ -341,11 +325,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestConstructor_WithLogging()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                       .Create(TestConstants.ClientId)
-                            .WithClientSecret("cats")
-#pragma warning restore CS0618
+                            .WithLegacyClientSecretForTest("cats")
                             .WithLogging((_, _, _) => { }).Build();
 
             Assert.IsNotNull(cca.AppConfig.LoggingCallback);
@@ -355,11 +337,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         public void TestConstructor_WithRedirectUri()
         {
             const string RedirectUri = "http://some_redirect_uri/";
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                       .Create(TestConstants.ClientId)
-                      .WithClientSecret("cats")
-#pragma warning restore CS0618
+                      .WithLegacyClientSecretForTest("cats")
                       .WithRedirectUri(RedirectUri).Build();
 
             Assert.AreEqual(RedirectUri, cca.AppConfig.RedirectUri);
@@ -368,11 +348,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestConstructor_WithNullRedirectUri()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                       .Create(TestConstants.ClientId)
-                      .WithClientSecret("cats")
-#pragma warning restore CS0618
+                      .WithLegacyClientSecretForTest("cats")
                       .WithRedirectUri(null).Build();
 
             Assert.AreEqual(Constants.DefaultConfidentialClientRedirectUri, cca.AppConfig.RedirectUri);
@@ -381,11 +359,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestConstructor_WithEmptyRedirectUri()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                       .Create(TestConstants.ClientId)
-                      .WithClientSecret("cats")
-#pragma warning restore CS0618
+                      .WithLegacyClientSecretForTest("cats")
                       .WithRedirectUri(string.Empty).Build();
 
             Assert.AreEqual(Constants.DefaultConfidentialClientRedirectUri, cca.AppConfig.RedirectUri);
@@ -394,11 +370,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestConstructor_WithWhitespaceRedirectUri()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                       .Create(TestConstants.ClientId)
-                      .WithClientSecret("cats")
-#pragma warning restore CS0618
+                      .WithLegacyClientSecretForTest("cats")
                       .WithRedirectUri("      ")
                       .Build();
 
@@ -409,10 +383,8 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         public void TestConstructor_WithInvalidRedirectUri()
         {
             Assert.Throws<InvalidOperationException>(() =>
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                    .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                    .WithLegacyClientSecretForTest("cats")
                                                     .WithRedirectUri("this is not a valid uri")
                                                     .Build());
         }
@@ -420,11 +392,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestConstructor_WithTenantId()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                       .Create(TestConstants.ClientId)
-                      .WithClientSecret("cats")
-#pragma warning restore CS0618
+                      .WithLegacyClientSecretForTest("cats")
                       .WithTenantId(TestConstants.TenantId)
                       .Build();
 
@@ -642,11 +612,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestBuild_SendCertificateOverMtls_WithNonCertificateCredential_ThrowsAtBuildTime()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var builder = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret);
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret);
 
             // Simulate misconfiguration by setting CertificateOptions directly
             builder.Config.CertificateOptions = new CertificateOptions { SendCertificateOverMtls = true };
@@ -663,10 +631,8 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         public void TestConstructor_WithValidInstanceDicoveryMetadata()
         {
             string instanceMetadataJson = File.ReadAllText(ResourceHelper.GetTestResourceRelativePath("CustomInstanceMetadata.json"));
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                   .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                   .WithLegacyClientSecretForTest("cats")
                                                    .WithInstanceDiscoveryMetadata(instanceMetadataJson)
                                                    .Build();
 
@@ -679,11 +645,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         public void TestConstructor_InstanceMetadata_ValidateAuthority_MutuallyExclusive()
         {
             string instanceMetadataJson = File.ReadAllText(ResourceHelper.GetTestResourceRelativePath("CustomInstanceMetadata.json"));
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var ex = AssertException.Throws<MsalClientException>(() => ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                   .WithInstanceDiscoveryMetadata(instanceMetadataJson)
-                                                  .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                  .WithLegacyClientSecretForTest("cats")
                                                   .WithAuthority("https://some.authority/bogus/", true)
                                                   .Build());
             Assert.AreEqual(MsalError.ValidateAuthorityOrCustomMetadata, ex.ErrorCode);
@@ -692,11 +656,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public void TestConstructor_BadInstanceMetadata()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var ex = AssertException.Throws<MsalClientException>(() => ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                   .WithInstanceDiscoveryMetadata("{bad_json_metadata")
-                                                  .WithClientSecret("cats")
-#pragma warning restore CS0618
+                                                  .WithLegacyClientSecretForTest("cats")
                                                   .Build());
 
             Assert.AreEqual(MsalError.InvalidUserInstanceMetadata, ex.ErrorCode);
@@ -708,11 +670,9 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [DataRow(null)] // Not specified, default is true
         public void TestConstructor_WithLegacyCacheCompatibility(bool? isLegacyCacheCompatibilityEnabled)
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var builder = ConfidentialClientApplicationBuilder
                       .Create(TestConstants.ClientId)
-                      .WithClientSecret(TestConstants.ClientSecret);
-#pragma warning restore CS0618
+                      .WithLegacyClientSecretForTest(TestConstants.ClientSecret);
 
             if (isLegacyCacheCompatibilityEnabled.HasValue)
             {
@@ -782,10 +742,8 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [TestMethod]
         public async Task Claims_Fail_WhenClaimsIsNotJson_Async()
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                            .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                             .WithClientCapabilities(TestConstants.s_clientCapabilities)
                             .BuildConcrete();
 

@@ -48,12 +48,10 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
             ParallelRequestMockHandler httpManager = new ParallelRequestMockHandler();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityUtidTenant, true)
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithHttpManager(httpManager)
                 .Build();
 
@@ -87,12 +85,10 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             // Custom HTTP manager that counts the number of requests
             ParallelRequestMockHandler httpManager = new();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority("https://login.microsoftonline.com/common")
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithHttpManager(httpManager)
                 .Build();
 
@@ -133,12 +129,10 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             const int NumberOfRequests = 5000;
 
             var httpManager = new ParallelRequestMockHandler();
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             IConfidentialClientApplication cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority("https://login.microsoftonline.com/common")
-                .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithHttpManager(httpManager)
                 .Build();
 

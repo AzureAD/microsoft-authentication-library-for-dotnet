@@ -171,11 +171,9 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
             {
                 case AcquireTokenForClientOutcome.Success:
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                        .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.TenantId, false)
-                       .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                       .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                        .WithHttpManager(_harness.HttpManager)
                        .WithAzureRegion()
                        .WithExperimentalFeatures(true)
@@ -204,11 +202,9 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                         authority: TestConstants.AuthorityTenant,
                         responseMessage: MockHelpers.CreateSuccessfulClientCredentialTokenResponseMessage());
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     var app2 = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                      .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.TenantId, false)
-                     .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                     .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                      .WithHttpManager(_harness.HttpManager)
                      .WithAzureRegion()
                      .WithExperimentalFeatures(true)
@@ -228,11 +224,9 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                         authority: TestConstants.AuthorityRegional,
                         responseMessage: MockHelpers.CreateSuccessfulClientCredentialTokenResponseMessage());
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     var app3 = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                      .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.TenantId, false)
-                     .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                     .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                      .WithHttpManager(_harness.HttpManager)
                      .WithAzureRegion(TestConstants.Region)
                      .WithExperimentalFeatures(true)
@@ -248,11 +242,9 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 case AcquireTokenForClientOutcome.AADUnavailableError:
                     correlationId = Guid.NewGuid();
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     var app5 = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.TenantId, false)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(_harness.HttpManager)
                     .WithAzureRegion()
                     .WithExperimentalFeatures(true)

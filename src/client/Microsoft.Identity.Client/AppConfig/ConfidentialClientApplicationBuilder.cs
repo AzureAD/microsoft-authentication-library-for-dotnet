@@ -245,7 +245,7 @@ namespace Microsoft.Identity.Client
         }
 
         /// <summary>
-        /// Sets the application secret. Retained for compatibility; prefer a certificate or a callback-based client assertion.
+        /// Sets the application secret
         /// </summary>
         /// <param name="clientSecret">Secret string previously shared with AAD at application registration to prove the identity
         /// of the application (the client) requesting the tokens</param>

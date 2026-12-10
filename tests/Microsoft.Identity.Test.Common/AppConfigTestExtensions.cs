@@ -10,6 +10,15 @@ namespace Microsoft.Identity.Test.Common.Core.Helpers
 {
     internal static class AppConfigTestExtensions
     {
+        internal static ConfidentialClientApplicationBuilder WithLegacyClientSecretForTest(
+            this ConfidentialClientApplicationBuilder builder,
+            string secret)
+        {
+#pragma warning disable CS0618 // Preserve secret-based test setup without suppressing other obsolete APIs.
+            return builder.WithClientSecret(secret);
+#pragma warning restore CS0618
+        }
+
         public static T WithCachePartitioningAsserts<T>(
             this AbstractApplicationBuilder<T> builder,
             IPlatformProxy platformProxy)

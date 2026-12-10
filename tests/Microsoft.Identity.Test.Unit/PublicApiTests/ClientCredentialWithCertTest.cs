@@ -1607,11 +1607,9 @@ namespace Microsoft.Identity.Test.Unit
                 var handler = httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(
                     expectedPostData: expectedPostData);
 
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();

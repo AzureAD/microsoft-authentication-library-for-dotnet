@@ -12,6 +12,7 @@ using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.Internal.Logger;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.IdentityModel.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -110,11 +111,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             var entries = new List<LogEntry>();
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var builder = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(TestConstants.AuthorityTestTenant)
-                    .WithClientSecret("secret")
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest("secret")
                     .WithHttpManager(httpManager);
                 var originalApp = builder.BuildConcrete();
                 httpManager.AddInstanceDiscoveryMockHandler();
@@ -329,11 +328,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             identityLogger.When(l => l.Log(Arg.Any<LogEntry>())).Do(call => entries.Add(call.Arg<LogEntry>()));
             using (var httpManager = new MockHttpManager())
             {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(TestConstants.AuthorityTestTenant)
-                    .WithClientSecret("secret")
-#pragma warning restore CS0618
+                    .WithLegacyClientSecretForTest("secret")
                     .WithLogging(identityLogger)
                     .WithHttpManager(httpManager)
                     .Build();
@@ -356,11 +353,9 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
         private static ConfidentialClientApplicationBuilder CreateBuilder(bool callback, LogLevel threshold, bool pii, List<LogEntry> entries)
         {
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var builder = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityTestTenant)
-                .WithClientSecret("secret");
-#pragma warning restore CS0618
+                .WithLegacyClientSecretForTest("secret");
             return ConfigureLogging(builder, callback, threshold, pii, entries);
         }
 
