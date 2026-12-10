@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
@@ -326,14 +327,16 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     TestConstants.B2CLoginAuthority,
                     responseMessage: MockHelpers.CreateSuccessResponseMessage("non json response"));
 
-                // Act 
-                var ex = await AssertException.TaskThrowsAsync<MsalServiceException>(() => 
+                // Interactive acquisition propagates the parser error without the ROPC-specific wrapper.
+                var ex = await AssertException.TaskThrowsAsync<JsonException>(() =>
                     app.AcquireTokenInteractive(new[] { "user.read" })
                     .ExecuteAsync())
                     .ConfigureAwait(false);
                 // Assert
-                Assert.AreEqual(MsalError.JsonParseError, ex.ErrorCode);
-                Assert.AreEqual(MsalErrorMessage.JsonParseErrorMessage, ex.Message);
+                Assert.AreEqual("$", ex.Path);
+                Assert.AreEqual(0L, ex.LineNumber);
+                Assert.AreEqual(1L, ex.BytePositionInLine);
+                Assert.AreEqual(0, httpManager.QueueSize);
             }
         }
 
