@@ -42,6 +42,13 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var sourceCache = (TokenCache)sourceApp.UserTokenCacheInternal;
             sourceCache.Accessor.SaveRefreshToken(new MsalRefreshTokenCacheItem(
                 "localhost", "HighClient", "legacy-refresh-token", null, "1", "account"));
+            var now = DateTimeOffset.UtcNow;
+            sourceCache.Accessor.SaveAccessToken(new MsalAccessTokenCacheItem(
+                "localhost", "HighClient", "api.read", "tenant", "legacy-access-token",
+                now, now.AddHours(1), now.AddHours(1), null, "account"));
+            sourceCache.Accessor.SaveIdToken(new MsalIdTokenCacheItem(
+                "localhost", "HighClient", "legacy-id-token", null, "account", "tenant"));
+            sourceCache.Accessor.SaveAppMetadata(new MsalAppMetadataCacheItem("HighClient", "localhost", "1"));
             var legacyState = ((ITokenCacheSerializer)sourceCache).SerializeMsalV2();
             var snapshot = ((ITokenCacheSnapshotProvider)sourceCache).CreateSnapshot();
             var targetApp = CreateApplication(http, true, "HighClient", discoveryAlreadyCached: true);
@@ -85,6 +92,36 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.AreEqual("rotated-refresh-token",
                 refreshTokens.Single(item => item.ClientId == "HighClient").Secret);
             Assert.IsFalse(refreshTokens.Any(item => item.IsFRT));
+
+            var exactAccessToken = new MsalAccessTokenCacheItem(
+                "localhost", "HighClient", "api.read", "tenant", "unused",
+                now, now.AddHours(1), now.AddHours(1), null, "account", isClientIdCaseSensitive: true);
+            var exactIdToken = new MsalIdTokenCacheItem(
+                "localhost", "HighClient", "unused", null, "account", "tenant", isClientIdCaseSensitive: true);
+            Assert.AreEqual(exactAccessToken.CacheKey, targetCache.Accessor.GetAllAccessTokens().Single().CacheKey);
+            Assert.AreEqual("legacy-id-token", targetCache.Accessor.GetIdToken(exactAccessToken, true).Secret);
+            Assert.AreEqual(exactIdToken.CacheKey, targetCache.Accessor.GetAllIdTokens().Single().CacheKey);
+            targetCache.Accessor.SaveAccessToken(new MsalAccessTokenCacheItem(
+                "localhost", "highclient", "api.read", "tenant", "case-distinct-access-token",
+                now, now.AddHours(1), now.AddHours(1), null, "account", isClientIdCaseSensitive: true));
+            targetCache.Accessor.SaveIdToken(new MsalIdTokenCacheItem(
+                "localhost", "highclient", "case-distinct-id-token", null, "account", "tenant",
+                isClientIdCaseSensitive: true));
+            var accessTokens = targetCache.Accessor.GetAllAccessTokens();
+            Assert.HasCount(2, accessTokens);
+            Assert.AreEqual("legacy-access-token", accessTokens.Single(item => item.ClientId == "HighClient").Secret);
+            var idTokens = targetCache.Accessor.GetAllIdTokens();
+            Assert.HasCount(2, idTokens);
+            Assert.AreEqual("legacy-id-token", idTokens.Single(item => item.ClientId == "HighClient").Secret);
+
+            if (restoreSnapshot)
+            {
+                var exactMetadata = new MsalAppMetadataCacheItem("HighClient", "localhost", null, true);
+                Assert.AreEqual(exactMetadata.CacheKey, targetCache.Accessor.GetAllAppMetadata().Single().CacheKey);
+                Assert.AreEqual("1", targetCache.Accessor.GetAppMetadata(exactMetadata).FamilyId);
+                targetCache.Accessor.SaveAppMetadata(new MsalAppMetadataCacheItem("highclient", "localhost", null, true));
+                Assert.HasCount(2, targetCache.Accessor.GetAllAppMetadata());
+            }
         }
 #pragma warning restore CS0618
 

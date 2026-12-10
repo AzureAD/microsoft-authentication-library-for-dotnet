@@ -447,8 +447,39 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                 if (saveStatus == SecStatusCode.Success &&
                     ReadLegacy(item, key, deserialize, out IiOSKey legacyKey) is not null)
                 {
-                    Remove(legacyKey);
+                    SecStatusCode removeStatus = Remove(legacyKey);
+                    if (removeStatus != SecStatusCode.Success && removeStatus != SecStatusCode.ItemNotFound)
+                    {
+                        // Leaving both records visible would make lookups ambiguous or reuse the stale credential.
+                        RollbackMigratedCredential(key, existingPayload);
+                        if (preservedKey is not null)
+                        {
+                            RollbackPreservedCredential(preservedKey);
+                        }
+
+                        throw new MsalClientException(
+                            MsalError.CannotAccessPublisherKeyChain,
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "Unable to remove a legacy keychain credential. OSStatus: {0}",
+                                (int)removeStatus));
+                    }
                 }
+            }
+        }
+
+        private void RollbackMigratedCredential(IiOSKey key, string previousPayload)
+        {
+            bool restore = !string.IsNullOrWhiteSpace(previousPayload);
+            SecStatusCode status = restore ? Save(key, previousPayload) : Remove(key);
+            if (status != SecStatusCode.Success && (restore || status != SecStatusCode.ItemNotFound))
+            {
+                throw new MsalClientException(
+                    MsalError.CannotAccessPublisherKeyChain,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Unable to roll back a migrated keychain credential. OSStatus: {0}",
+                        (int)status));
             }
         }
 

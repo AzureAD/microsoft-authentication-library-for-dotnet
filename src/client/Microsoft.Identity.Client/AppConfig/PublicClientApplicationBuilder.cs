@@ -233,6 +233,8 @@ namespace Microsoft.Identity.Client
         /// MSALv3 deserialization re-keys existing entries using their stored client identifiers.
         /// Upgrade all applications sharing an OIDC cache together, or isolate their caches:
         /// older MSAL versions can still merge identifiers that differ only by case.
+        /// Other MSAL SDKs that share the cache (for example, MSAL Python) may still use lowercase
+        /// cache keys and may not remove or rotate mixed-case entries, so use a separate cache for them.
         /// Legacy native-cache ID tokens for another client are ignored. Acquire a fresh token
         /// to repopulate missing ID-token claims after upgrading.
         /// </remarks>

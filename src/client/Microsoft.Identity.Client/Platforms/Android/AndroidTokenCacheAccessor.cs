@@ -148,8 +148,40 @@ namespace Microsoft.Identity.Client.Platforms.Android
                 {
                     editor.Remove(legacyKey);
                 }
+                if (item is MsalRefreshTokenCacheItem { IsClientIdCaseSensitive: true } refreshToken)
+                {
+                    // Older OIDC responses containing foci stored client refresh tokens under a family key.
+                    foreach (string familyKey in GetLegacyFamilyRefreshTokenKeys(refreshToken, storage, store))
+                    {
+                        editor.Remove(familyKey);
+                    }
+                }
                 editor.Apply();
             }
+        }
+
+        private static List<string> GetLegacyFamilyRefreshTokenKeys(MsalRefreshTokenCacheItem query,
+            (ISharedPreferences Preferences, string Key) storage, (ISharedPreferences Legacy, ISharedPreferences Subject) store)
+        {
+            var keys = new List<string>();
+            foreach (var entry in storage.Preferences.All)
+            {
+                if (string.Equals(entry.Key, storage.Key, StringComparison.Ordinal) || entry.Value is not string json)
+                {
+                    continue;
+                }
+
+                var cached = Read(json, MsalRefreshTokenCacheItem.FromJsonString);
+                if (cached is not null && !string.IsNullOrEmpty(cached.FamilyId) &&
+                    string.Equals(cached.Environment, query.Environment, StringComparison.OrdinalIgnoreCase) &&
+                    MatchesIdentity(cached, query) &&
+                    string.Equals(GetStorage(cached, cached.CacheKey, store).Key, entry.Key, StringComparison.Ordinal))
+                {
+                    keys.Add(entry.Key);
+                }
+            }
+
+            return keys;
         }
         #endregion
 

@@ -278,6 +278,61 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        [DataRow("accessToken")]
+        [DataRow("refreshToken")]
+        [DataRow("idToken")]
+        public void IosLegacyRemovalFailure_RollsBackMigratedCredential(string type)
+        {
+            // Arrange
+            var store = CreateStore(true, type);
+            var accessor = store.CreateAccessor();
+            var oldUpper = CreateItem(type, "HighClient", "old", withClientInfo: true);
+            var newUpper = CreateItem(type, "HighClient", "new", withClientInfo: true);
+            store.SeedLegacy(oldUpper);
+            string legacyKey = store.Key(oldUpper, legacy: true);
+            SecKeyChain.RemoveStatusOverride = record =>
+                string.Equals(record.Service, legacyKey, StringComparison.Ordinal) ? SecStatusCode.Failure : SecStatusCode.Success;
+
+            // Act
+            var exception = Assert.ThrowsExactly<MsalClientException>(() => Save(accessor, newUpper));
+
+            // Assert
+            Assert.AreEqual(IosMsalError.CannotAccessPublisherKeyChain, exception.ErrorCode);
+            StringAssert.Contains(exception.Message, $"OSStatus: {(int)SecStatusCode.Failure}");
+            Assert.IsNull(store.Read(newUpper));
+            SecKeyChain.RemoveStatusOverride = null;
+            var legacy = SecKeyChain.QueryAsRecord(new SecRecord(SecKind.GenericPassword)
+            {
+                Service = legacyKey,
+                AccessGroup = "TEST.com.microsoft.adalcache"
+            }, out _);
+            Assert.AreEqual("old", Secret(legacy?.ValueData.ToString(NSStringEncoding.UTF8)));
+        }
+
+        [TestMethod]
+        [DataRow("HighClient", false)]
+        [DataRow("highclient", true)]
+        public void AndroidCaseSensitiveRefreshTokenSave_RemovesMatchingLegacyFamilyEntry(
+            string legacyClientId, bool legacyPreserved)
+        {
+            // Arrange
+            var store = CreateStore(false, "refreshToken");
+            var accessor = store.CreateAccessor();
+            var family = new MsalRefreshTokenCacheItem(
+                "localhost", legacyClientId, "old", MockHelpers.CreateClientInfo(), "1", "Member");
+            store.SeedLegacy(family);
+
+            // Act
+            Save(accessor, CreateItem("refreshToken", "HighClient", "new", withClientInfo: true));
+
+            // Assert
+            var refreshTokens = accessor.GetAllRefreshTokens();
+            Assert.HasCount(legacyPreserved ? 2 : 1, refreshTokens);
+            Assert.AreEqual("new", refreshTokens.Single(token => token.ClientId == "HighClient").Secret);
+            Assert.AreEqual(legacyPreserved, refreshTokens.Any(token => token.Secret == "old"));
+        }
+
+        [TestMethod]
         [DataRow("accessToken", false)]
         [DataRow("refreshToken", false)]
         [DataRow("idToken", false)]
