@@ -20,7 +20,7 @@ steps:
   parameters:
     BuildConfiguration: '$(BuildConfiguration)'
 
-- task: VSTest@2
+- task: VSTest@3
   displayName: 'Run cache compat tests'
   condition: and(succeeded(), eq(variables['RunTests'], 'true'))
   inputs:

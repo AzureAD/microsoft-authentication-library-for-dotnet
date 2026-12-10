@@ -3,7 +3,7 @@
 
 steps:
 
-- task: VSTest@2
+- task: VSTest@3
   displayName: 'Run integration tests .NET Framework (non-OneBranch)'
   condition: and(succeeded(), eq(variables['PipelineType'], 'legacy'))
   inputs:
@@ -18,7 +18,7 @@ steps:
     minimumExpectedTests: '1'
     pathtoCustomTestAdapters: 'C:\temp' # Workaround: NUnit adapter on non-OneBranch agents interferes with MSTest discovery
 
-- task: VSTest@2
+- task: VSTest@3
   displayName: 'Run integration tests .NET Framework (OneBranch)'
   condition: and(succeeded(), eq(variables['PipelineType'], 'OneBranch'))
   inputs:
@@ -32,7 +32,7 @@ steps:
     failOnMinTestsNotRun: true
     minimumExpectedTests: '1'
 
-- task: VSTest@2
+- task: VSTest@3
   displayName: 'Run integration tests .NET 10 (all pipelines)'
   inputs:
     testSelector: 'testAssemblies'
