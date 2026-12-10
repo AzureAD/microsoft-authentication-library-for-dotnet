@@ -16,7 +16,7 @@ using Security;
 
 namespace Microsoft.Identity.Client.Platforms.iOS
 {
-    internal class iOSTokenCacheAccessor : ITokenCacheAccessor
+    internal class iOSTokenCacheAccessor : ITokenCacheAccessor, INativeCacheExclusiveScope
     {
         public const string CacheKeyDelimiter = "-";
 
@@ -30,6 +30,14 @@ namespace Microsoft.Identity.Client.Platforms.iOS
         // Native mutations must be atomic across accessor instances in this process.
         private static readonly object s_cacheLock = new object();
 
+        // Keychain items are shared across processes via the access group, so legacy migration also takes
+        // an add-only keychain gate. The gate expires so a crashed process cannot block the cache forever.
+        private const int GateCreatorType = 0x4D47;
+        private const string GateService = "MsalLegacyKeyMigrationGate";
+        private static readonly TimeSpan s_gateLease = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan s_gateWait = TimeSpan.FromSeconds(10);
+        private static int s_gateDepth;
+
         private string _keychainGroup;
         private readonly RequestContext _requestContext;
 
@@ -42,6 +50,90 @@ namespace Microsoft.Identity.Client.Platforms.iOS
             else
             {
                 _keychainGroup = GetTeamId() + '.' + keychainSecurityGroup;
+            }
+        }
+
+        public void RunExclusive(Action action)
+        {
+            lock (s_cacheLock)
+            {
+                RunWithGate(action);
+            }
+        }
+
+        // Callers must hold s_cacheLock, which also makes the depth counter safe.
+        private void RunWithGate(Action action)
+        {
+            if (s_gateDepth > 0)
+            {
+                action();
+                return;
+            }
+
+            AcquireGate();
+            s_gateDepth++;
+            try
+            {
+                action();
+            }
+            finally
+            {
+                s_gateDepth--;
+                Remove(new IosKey(GateService, GateService, GateService, GateCreatorType));
+            }
+        }
+
+        private void AcquireGate()
+        {
+            var gateKey = new IosKey(GateService, GateService, GateService, GateCreatorType);
+            DateTime deadline = DateTime.UtcNow + s_gateWait;
+            while (true)
+            {
+                var gateRecord = new SecRecord(SecKind.GenericPassword)
+                {
+                    Account = gateKey.iOSAccount,
+                    Service = gateKey.iOSService,
+                    Generic = gateKey.iOSGeneric,
+                    CreatorType = gateKey.iOSType,
+                    ValueData = NSData.FromString(
+                        (DateTime.UtcNow + s_gateLease).Ticks.ToString(CultureInfo.InvariantCulture),
+                        NSStringEncoding.UTF8),
+                    AccessGroup = _keychainGroup,
+                    Accessible = _defaultAccessiblityPolicy,
+                    Synchronizable = _defaultSyncSetting,
+                };
+
+                SecStatusCode status = SecKeyChain.Add(gateRecord);
+                if (status == SecStatusCode.Success)
+                {
+                    return;
+                }
+
+                if (status != SecStatusCode.DuplicateItem)
+                {
+                    throw new MsalClientException(
+                        MsalError.CannotAccessPublisherKeyChain,
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Unable to coordinate a keychain cache migration. OSStatus: {0}",
+                            (int)status));
+                }
+
+                if (long.TryParse(GetPayload(gateKey), NumberStyles.None, CultureInfo.InvariantCulture, out long expiry) &&
+                    expiry < DateTime.UtcNow.Ticks)
+                {
+                    Remove(gateKey);
+                    continue;
+                }
+
+                if (DateTime.UtcNow >= deadline)
+                {
+                    throw new MsalClientException(
+                        MsalError.CannotAccessPublisherKeyChain,
+                        "Timed out waiting for another process to finish a keychain cache migration.");
+                }
+
+                System.Threading.Thread.Sleep(10);
             }
         }
 
@@ -295,6 +387,15 @@ namespace Microsoft.Identity.Client.Platforms.iOS
         {
             lock (s_cacheLock)
             {
+                RunWithGate(() => SaveCredentialCore(item, getCacheKey, deserialize, deserializeExact));
+            }
+        }
+
+        private void SaveCredentialCore<T>(T item, Func<T, IiOSKey> getCacheKey, Func<string, T> deserialize,
+            Func<string, T> deserializeExact)
+            where T : MsalCredentialCacheItemBase
+        {
+            {
                 IiOSKey key = getCacheKey(item);
                 IiOSKey preservedKey = null;
                 string existingPayload = item.IsClientIdCaseSensitive ? GetPayload(key) : null;
@@ -370,6 +471,15 @@ namespace Microsoft.Identity.Client.Platforms.iOS
             where T : MsalCredentialCacheItemBase
         {
             lock (s_cacheLock)
+            {
+                RunWithGate(() => DeleteCredentialCore(item, getCacheKey, deserialize, deserializeExact));
+            }
+        }
+
+        private void DeleteCredentialCore<T>(T item, Func<T, IiOSKey> getCacheKey, Func<string, T> deserialize,
+            Func<string, T> deserializeExact)
+            where T : MsalCredentialCacheItemBase
+        {
             {
                 IiOSKey key = getCacheKey(item);
                 var cached = deserialize(GetPayload(key));

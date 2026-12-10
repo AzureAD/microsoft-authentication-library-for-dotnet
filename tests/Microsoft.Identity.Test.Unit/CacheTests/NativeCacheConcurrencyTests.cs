@@ -27,6 +27,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
     [DoNotParallelize]
     public class NativeCacheConcurrencyTests
     {
+        private const string GateService = "MsalLegacyKeyMigrationGate";
         private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(10);
 
         [TestCleanup]
@@ -158,6 +159,62 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        public void IosExclusiveScope_BlocksOtherAccessorsAndReleasesKeychainGate()
+        {
+            // Arrange
+            var store = CreateStore(true, "accessToken");
+            var first = store.CreateAccessor();
+            var second = store.CreateAccessor();
+            var account = new MsalAccountCacheItem(
+                "login.microsoftonline.com", null, null, "uid.utid", "user@contoso.com", null, null, null, null, null, null);
+            bool secondSaved = false;
+            Task other = null;
+
+            // Act
+            ((INativeCacheExclusiveScope)first).RunExclusive(() =>
+            {
+                other = Task.Run(() =>
+                {
+                    second.SaveAccount(account);
+                    secondSaved = true;
+                });
+                Assert.IsFalse(other.Wait(TimeSpan.FromMilliseconds(200)));
+                Assert.IsFalse(secondSaved);
+            });
+
+            // Assert
+            Assert.IsTrue(other.Wait(s_timeout));
+            Assert.IsTrue(secondSaved);
+            Assert.HasCount(1, second.GetAllAccounts());
+            var gate = new SecRecord(SecKind.GenericPassword) { Service = GateService };
+            SecKeyChain.QueryAsRecord(gate, out SecStatusCode status);
+            Assert.AreEqual(SecStatusCode.ItemNotFound, status);
+        }
+
+        [TestMethod]
+        public void IosLegacyMigration_ReclaimsExpiredKeychainGate()
+        {
+            // Arrange
+            var store = CreateStore(true, "accessToken");
+            var accessor = store.CreateAccessor();
+            var item = CreateItem("accessToken", "highclient", "new", withClientInfo: true);
+            SecKeyChain.Add(new SecRecord(SecKind.GenericPassword)
+            {
+                Account = GateService,
+                Service = GateService,
+                Generic = GateService,
+                CreatorType = 0x4D47,
+                ValueData = NSData.FromString("1", NSStringEncoding.UTF8)
+            });
+
+            // Act
+            Save(accessor, item);
+
+            // Assert
+            Assert.AreEqual("new", Secret(store.Read(item)));
+        }
+
+        [TestMethod]
         public void IosPreservationFailure_ThrowsMsalClientExceptionWithStatus()
         {
             // Arrange
@@ -166,7 +223,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var upper = CreateItem("accessToken", "HighClient", "old", withClientInfo: true);
             var lower = CreateItem("accessToken", "highclient", "new", withClientInfo: true);
             store.SeedLegacy(upper);
-            SecKeyChain.AddStatusOverride = _ => SecStatusCode.Failure;
+            SecKeyChain.AddStatusOverride = record => record.Service == GateService ? SecStatusCode.Success : SecStatusCode.Failure;
 
             // Act
             var exception = Assert.ThrowsExactly<MsalClientException>(() => Save(accessor, lower));

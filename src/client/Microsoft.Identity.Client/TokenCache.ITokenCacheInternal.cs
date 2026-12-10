@@ -1572,6 +1572,18 @@ namespace Microsoft.Identity.Client
 
         internal /* internal for test only */ void RemoveAccountInternal(IAccount account, RequestContext requestContext)
         {
+            if (Accessor is INativeCacheExclusiveScope exclusiveScope)
+            {
+                // The credential check and account deletion must not interleave with another instance's sign-in.
+                exclusiveScope.RunExclusive(() => RemoveAccountCore(account, requestContext));
+                return;
+            }
+
+            RemoveAccountCore(account, requestContext);
+        }
+
+        private void RemoveAccountCore(IAccount account, RequestContext requestContext)
+        {
             if (account.HomeAccountId == null)
             {
                 // adalv3 account

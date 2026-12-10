@@ -16,7 +16,7 @@ using Microsoft.Identity.Client.Utils;
 
 namespace Microsoft.Identity.Client.Platforms.Android
 {
-    internal class AndroidTokenCacheAccessor : ITokenCacheAccessor, ILegacyCacheIdentityFilter
+    internal class AndroidTokenCacheAccessor : ITokenCacheAccessor, ILegacyCacheIdentityFilter, INativeCacheExclusiveScope
     {
         private const string AccessTokenSharedPreferenceName = "com.microsoft.identity.client.accessToken";
         private const string RefreshTokenSharedPreferenceName = "com.microsoft.identity.client.refreshToken";
@@ -25,6 +25,14 @@ namespace Microsoft.Identity.Client.Platforms.Android
 
         // Native mutations must be atomic across accessor instances in this process.
         private static readonly object s_cacheLock = new object();
+
+        public void RunExclusive(Action action)
+        {
+            lock (s_cacheLock)
+            {
+                action();
+            }
+        }
 
         private readonly (ISharedPreferences Legacy, ISharedPreferences Subject) _accessTokenSharedPreference;
         private readonly (ISharedPreferences Legacy, ISharedPreferences Subject) _refreshTokenSharedPreference;
