@@ -114,6 +114,7 @@ namespace Microsoft.Identity.Client
                 if (CacheSerializationContract.RequiresExactClientId(
                     item.ClientId, item.Environment, caseSensitiveClientId, caseSensitiveEnvironment))
                 {
+                    copy.FamilyId = null;
                     copy.IsClientIdCaseSensitive = true;
                     copy.InitCacheKey();
                 }

@@ -173,7 +173,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
             // Assert
             Assert.AreEqual(IosMsalError.CannotAccessPublisherKeyChain, exception.ErrorCode);
-            StringAssert.Contains(exception.Message, $"OSStatus: {SecStatusCode.Failure}");
+            StringAssert.Contains(exception.Message, $"OSStatus: {(int)SecStatusCode.Failure}");
             Assert.AreEqual("old", Secret(store.Read(lower)));
         }
 
@@ -198,6 +198,26 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.AreEqual("old", cached.Single().Secret);
             Assert.IsNull(store.Read(upper));
             Assert.AreEqual("old", Secret(store.Read(lower)));
+        }
+
+        [TestMethod]
+        public void IosRollbackFailure_ThrowsMsalClientExceptionWithNumericStatus()
+        {
+            // Arrange
+            var store = CreateStore(true, "accessToken");
+            var accessor = store.CreateAccessor();
+            var upper = CreateItem("accessToken", "HighClient", "old", withClientInfo: true);
+            var lower = CreateItem("accessToken", "highclient", "new", withClientInfo: true);
+            store.SeedLegacy(upper);
+            SecKeyChain.UpdateStatusOverride = _ => SecStatusCode.Failure;
+            SecKeyChain.RemoveStatusOverride = _ => SecStatusCode.Failure;
+
+            // Act
+            var exception = Assert.ThrowsExactly<MsalClientException>(() => Save(accessor, lower));
+
+            // Assert
+            Assert.AreEqual(IosMsalError.CannotAccessPublisherKeyChain, exception.ErrorCode);
+            StringAssert.Contains(exception.Message, $"OSStatus: {(int)SecStatusCode.Failure}");
         }
 
         [TestMethod]

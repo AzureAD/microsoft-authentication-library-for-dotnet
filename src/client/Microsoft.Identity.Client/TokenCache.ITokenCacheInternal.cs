@@ -1674,7 +1674,8 @@ namespace Microsoft.Identity.Client
 
                 var accounts = Accessor.GetAllAccounts(homeAccountId);
                 accounts.RemoveAll(item => !(item.MatchesHomeAccountId(homeAccountId) &&
-                                   item.PreferredUsername.Equals(account.Username, StringComparison.OrdinalIgnoreCase)));
+                                   (IsClientIdCaseSensitive ||
+                                    item.PreferredUsername.Equals(account.Username, StringComparison.OrdinalIgnoreCase))));
 
                 foreach (MsalAccountCacheItem accountCacheItem in accounts)
                 {

@@ -120,6 +120,7 @@ namespace Microsoft.Identity.Client.Cache
                     if (item is not null && CacheSerializationContract.RequiresExactClientId(
                         item.ClientId, item.Environment, _caseSensitiveClientId, _caseSensitiveEnvironment))
                     {
+                        item.FamilyId = null;
                         item.IsClientIdCaseSensitive = true;
                         item.InitCacheKey();
                     }

@@ -315,7 +315,7 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                                 string.Format(
                                     CultureInfo.InvariantCulture,
                                     "Unable to preserve a legacy keychain credential. OSStatus: {0}",
-                                    status));
+                                    (int)status));
                         }
                         if (status == SecStatusCode.Success)
                         {
@@ -361,7 +361,7 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                     string.Format(
                         CultureInfo.InvariantCulture,
                         "Unable to roll back a preserved legacy keychain credential. OSStatus: {0}",
-                        status));
+                        (int)status));
             }
         }
 

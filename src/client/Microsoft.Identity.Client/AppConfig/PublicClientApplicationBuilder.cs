@@ -228,6 +228,8 @@ namespace Microsoft.Identity.Client
         /// Do not use this method with Entra ID authorities (e.g. https://login.microsoftonline.com/common).
         /// Use WithAuthority(string) instead.
         /// Generic OIDC client identifiers are case-sensitive, including in the token cache.
+        /// Generic OIDC refresh tokens are scoped to the client and are not shared across
+        /// client identifiers as family refresh tokens, even if the response contains foci.
         /// MSALv3 deserialization re-keys existing entries using their stored client identifiers.
         /// Upgrade all applications sharing an OIDC cache together, or isolate their caches:
         /// older MSAL versions can still merge identifiers that differ only by case.

@@ -41,7 +41,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var sourceApp = CreateApplication(http, false, "HighClient");
             var sourceCache = (TokenCache)sourceApp.UserTokenCacheInternal;
             sourceCache.Accessor.SaveRefreshToken(new MsalRefreshTokenCacheItem(
-                "localhost", "HighClient", "legacy-refresh-token", null, null, "account"));
+                "localhost", "HighClient", "legacy-refresh-token", null, "1", "account"));
             var legacyState = ((ITokenCacheSerializer)sourceCache).SerializeMsalV2();
             var snapshot = ((ITokenCacheSnapshotProvider)sourceCache).CreateSnapshot();
             var targetApp = CreateApplication(http, true, "HighClient", discoveryAlreadyCached: true);
@@ -57,16 +57,34 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 ((ITokenCacheSerializer)targetCache).DeserializeMsalV2(legacyState);
             }
 
+            var refreshTokens = targetCache.Accessor.GetAllRefreshTokens();
+            var migrated = refreshTokens.Single();
+            Assert.IsFalse(migrated.IsFRT);
+            Assert.AreEqual("HighClient", migrated.ClientId);
+            Assert.AreEqual("legacy-refresh-token", migrated.Secret);
+            Assert.AreEqual(new MsalRefreshTokenCacheItem(
+                "localhost", "HighClient", "unused", null, null, "account",
+                isClientIdCaseSensitive: true).CacheKey, migrated.CacheKey);
+
             targetCache.Accessor.SaveRefreshToken(new MsalRefreshTokenCacheItem(
-                "localhost", "highclient", "case-distinct-refresh-token", null, null, "account"));
+                "localhost", "highclient", "case-distinct-refresh-token", null, null, "account",
+                isClientIdCaseSensitive: true));
 
             // Assert
-            var refreshTokens = targetCache.Accessor.GetAllRefreshTokens();
+            refreshTokens = targetCache.Accessor.GetAllRefreshTokens();
             Assert.HasCount(2, refreshTokens);
             Assert.AreEqual("legacy-refresh-token",
                 refreshTokens.Single(item => item.ClientId == "HighClient").Secret);
             Assert.AreEqual("case-distinct-refresh-token",
                 refreshTokens.Single(item => item.ClientId == "highclient").Secret);
+            targetCache.Accessor.SaveRefreshToken(new MsalRefreshTokenCacheItem(
+                "localhost", "HighClient", "rotated-refresh-token", null, null, "account",
+                isClientIdCaseSensitive: true));
+            refreshTokens = targetCache.Accessor.GetAllRefreshTokens();
+            Assert.HasCount(2, refreshTokens);
+            Assert.AreEqual("rotated-refresh-token",
+                refreshTokens.Single(item => item.ClientId == "HighClient").Secret);
+            Assert.IsFalse(refreshTokens.Any(item => item.IsFRT));
         }
 #pragma warning restore CS0618
 
@@ -185,6 +203,32 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var discoveredAccount = await lowerApp.GetAccountAsync(
                 lowerAccount.Account.HomeAccountId.Identifier).ConfigureAwait(false);
             Assert.IsNotNull(discoveredAccount);
+        }
+
+        [TestMethod]
+        public async Task RemovingGenericOidcAccounts_WithDifferentUsernames_RemovesSharedAccountAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var stores = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var upperApp = CreateApplication(http, true, "HighClient");
+            var upperCache = (TokenCache)upperApp.UserTokenCacheInternal;
+            upperCache.Accessor = CreateAccessor(stores);
+            var upper = await SignInAsync(upperApp, http, "member", username: "first@example.test").ConfigureAwait(false);
+            var lowerApp = CreateApplication(http, true, "highclient", discoveryAlreadyCached: true);
+            var lowerCache = (TokenCache)lowerApp.UserTokenCacheInternal;
+            lowerCache.Accessor = CreateAccessor(stores);
+            var lower = await SignInAsync(lowerApp, http, "member", username: "second@example.test").ConfigureAwait(false);
+
+            // Act
+            await lowerApp.RemoveAsync(lower.Account).ConfigureAwait(false);
+
+            // Assert
+            Assert.HasCount(1, upperCache.Accessor.GetAllAccounts());
+            Assert.HasCount(1, upperCache.Accessor.GetAllRefreshTokens());
+            await upperApp.RemoveAsync(upper.Account).ConfigureAwait(false);
+            Assert.HasCount(0, upperCache.Accessor.GetAllAccounts());
+            Assert.HasCount(0, upperCache.Accessor.GetAllRefreshTokens());
         }
 
         [TestMethod]

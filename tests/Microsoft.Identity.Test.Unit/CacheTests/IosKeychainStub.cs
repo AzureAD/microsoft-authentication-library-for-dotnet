@@ -50,6 +50,7 @@ namespace Security
         internal static Action<SecRecord> AfterAdd { get; set; }
         internal static Func<SecRecord, SecStatusCode> AddStatusOverride { get; set; }
         internal static Func<SecRecord, SecStatusCode> UpdateStatusOverride { get; set; }
+        internal static Func<SecRecord, SecStatusCode> RemoveStatusOverride { get; set; }
 
         internal static void Reset()
         {
@@ -60,6 +61,7 @@ namespace Security
                 AfterAdd = null;
                 AddStatusOverride = null;
                 UpdateStatusOverride = null;
+                RemoveStatusOverride = null;
             }
         }
 
@@ -124,6 +126,11 @@ namespace Security
 
         internal static SecStatusCode Remove(SecRecord query)
         {
+            SecStatusCode? overriddenStatus = RemoveStatusOverride?.Invoke(query);
+            if (overriddenStatus is not null && overriddenStatus != SecStatusCode.Success)
+            {
+                return overriddenStatus.Value;
+            }
             lock (s_lock)
             {
                 return s_records.RemoveAll(record => Matches(record, query)) == 0
