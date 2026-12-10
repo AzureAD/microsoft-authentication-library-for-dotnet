@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -20,6 +21,77 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
     [TestClass]
     public class AcquireTokenSilentTests : TestBase
     {
+        [TestMethod]
+        [DataRow(false, false)]
+        [DataRow(false, true)]
+        [DataRow(true, false)]
+        [DataRow(true, true)]
+        public async Task AcquireTokenSilentWithIdJagRequiresConfidentialClientAsync(bool confidentialClient, bool useLoginHint)
+        {
+            // Arrange
+            using (var httpManager = new MockHttpManager())
+            {
+                const string audience = "https://authorization-server.example/";
+                IClientApplicationBase app;
+                IAccount account = new Account(TestConstants.s_userIdentifier, TestConstants.DisplayableId, null);
+                AuthenticationResult session = null;
+                if (confidentialClient)
+                {
+                    var confidentialApp = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                        .WithClientSecret(TestConstants.ClientSecret)
+                        .WithAuthority(TestConstants.AuthorityHomeTenant)
+                        .WithInstanceDiscovery(false)
+                        .WithExperimentalFeatures()
+                        .WithHttpManager(httpManager)
+                        .Build();
+                    httpManager.AddMockHandler(new MockHttpMessageHandler
+                    {
+                        ExpectedUrl = TestConstants.AuthorityHomeTenant + "oauth2/v2.0/token",
+                        ExpectedMethod = HttpMethod.Post,
+                        ExpectedPostData = new Dictionary<string, string>
+                        {
+                            ["grant_type"] = "authorization_code",
+                            ["requested_token_type"] = "urn:ietf:params:oauth:token-type:id-jag"
+                        },
+                        ResponseMessage = MockHelpers.CreateSuccessTokenResponseMessage(
+                            TestConstants.Uid, TestConstants.DisplayableId, TestConstants.s_scope.ToArray())
+                    });
+                    session = await confidentialApp.AcquireTokenByAuthorizationCode(TestConstants.s_scope, "code")
+                        .WithIdJag(audience).ExecuteAsync().ConfigureAwait(false);
+                    account = session.Account;
+                    app = confidentialApp;
+                }
+                else
+                {
+                    app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
+                        .WithAuthority(TestConstants.AuthorityHomeTenant)
+                        .WithInstanceDiscovery(false)
+                        .WithExperimentalFeatures()
+                        .WithHttpManager(httpManager)
+                        .Build();
+                }
+
+                var request = useLoginHint
+                    ? app.AcquireTokenSilent(TestConstants.s_scope, TestConstants.DisplayableId)
+                    : app.AcquireTokenSilent(TestConstants.s_scope, account);
+
+                // Act / Assert
+                if (confidentialClient)
+                {
+                    var result = await request.WithIdJag(audience).ExecuteAsync().ConfigureAwait(false);
+                    Assert.AreEqual(session.AccessToken, result.AccessToken);
+                    Assert.AreEqual(TokenSource.Cache, result.AuthenticationResultMetadata.TokenSource);
+                }
+                else
+                {
+                    var error = await Assert.ThrowsAsync<InvalidOperationException>(
+                        () => request.WithIdJag(audience).ExecuteAsync()).ConfigureAwait(false);
+                    Assert.Contains("confidential-client", error.Message);
+                }
+                Assert.AreEqual(0, httpManager.QueueSize);
+            }
+        }
+
         [TestMethod]
         public async Task NullAccount_EmptyLoginHintAsync()
         {

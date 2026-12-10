@@ -80,7 +80,7 @@ namespace Microsoft.Identity.Client
         /// This experimental feature requires experimental features to be enabled on the application.
         /// Grants are cached separately from ordinary access tokens, with audience and resource included in their cache identity.
         /// Redeem <see cref="AuthenticationResult.AccessToken"/> at the external authorization server,
-        /// not at an API. Long-running OBO and PoP options are not supported.
+        /// not at an API. Long-running OBO is not supported.
         /// </remarks>
         public AcquireTokenOnBehalfOfParameterBuilder WithIdJag(string audience, string resource = null)
         {

@@ -81,8 +81,11 @@ namespace Microsoft.Identity.Client
         /// Refresh-token rotation and session updates are preserved. A missing or unusable refresh token
         /// requires the usual <see cref="MsalUiRequiredException"/> recovery.
         /// Redeem <see cref="AuthenticationResult.AccessToken"/> at the external authorization server,
-        /// not at an API. Public clients, brokers, and PoP options are not supported.
+        /// not at an API. Public clients are not supported.
         /// </remarks>
+#if !SUPPORTS_CONFIDENTIAL_CLIENT
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+#endif
         public AcquireTokenSilentParameterBuilder WithIdJag(string audience, string resource = null)
         {
             ValidateUseOfExperimentalFeature();

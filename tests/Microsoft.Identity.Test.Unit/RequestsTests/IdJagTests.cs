@@ -394,18 +394,42 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         [TestMethod]
-        public async Task UnsupportedOptionsAreRejectedRegardlessOfCallOrderAsync()
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task IdJagDoesNotAddAuthenticationSchemeRestrictionsAsync(bool idJagFirst)
         {
             // Arrange
             using var httpManager = new MockHttpManager();
             var app = BuildApp(httpManager);
             var pop = new PoPAuthenticationConfiguration(new Uri(Resource));
+            var handler = AddTokenResponse(httpManager, MockHelpers.CreateFailureTokenResponseMessage("invalid_request"),
+                new Dictionary<string, string> { ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer" });
+            var request = app.AcquireTokenOnBehalfOf(s_scopes, new UserAssertion("assertion"));
+            if (idJagFirst)
+            {
+                request.WithIdJag(Audience).WithSignedHttpRequestProofOfPossession(pop);
+            }
+            else
+            {
+                request.WithSignedHttpRequestProofOfPossession(pop).WithIdJag(Audience);
+            }
+
+            // Act
+            var error = await Assert.ThrowsAsync<MsalServiceException>(() => request.ExecuteAsync()).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual("invalid_request", error.ErrorCode);
+            Assert.IsNotNull(handler.ActualRequestMessage);
+        }
+
+        [TestMethod]
+        public async Task UnsupportedClientsAndGrantsAreRejectedAsync()
+        {
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
 
             // Act / Assert
-            await Assert.ThrowsAsync<InvalidOperationException>(() => app.AcquireTokenOnBehalfOf(s_scopes, new UserAssertion("assertion"))
-                .WithIdJag(Audience).WithSignedHttpRequestProofOfPossession(pop).ExecuteAsync()).ConfigureAwait(false);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => app.AcquireTokenOnBehalfOf(s_scopes, new UserAssertion("assertion"))
-                .WithSignedHttpRequestProofOfPossession(pop).WithIdJag(Audience).ExecuteAsync()).ConfigureAwait(false);
             await Assert.ThrowsAsync<InvalidOperationException>(() => ((ILongRunningWebApi)app)
                 .AcquireTokenInLongRunningProcess(s_scopes, "session-key").WithIdJag(Audience).ExecuteAsync()).ConfigureAwait(false);
             var publicApp = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
