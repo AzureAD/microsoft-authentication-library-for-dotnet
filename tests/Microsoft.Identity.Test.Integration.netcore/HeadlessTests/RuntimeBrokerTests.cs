@@ -466,7 +466,8 @@ namespace Microsoft.Identity.Test.Integration.Broker
                             .ExecuteAsync(cancellation.Token)).ConfigureAwait(false);
 
                     // Assert
-                    StringAssert.Contains(exLinux.AdditionalExceptionData[MsalException.BrokerErrorContext], "requestedScopes is NULL or EMPTY");
+                    Assert.AreEqual("IncorrectConfiguration", exLinux.AdditionalExceptionData[MsalException.BrokerErrorStatus]);
+                    Assert.AreEqual("Required parameters are missing.", exLinux.AdditionalExceptionData[MsalException.BrokerErrorContext]);
                 }
                 finally
                 {

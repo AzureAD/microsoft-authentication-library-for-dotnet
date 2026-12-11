@@ -59,13 +59,14 @@ namespace Microsoft.Identity.Test.Integration.Broker
         {
             // Arrange
             AuthenticationResult initialResult = await SignInWithFicAsync().ConfigureAwait(false);
+            AssertBrokerResult(initialResult);
 
             // Act
             AuthenticationResult cachedResult = await _pca.AcquireTokenSilent(s_scopes, initialResult.Account)
                 .ExecuteAsync(_cancellation.Token).ConfigureAwait(false);
 
             // Assert
-            AssertBrokerResult(cachedResult);
+            AssertBrokerResult(cachedResult, expectBrokerAppUsed: false);
             Assert.IsTrue(string.Equals(initialResult.AccessToken, cachedResult.AccessToken, StringComparison.Ordinal),
                 "Silent acquisition should reuse the broker-cached token without resupplying FIC.");
         }
@@ -75,9 +76,10 @@ namespace Microsoft.Identity.Test.Integration.Broker
         {
             // Arrange
             AuthenticationResult initialResult = await SignInWithFicAsync().ConfigureAwait(false);
+            AssertBrokerResult(initialResult);
             AuthenticationResult cachedResult = await _pca.AcquireTokenSilent(s_scopes, initialResult.Account)
                 .ExecuteAsync(_cancellation.Token).ConfigureAwait(false);
-            AssertBrokerResult(cachedResult);
+            AssertBrokerResult(cachedResult, expectBrokerAppUsed: false);
             Assert.IsTrue(string.Equals(initialResult.AccessToken, cachedResult.AccessToken, StringComparison.Ordinal),
                 "Silent acquisition should reuse the broker-cached token before force refresh.");
 
@@ -129,7 +131,7 @@ namespace Microsoft.Identity.Test.Integration.Broker
             return await LinuxBrokerFicTestHelper.SignInAsync(_pca, s_scopes, _cancellation.Token).ConfigureAwait(false);
         }
 
-        private static void AssertBrokerResult(AuthenticationResult result)
+        private static void AssertBrokerResult(AuthenticationResult result, bool expectBrokerAppUsed = true)
         {
             Assert.IsFalse(string.IsNullOrEmpty(result.AccessToken), "Broker acquisition returned no token.");
             Assert.IsNotNull(result.Account);
@@ -141,7 +143,13 @@ namespace Microsoft.Identity.Test.Integration.Broker
             using JsonDocument telemetry = JsonDocument.Parse(result.AuthenticationResultMetadata.Telemetry);
             Assert.IsTrue(telemetry.RootElement.TryGetProperty("broker_app_used", out JsonElement brokerAppUsed),
                 "Broker telemetry did not report whether the broker app was used.");
-            Assert.AreEqual("true", brokerAppUsed.ToString(), "Authentication must use the native Linux broker.");
+            Assert.AreEqual(expectBrokerAppUsed ? "true" : "false", brokerAppUsed.ToString(),
+                "Unexpected native Linux broker-app usage.");
+            if (!expectBrokerAppUsed)
+            {
+                Assert.AreEqual("AT", telemetry.RootElement.GetProperty("auth_flow").GetString(),
+                    "Silent acquisition should use the native access-token cache.");
+            }
         }
     }
 }
