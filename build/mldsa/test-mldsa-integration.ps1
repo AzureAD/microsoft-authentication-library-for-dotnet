@@ -34,9 +34,10 @@ try {
         }
         $manifest = Get-Content "$ArtifactDirectory\package-evidence.json" -Raw | ConvertFrom-Json
         $liveConfig = Join-Path ([IO.Path]::GetTempPath()) ("mldsa-live-" + [guid]::NewGuid().ToString('N') + '.json')
-        $requested = if ($env:MLDSA_CREDENTIALS) { @($env:MLDSA_CREDENTIALS | ConvertFrom-Json) } else {
-            @([pscustomobject]@{CredentialId='configured-live-credential';Algorithm=$env:MLDSA_ALGORITHM;Thumbprint=$thumbprint;PfxPath=$pfx})
+        $requested = if ($env:MLDSA_CREDENTIALS) { $env:MLDSA_CREDENTIALS | ConvertFrom-Json } else {
+            [pscustomobject]@{CredentialId='configured-live-credential';Algorithm=$env:MLDSA_ALGORITHM;Thumbprint=$thumbprint;PfxPath=$pfx}
         }
+        $requested = @($requested)
         if ($requested.Count -eq 0) { throw 'The required live credential matrix is empty.' }
         $configurations = @($requested | ForEach-Object {
             @{
@@ -60,7 +61,8 @@ try {
     $windowsHost = [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)
     $expectedDisabled = 0
     $expected = if ($Layer -eq 'E2E') {
-        $credentials = @(Get-Content $env:MSAL_MLDSA_LIVE_CONFIG -Raw | ConvertFrom-Json)
+        $credentials = Get-Content $env:MSAL_MLDSA_LIVE_CONFIG -Raw | ConvertFrom-Json
+        $credentials = @($credentials)
         if ($credentials.Count -eq 0) { throw 'Required live credentials were not configured.' }
         $disabledCredentials = @($credentials | Where-Object { $_.Algorithm -in @('ES384', 'ML-DSA-87') })
         $expectedDisabled = 4 * $disabledCredentials.Count

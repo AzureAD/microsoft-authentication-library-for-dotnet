@@ -542,6 +542,8 @@ namespace Microsoft.Identity.Test.Unit
 
                 // Assert
                 Assert.AreEqual(MsalError.CryptographicError, error.ErrorCode);
+                StringAssert.Contains(error.InnerException.Message, "SENSITIVE_NATIVE_SENTINEL");
+                Assert.AreEqual(unchecked((int)0x80090010), error.InnerException.HResult);
                 string text = string.Join("\n", logs);
                 StringAssert.Contains(text, "ML-DSA signing backend=Native; outcome=failure;");
                 StringAssert.Contains(text, "nativeHResult=0x80090010");
@@ -642,8 +644,16 @@ namespace Microsoft.Identity.Test.Unit
 
             internal override MLDsa GetPrivateKey(X509Certificate2 certificate)
             {
-                _key = new PolicyTestKey(new CryptographicException(unchecked((int)0x80090010)));
+                _key = new PolicyTestKey(new SensitiveSigningException());
                 return _key;
+            }
+        }
+
+        private sealed class SensitiveSigningException : CryptographicException
+        {
+            internal SensitiveSigningException() : base("SENSITIVE_NATIVE_SENTINEL")
+            {
+                HResult = unchecked((int)0x80090010);
             }
         }
 
