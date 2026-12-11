@@ -42,7 +42,8 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var commonParameters = new AcquireTokenCommonParameters { Scopes = s_scopes };
             if (idJag)
             {
-                commonParameters.SetIdJag(Audience, Resource);
+                commonParameters.IdJagAudience = Audience;
+                commonParameters.IdJagResource = Resource;
             }
             var context = new RequestContext(harness.ServiceBundle, Guid.NewGuid(), null);
             var authority = await Authority.CreateAuthorityForRequestAsync(context, commonParameters.AuthorityOverride).ConfigureAwait(false);

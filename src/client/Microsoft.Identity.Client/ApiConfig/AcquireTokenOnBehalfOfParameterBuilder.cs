@@ -85,7 +85,16 @@ namespace Microsoft.Identity.Client
         public AcquireTokenOnBehalfOfParameterBuilder WithIdJag(string audience, string resource = null)
         {
             ValidateUseOfExperimentalFeature();
-            CommonParameters.SetIdJag(audience, resource);
+            if (string.IsNullOrWhiteSpace(audience))
+            {
+                throw new ArgumentException("An ID-JAG audience is required.", nameof(audience));
+            }
+            if (resource is not null && string.IsNullOrWhiteSpace(resource))
+            {
+                throw new ArgumentException("An ID-JAG resource must be nonempty when specified.", nameof(resource));
+            }
+            CommonParameters.IdJagAudience = audience;
+            CommonParameters.IdJagResource = resource;
             return this;
         }
 
