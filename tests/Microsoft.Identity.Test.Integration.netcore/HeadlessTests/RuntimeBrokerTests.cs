@@ -441,10 +441,41 @@ namespace Microsoft.Identity.Test.Integration.Broker
             Assert.AreEqual(user.Upn, account.Username);
         }
 
-        [RunOn(SkipConditions.OneBranchBuild | SkipConditions.Linux)]
+        [RunOn(SkipConditions.OneBranchBuild)]
+        [DoNotParallelize]
         [DataRow(null)]
         public async Task WamAddDefaultScopesWhenNoScopesArePassedAsync(string scopes)
         {
+            if (SharedUtilities.IsLinuxPlatform())
+            {
+                // Arrange
+                IPublicClientApplication linuxPca = LinuxBrokerFicTestHelper.CreateApplication();
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                try
+                {
+                    AuthenticationResult login = await LinuxBrokerFicTestHelper.SignInAsync(
+                        linuxPca,
+                        new[] { CoreUiTestConstants.MSGraph + "/.default" },
+                        cancellation.Token).ConfigureAwait(false);
+                    Assert.IsFalse(string.IsNullOrEmpty(login.AccessToken), "FIC sign-in returned no token.");
+                    Assert.AreEqual(TokenSource.Broker, login.AuthenticationResultMetadata.TokenSource);
+
+                    // Act
+                    var exLinux = await AssertException.TaskThrowsAsync<MsalServiceException>(
+                        () => linuxPca.AcquireTokenSilent(new string[] { scopes }, login.Account)
+                            .ExecuteAsync(cancellation.Token)).ConfigureAwait(false);
+
+                    // Assert
+                    StringAssert.Contains(exLinux.AdditionalExceptionData[MsalException.BrokerErrorContext], "requestedScopes is NULL or EMPTY");
+                }
+                finally
+                {
+                    await LinuxBrokerFicTestHelper.RemoveTestAccountsAsync(linuxPca).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
             IntPtr intPtr = TestUtils.GetWindowHandle();
 
             Func<IntPtr> windowHandleProvider = () => intPtr;
@@ -456,19 +487,11 @@ namespace Microsoft.Identity.Test.Integration.Broker
                .WithBroker(_brokerOptions)
                .Build();
             // Act
-            if (SharedUtilities.IsLinuxPlatform()) {
-                var exLinux = await AssertException.TaskThrowsAsync<MsalServiceException>(
+            var ex = await AssertException.TaskThrowsAsync<MsalUiRequiredException>(
                  () => pca.AcquireTokenSilent(new string[] { scopes }, PublicClientApplication.OperatingSystemAccount)
                         .ExecuteAsync())
                         .ConfigureAwait(false);
-                StringAssert.Contains(exLinux.AdditionalExceptionData[MsalException.BrokerErrorContext], "requestedScopes is NULL or EMPTY");
-            } else {
-                var ex = await AssertException.TaskThrowsAsync<MsalUiRequiredException>(
-                 () => pca.AcquireTokenSilent(new string[] { scopes }, PublicClientApplication.OperatingSystemAccount)
-                        .ExecuteAsync())
-                        .ConfigureAwait(false);
-                Assert.IsFalse(string.IsNullOrEmpty(ex.ErrorCode));
-            }
+            Assert.IsFalse(string.IsNullOrEmpty(ex.ErrorCode));
         }
 
         [RunOn(SkipConditions.OneBranchBuild | SkipConditions.Linux)]
