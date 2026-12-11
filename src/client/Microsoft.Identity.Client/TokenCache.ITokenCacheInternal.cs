@@ -101,7 +101,7 @@ namespace Microsoft.Identity.Client
                                     requestParams.AppConfig.ClientId,
                                     response,
                                     homeAccountId,
-                                    requestParams.PartitionRefreshToken ? requestParams.CacheKeyComponents : null)
+                                    requestParams.RefreshTokenCacheKeyComponents)
                 {
                     OboCacheKey = CacheKeyFactory.GetOboKey(requestParams.LongRunningOboCacheKey, requestParams.UserAssertion),
                 };
@@ -575,8 +575,8 @@ namespace Microsoft.Identity.Client
         private void FilterRefreshTokensByAdditionalKeyComponents(List<MsalRefreshTokenCacheItem> refreshTokens, AuthenticationRequestParameters requestParams)
         {
             bool requestHasComponents =
-                requestParams.CacheKeyComponents != null &&
-                requestParams.CacheKeyComponents.Count > 0;
+                requestParams.RefreshTokenCacheKeyComponents != null &&
+                requestParams.RefreshTokenCacheKeyComponents.Count > 0;
 
             int countBeforeFilter = refreshTokens.Count;
 
@@ -584,7 +584,7 @@ namespace Microsoft.Identity.Client
             {
                 refreshTokens.FilterWithLogging(item =>
                     item.AdditionalCacheKeyComponents != null &&
-                    CollectionHelpers.AreDictionariesEqual(item.AdditionalCacheKeyComponents, requestParams.CacheKeyComponents),
+                    CollectionHelpers.AreDictionariesEqual(item.AdditionalCacheKeyComponents, requestParams.RefreshTokenCacheKeyComponents),
                     requestParams.RequestContext.Logger,
                     "Filtering RTs by additional key components");
             }

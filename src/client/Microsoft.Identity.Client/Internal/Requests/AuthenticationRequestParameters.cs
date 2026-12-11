@@ -107,6 +107,24 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 AccessTokenCacheKeyComponents.Add(Constants.IdJagResourceCacheKey, IdJagResource ?? string.Empty);
             }
             PartitionRefreshToken = commonParameters.PartitionRefreshToken;
+            if (PartitionRefreshToken && cacheKeyComponents is not null)
+            {
+                if (commonParameters.RefreshTokenCacheKeyNames is null)
+                {
+                    RefreshTokenCacheKeyComponents = cacheKeyComponents;
+                }
+                else
+                {
+                    RefreshTokenCacheKeyComponents = new SortedList<string, string>(cacheKeyComponents.Comparer);
+                    foreach (string key in commonParameters.RefreshTokenCacheKeyNames)
+                    {
+                        if (cacheKeyComponents.TryGetValue(key, out string value))
+                        {
+                            RefreshTokenCacheKeyComponents.Add(key, value);
+                        }
+                    }
+                }
+            }
 
             // Defer JSON merge to first access — cache hits never read ClaimsAndClientCapabilities,
             // so we avoid parsing on the hot path.
@@ -202,6 +220,8 @@ namespace Microsoft.Identity.Client.Internal.Requests
         public SortedList<string, string> CacheKeyComponents {get; private set; }
 
         public SortedList<string, string> AccessTokenCacheKeyComponents { get; private set; }
+
+        public SortedList<string, string> RefreshTokenCacheKeyComponents { get; }
 
         internal X509Certificate2 CertificateForCacheAssociation { get; private set; }
 

@@ -121,6 +121,11 @@ namespace Microsoft.Identity.Client.Extensibility
             builder.CommonParameters.CacheKeyComponents ??= new SortedList<string, Func<CancellationToken, Task<string>>>();
             string capturedValue = value;
             builder.CommonParameters.CacheKeyComponents[key] = (CancellationToken _) => Task.FromResult(capturedValue);
+            if (partitionRefreshToken)
+            {
+                builder.CommonParameters.RefreshTokenCacheKeyNames ??= new HashSet<string>(StringComparer.Ordinal);
+                builder.CommonParameters.RefreshTokenCacheKeyNames.Add(key);
+            }
             builder.CommonParameters.PartitionRefreshToken |= partitionRefreshToken;
             return (T)builder;
         }
