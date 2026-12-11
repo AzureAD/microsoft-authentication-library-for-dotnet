@@ -26,6 +26,10 @@ internal static class Program
 
     private static Task<int> Main(string[] args)
     {
+        if (args.Length == 1 && (args[0] == "memory-only-package" || args[0] == "memory-only-package-excluded"))
+        {
+            return InMemoryPackageProbe.RunAsync(args[0] == "memory-only-package-excluded");
+        }
         if (args.Length == 2 && args[0] == "deployment")
         {
             return Task.FromResult(DeploymentProbe.Run(args[1]));
@@ -224,6 +228,7 @@ internal static class Program
         api,
         type = exception.GetType().FullName,
         hresult = "0x" + exception.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture),
+        errorCode = (exception as MsalException)?.ErrorCode,
         message = exception.Message,
         inner = exception.InnerException is null ? null : Describe(api, exception.InnerException)
     };

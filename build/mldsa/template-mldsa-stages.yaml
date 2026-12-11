@@ -33,10 +33,8 @@ stages:
             version: 10.0.x
         - pwsh: |
             $ErrorActionPreference = 'Stop'
-            ./build/mldsa/get-symcrypt-validation-assets.ps1
-            dotnet restore src/client/Microsoft.Identity.Client/Microsoft.Identity.Client.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
-            if ($LASTEXITCODE) { throw 'Product restore failed.' }
-            ./build/mldsa/prepare-mldsa-package.ps1 -OutputDirectory '$(Build.ArtifactStagingDirectory)\mldsa-package' -Version '99.0.0-mldsa-validation.ci.$(Build.BuildId)'
+            if (-not (Test-Path '$(MldsaWilsonPackage)')) { throw 'Supply the separately built Wilson nupkg; MSAL does not acquire or package native code.' }
+            ./build/mldsa/prepare-managed-validation-package.ps1 -WilsonPackage '$(MldsaWilsonPackage)' -OutputDirectory '$(Build.ArtifactStagingDirectory)\mldsa-package' -Version '99.0.0-mldsa-validation.ci.$(Build.BuildId)'
           displayName: Build exact nonshipping package once
         - publish: $(Build.ArtifactStagingDirectory)\mldsa-package
           artifact: mldsa-package
@@ -57,7 +55,7 @@ stages:
         - bash: |
             set -eu
             docker build -t msal-mldsa-ci -f build/mldsa/Dockerfile build/mldsa
-            docker run --rm -v "$(Build.SourcesDirectory):/repo" -v "$(Pipeline.Workspace)/mldsa-package:/package:ro" msal-mldsa-ci pwsh -NoProfile -File build/mldsa/test-mldsa-linux.ps1 -ArtifactDirectory /package -OutputDirectory /repo/artifacts/mldsa-linux
+            docker run --rm -v "$(Build.SourcesDirectory):/repo" -v "$(Pipeline.Workspace)/mldsa-package:/package:ro" msal-mldsa-ci pwsh -NoProfile -File build/mldsa/test-mldsa-linux.ps1 -ArtifactDirectory /package -OutputDirectory /repo/artifacts/mldsa-linux -WilsonVersion "$(MldsaWilsonVersion)"
           displayName: Real provider and package-consumer cases, no skips
         # Do not scan root-owned, private single-file extraction directories.
         - ${{ each results in split('provider,package/results', ',') }}:
@@ -99,20 +97,21 @@ stages:
           version: 8.0.x
       - powershell: |
           $ErrorActionPreference = 'Stop'
-          dotnet restore tests\Microsoft.Identity.Test.Integration.netcore\Microsoft.Identity.Test.Integration.NetCore.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
+          $manifest = Get-Content '$(Pipeline.Workspace)\mldsa-package\package-evidence.json' -Raw | ConvertFrom-Json
+          if ('$(MldsaWilsonVersion)' -ne $manifest.wilsonVersion) { throw 'Wilson version must match the supplied artifact.' }
+          dotnet restore tests\Microsoft.Identity.Test.Integration.netcore\Microsoft.Identity.Test.Integration.NetCore.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM= -p:IdentityModelSymCryptVersion=$(MldsaWilsonVersion) -p:SymCryptNonShippingValidation=true --configfile '$(Pipeline.Workspace)\mldsa-package\NuGet.Config'
           if ($LASTEXITCODE) { throw 'Integration restore failed.' }
-          dotnet build src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj -c Release --no-restore -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
+          dotnet build src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj -c Release --no-restore -p:INCLUDE_MOBILE_AND_LEGACY_TFM= -p:IdentityModelSymCryptVersion=$(MldsaWilsonVersion) -p:SymCryptNonShippingValidation=true
           if ($LASTEXITCODE) { throw 'Product build failed.' }
         displayName: Prepare existing test infrastructure
       - ${{ if eq(layer, 'Integration') }}:
         - powershell: |
             $ErrorActionPreference = 'Stop'
-            ./build/mldsa/get-symcrypt-validation-assets.ps1
             $openssl = ./build/mldsa/get-mldsa-validation-openssl.ps1 -OutputDirectory '$(Agent.TempDirectory)\mldsa-tools-$(Build.BuildId)'
             Write-Host "##vso[task.setvariable variable=MldsaValidationOpenSsl]$openssl"
-            dotnet restore tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
+            dotnet restore tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM= -p:IdentityModelSymCryptVersion=$(MldsaWilsonVersion) -p:SymCryptNonShippingValidation=true --configfile '$(Pipeline.Workspace)\mldsa-package\NuGet.Config'
             if ($LASTEXITCODE) { throw 'Provider restore failed.' }
-            ./build/mldsa/test-mldsa.ps1 -TargetFramework net48,net8.0,net10.0 -OpenSsl $openssl -ResultsDirectory '$(Agent.TempDirectory)\mldsa-provider-$(Build.BuildId)'
+            ./build/mldsa/test-mldsa.ps1 -TargetFramework net48,net8.0,net10.0 -OpenSsl $openssl -ResultsDirectory '$(Agent.TempDirectory)\mldsa-provider-$(Build.BuildId)' -WilsonVersion '$(MldsaWilsonVersion)'
           displayName: Required Windows provider regressions
       - ${{ if and(eq(layer, 'E2E'), eq(parameters.mldsaE2ECredentialSource, 'secureFile')) }}:
         - task: DownloadSecureFile@1

@@ -113,8 +113,8 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 try
                 {
                     logger?.Info($"ML-DSA signing backend={backend}; outcome={(succeeded ? "success" : "failure")}; nativeHResult=0x{(nativeFailure?.HResult ?? 0):X8}; " +
-                        $"fallback={SymCryptMlDsa.SafeFailureCode(fallbackFailure)}; fallbackHResult=0x{(fallbackFailure?.InnerException?.HResult ?? fallbackFailure?.HResult ?? 0):X8}; " +
-                        $"nativeCode=0x{(fallbackFailure?.Data["SymCryptNativeError"] as uint? ?? 0):X8}; win32={(fallbackFailure?.InnerException as System.ComponentModel.Win32Exception)?.NativeErrorCode ?? 0}");
+                        $"fallback={SymCryptMlDsa.SafeFailureCode(fallbackFailure)}; fallbackHResult=0x{SymCryptMlDsa.CauseHResult(fallbackFailure):X8}; " +
+                        $"nativeCode=0x{SymCryptMlDsa.NativeError(fallbackFailure):X8}; win32={SymCryptMlDsa.OsError(fallbackFailure)}");
                 }
                 catch (Exception)
                 {

@@ -9,7 +9,12 @@
     <MsalValidationVersion Condition="'$(MsalValidationVersion)' == ''">99.0.0-mldsa-validation</MsalValidationVersion>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Identity.Client" Version="$(MsalValidationVersion)" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="$(MsalValidationVersion)" GeneratePathProperty="true"
+                      ExcludeAssets="$(MsalValidationExcludeAssets)" />
+    <PackageReference Include="Microsoft.IdentityModel.SymCrypt" Version="$(SymCryptValidationVersion)"
+                      Condition="'$(SymCryptExcludeNative)' == 'true' or '$(SymCryptExplicitNative)' == 'true'">
+      <ExcludeAssets Condition="'$(SymCryptExcludeNative)' == 'true'">native</ExcludeAssets>
+    </PackageReference>
   </ItemGroup>
   <Target Name="SelectInstalledNetstandardMsal" AfterTargets="ResolvePackageAssets" Condition="'$(MsalValidationForceNetstandard)' == 'true'">
     <ItemGroup>
@@ -22,10 +27,6 @@
       <HintPath>$(PkgMicrosoft_Identity_Client)\lib\netstandard2.0\Microsoft.Identity.Client.dll</HintPath>
       <Private>true</Private>
     </Reference>
-    <Content Include="$(PkgMicrosoft_Identity_Client)\runtimes\**\native\*">
-      <Link>runtimes\%(RecursiveDir)native\%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'">
     <Reference Include="System.Net.Http" />

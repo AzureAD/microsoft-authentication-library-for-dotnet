@@ -417,7 +417,7 @@ internal static class LiveValidation
 
     internal static List<Dictionary<string, object>> SafeErrorChain(Exception exception)
     {
-        const int Limit = 5;
+        const int Limit = 6;
         var errors = new List<Dictionary<string, object>>();
         var pending = new Queue<Exception>();
         pending.Enqueue(exception);
@@ -432,7 +432,14 @@ internal static class LiveValidation
             if (current is System.ComponentModel.Win32Exception win32) { error["win32Error"] = win32.NativeErrorCode; }
             if (current.InnerException is System.ComponentModel.Win32Exception innerWin32) { error["win32Error"] = innerWin32.NativeErrorCode; }
             if (current is MsalException msal) { error["msalErrorCode"] = SafeIdentifier(msal.ErrorCode); }
-            if (current.Data["SymCryptNativeError"] is uint nativeError) { error["symCryptError"] = "0x" + nativeError.ToString("X8"); }
+            // Reflection is confined to this package-only test app so net462 needs no Wilson reference.
+            if (current.GetType().FullName == "Microsoft.IdentityModel.SymCrypt.SymCryptException")
+            {
+                if (current.GetType().GetProperty("NativeErrorCode").GetValue(current) is uint nativeError)
+                    error["symCryptError"] = "0x" + nativeError.ToString("X8");
+                if (current.GetType().GetProperty("OsErrorCode").GetValue(current) is int osError)
+                    error["win32Error"] = osError;
+            }
             errors.Add(error);
             IEnumerable<Exception> children = current is AggregateException aggregate ? aggregate.InnerExceptions :
                 current.InnerException is null ? Array.Empty<Exception>() : new[] { current.InnerException };
