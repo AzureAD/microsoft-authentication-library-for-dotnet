@@ -266,13 +266,11 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             #pragma warning restore CS0618
 
             var ccaAuthority = new Uri("https://login.microsoftonline.us/" + authResult.TenantId);
-#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create("c0555d2d-02f2-4838-802e-3463422e571d")
                 .WithAuthority(ccaAuthority, true)
                 .WithAzureRegion(TestConstants.Region) // should be ignored by OBO
-                .WithClientSecret(_keyVaultMsidLab.GetSecretByName(TestConstants.MsalArlingtonOBOKeyVaultSecretName).Value)
-#pragma warning restore CS0618
+                .WithCertificate(_labAuthCert)
                 .WithTestLogging()
                 .Build();
 
