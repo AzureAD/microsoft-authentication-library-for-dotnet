@@ -38,8 +38,32 @@ The standalone harness defaults to ordinary-token cases so it builds against an 
 dotnet run --project tests/Microsoft.Identity.Test.Performance/Microsoft.Identity.Test.Performance.csproj --no-restore -c Release -f net10.0 -- --filter "*AccessTokenCacheItemBenchmarks*" --exporters json
 ```
 
-## Preliminary evidence
+## BenchmarkDotNet result, 2026-12-11
 
-No formal BenchmarkDotNet result is claimed yet. Earlier dependency-free profiling used the same benchmark bodies, Release SDK assemblies, Windows ARM64, and .NET 10.0.16. It found an ordinary-token allocation regression that was corrected in the product branch. Final allocations and serialized sizes were unchanged in the 16 matched ordinary cases; median timings varied approximately -9% to +12%, too noisy for a formal latency pass.
+[Run 48882897061](https://github.com/hossnrabbit/msal-id-jag-benchmarks/actions/runs/48882897061) completed successfully in 9 minutes 41 seconds. All 16 baseline cases and 32 feature cases have measured statistics and allocation data.
+
+- Harness: `bd6393e64b7748199a86586cc23458a419e080ee`.
+- Baseline SDK source: `c3fd03f44905abd869cc221909cee480ccfbfe61`.
+- Feature SDK source: `c5b054e637103e37b1ea212fe91b8d22a75af412`.
+- Same Ubuntu 26.04.1 x64 runner, Intel Xeon Platinum 8573C, .NET 10.0.16, SDK 10.0.405 selected by the repository's existing SDK policy, Release configuration, and BenchmarkDotNet 0.13.12.
+- Both source revisions use the identical security dependency updates documented above. This is not a measurement of their original vulnerable dependency graphs.
+- Artifact: `id-jag-cache-comparison-48882897061` (ID `16573401740`), containing full JSON/CSV/HTML/Markdown reports, environment details, exact commit identifiers, and adjusted dependency manifests.
+
+For the 16 matching ordinary-token cases, positive time deltas mean slower:
+
+| Operation | Mean time change across four cases | Allocated-byte change per operation |
+| --- | --- | --- |
+| Construct | -1.56% to +0.68% | 0 B in every case |
+| Deserialize | -1.33% to +2.34% | 0 B in every case |
+| Serialize | -1.20% to +1.37% | 0 B in every case |
+| SnapshotClone | -0.40% to +2.47% | 0 B in every case |
+
+The three rows whose reported feature confidence interval is wholly above the baseline interval are deserialization with eight scopes and no additional components (+2.34%), and snapshot cloning with eight scopes without/with components (+1.32%/+2.47%). These are observed increases, not dismissed as measurement noise. This single-run microbenchmark establishes completed measurement and unchanged allocations, not a universal zero-latency-regression guarantee or a pre-agreed acceptance threshold. The 16 feature-only case-sensitive rows have no pre-feature equivalent.
+
+The upstream workflow remains disabled and PR #6313 was not changed by this execution. The initial run `48882158562` failed during NuGet audit before benchmarking; it is not included in these results.
+
+## Earlier preliminary evidence
+
+Earlier dependency-free profiling used the same benchmark bodies, Release SDK assemblies, Windows ARM64, and .NET 10.0.16. It found an ordinary-token allocation regression that was corrected in the product branch. Final allocations and serialized sizes were unchanged in the 16 matched ordinary cases; median timings varied approximately -9% to +12%, too noisy for a formal latency pass.
 
 For a synthetic 1,000-character ID-JAG, the cache refactor reduced serialized item size by 74 bytes without a resource and 41 bytes with a resource, for both one and eight scopes. These preliminary measurements are not a completed BenchmarkDotNet or live-authentication verification gate.
