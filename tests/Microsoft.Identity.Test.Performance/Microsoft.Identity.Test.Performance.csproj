@@ -11,6 +11,11 @@
     <IsPackable>false</IsPackable>
     <GenerateProgramFile>false</GenerateProgramFile>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <DefineConstants>$(DefineConstants);BENCHMARK_DOTNET</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IdJagScopePolicyEnabled)' != 'false'">
+    <DefineConstants>$(DefineConstants);IDJAG_SCOPE_POLICY</DefineConstants>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(UseIdentityWeb)' == 'true'">
@@ -20,7 +25,7 @@
   <ItemGroup Condition="'$(UseIdentityWeb)' == 'true'">
     <PackageReference Include="Microsoft.Identity.Web.TokenCache" Version="*" />
     <PackageReference Include="Microsoft.Identity.Client" Version="*" />
-    <Compile Remove="TokenCacheSnapshotBenchmarks.cs;TokenCacheRetentionBenchmarks.cs;RetainedMemoryDiagnoser.cs" />
+    <Compile Remove="TokenCacheSnapshotBenchmarks.cs;TokenCacheRetentionBenchmarks.cs;RetainedMemoryDiagnoser.cs;AccessTokenCacheItemBenchmarks.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseIdentityWeb)' != 'true'">

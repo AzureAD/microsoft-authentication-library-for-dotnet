@@ -61,16 +61,26 @@ namespace Microsoft.Identity.Client.Utils
             return false;
         }
 
-        public static HashSet<string> ConvertStringToScopeSet(string singleString, bool caseSensitive = false)
+        public static HashSet<string> ConvertStringToScopeSet(string singleString)
         {
             if (string.IsNullOrEmpty(singleString))
             {
-                return caseSensitive ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>();
+                return new HashSet<string>();
             }
 
             return new HashSet<string>(
                 singleString.Split(' '), 
-                caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static HashSet<string> ConvertStringToCaseSensitiveScopeSet(string singleString)
+        {
+            if (string.IsNullOrEmpty(singleString))
+            {
+                return new HashSet<string>(StringComparer.Ordinal);
+            }
+
+            return new HashSet<string>(singleString.Split(' '), StringComparer.Ordinal);
         }
 
         public static HashSet<string> CreateScopeSet(IEnumerable<string> input)

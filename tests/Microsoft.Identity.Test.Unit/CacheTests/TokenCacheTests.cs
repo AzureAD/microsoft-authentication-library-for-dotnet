@@ -226,8 +226,13 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 TestConstants.ProductionPrefNetworkEnvironment, TestConstants.ClientId,
                 new MsalTokenResponse { AccessToken = "upper", Scope = "Files.Read", TokenType = "Bearer", ExpiresIn = 3600 },
                 TestConstants.Utid, _homeAccountId, scopeCaseSensitive: caseSensitive);
+            var ordinary = new MsalAccessTokenCacheItem(
+                TestConstants.ProductionPrefNetworkEnvironment, TestConstants.ClientId,
+                new MsalTokenResponse { AccessToken = "ordinary", Scope = "files.read", TokenType = "Bearer", ExpiresIn = 3600 },
+                TestConstants.Utid, _homeAccountId);
 
             Assert.AreEqual(!caseSensitive, lower.CacheKey == upper.CacheKey);
+            Assert.AreEqual(ordinary.iOSCacheKey.iOSGeneric, lower.iOSCacheKey.iOSGeneric);
             foreach (var restored in new[]
             {
                 MsalAccessTokenCacheItem.FromJsonString(lower.ToJsonString()),

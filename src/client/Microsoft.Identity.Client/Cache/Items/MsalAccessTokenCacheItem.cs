@@ -140,7 +140,9 @@ namespace Microsoft.Identity.Client.Cache.Items
             CredentialType = StorageJsonValues.CredentialTypeAccessToken;
 
             ScopeString = scopes;
-            ScopeSet = ScopeHelper.ConvertStringToScopeSet(scopes, scopeCaseSensitive);
+            ScopeSet = scopeCaseSensitive
+                ? ScopeHelper.ConvertStringToCaseSensitiveScopeSet(scopes)
+                : ScopeHelper.ConvertStringToScopeSet(scopes);
 
             ExpiresOn = expiresOn;
             ExtendedExpiresOn = extendedExpiresOn;
@@ -222,9 +224,8 @@ namespace Microsoft.Identity.Client.Cache.Items
 
             if (ScopeCaseSensitive)
             {
-                _credentialDescriptor += "-cs";
                 CacheKey = MsalCacheKeys.GetCaseSensitiveCredentialKey(
-                    HomeAccountId, Environment, _credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts);
+                    HomeAccountId, Environment, _credentialDescriptor + "-cs", ClientId, TenantId, ScopeString, _extraKeyParts);
             }
             else
             {
@@ -239,7 +240,7 @@ namespace Microsoft.Identity.Client.Cache.Items
         {
             string accountId = piiEnabled ? HomeAccountId : HomeAccountId?.GetHashCode().ToString();
             return ScopeCaseSensitive
-                ? MsalCacheKeys.GetCaseSensitiveCredentialKey(accountId, Environment, _credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts)
+                ? MsalCacheKeys.GetCaseSensitiveCredentialKey(accountId, Environment, _credentialDescriptor + "-cs", ClientId, TenantId, ScopeString, _extraKeyParts)
                 : MsalCacheKeys.GetCredentialKey(accountId, Environment, _credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts);
         }
 
@@ -250,7 +251,7 @@ namespace Microsoft.Identity.Client.Cache.Items
             string iOSAccount = MsalCacheKeys.GetiOSAccountKey(HomeAccountId, Environment);
 
             string iOSService = ScopeCaseSensitive
-                ? MsalCacheKeys.GetCaseSensitiveiOSServiceKey(_credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts)
+                ? MsalCacheKeys.GetCaseSensitiveiOSServiceKey(_credentialDescriptor + "-cs", ClientId, TenantId, ScopeString, _extraKeyParts)
                 : MsalCacheKeys.GetiOSServiceKey(_credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts);
 
             string iOSGeneric = MsalCacheKeys.GetiOSGenericKey(_credentialDescriptor, ClientId, TenantId);
