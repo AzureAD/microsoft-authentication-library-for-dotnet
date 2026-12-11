@@ -78,6 +78,11 @@ jobs:
           $featureSdk = (Get-Content feature/global.json -Raw | ConvertFrom-Json).sdk.version
           if ($baselineSdk -ne $featureSdk) { throw 'Choose revisions with the same pinned SDK for a comparable run.' }
           $project = 'tests/Microsoft.Identity.Test.Performance'
+          $securityVersions = @{
+            'Microsoft.Bcl.Cryptography' = '10.0.16'
+            'System.Formats.Asn1' = '10.0.16'
+            'System.ValueTuple' = '4.6.2'
+          }
           foreach ($revision in @('baseline', 'feature')) {
             foreach ($file in @('AccessTokenCacheItemBenchmarks.cs', 'Program.cs', 'TokenCacheSnapshotBenchmarks.cs', 'Microsoft.Identity.Test.Performance.csproj')) {
               Copy-Item "harness/$project/$file" "$revision/$project/$file"
@@ -87,6 +92,14 @@ jobs:
             $scopePolicy = $projectXml.SelectSingleNode('/Project/PropertyGroup/IdJagScopePolicyEnabled')
             $scopePolicy.InnerText = if ($revision -eq 'feature') { $env:FEATURE_SCOPE_POLICY } else { 'false' }
             $projectXml.Save($projectPath)
+            $packagesPath = (Resolve-Path "$revision/Directory.Packages.props").Path
+            [xml]$packages = Get-Content $packagesPath -Raw
+            foreach ($package in $securityVersions.GetEnumerator()) {
+              $entries = $packages.SelectNodes("/Project/ItemGroup/PackageVersion[@Include='$($package.Key)']")
+              if ($entries.Count -ne 1) { throw "Expected one central version for $($package.Key)." }
+              $entries[0].SetAttribute('Version', $package.Value)
+            }
+            $packages.Save($packagesPath)
           }
       - name: Run baseline and feature benchmarks
         run: |
@@ -101,6 +114,7 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "$revision SDK inspection failed." }
               git rev-parse HEAD | Out-File "$artifactRoot/$revision-commit.txt"
               if ($LASTEXITCODE -ne 0) { throw "Unable to record $revision." }
+              Copy-Item Directory.Packages.props "$artifactRoot/$revision-Directory.Packages.props"
               dotnet restore tests/Microsoft.Identity.Test.Performance
               if ($LASTEXITCODE -ne 0) { throw "$revision restore failed." }
               dotnet run --project tests/Microsoft.Identity.Test.Performance --no-restore -c Release -f net10.0 -- --filter '*AccessTokenCacheItemBenchmarks*' --warmupCount 5 --iterationCount 10 --launchCount 1 --exporters json --artifacts "$artifactRoot/$revision"

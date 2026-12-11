@@ -24,6 +24,8 @@ Replace the example feature SHA to measure a later revision. Both revisions must
 
 Normal dependency restore occurs on the authorized CI runner using the repository's configured sources. Local NuGet restrictions remain in force: use existing assets with `--no-restore`, or an approved package source. No package feeds or audit settings are overridden.
 
+The first CI attempt was blocked by NU1903 for `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg). Both disposable SDK checkouts now receive the same security versions from upstream commit `342faf4e80c4651cda50f1f7986befbdb576388a`: `Microsoft.Bcl.Cryptography` 10.0.16, `System.Formats.Asn1` 10.0.16, and `System.ValueTuple` 4.6.2. The adjusted central package manifests are included in the artifacts. Results therefore compare the selected source revisions with these identical security updates, not their original dependency graphs. NuGet auditing and warnings-as-errors remain enabled; source branches are not modified.
+
 ## Cases
 
 The four operations are construction/key generation, JSON serialization, JSON deserialization, and snapshot cloning. Parameters cover one/eight scopes and absent/present additional cache-key components. The baseline has 16 cases. A feature with case-sensitive scope support has 32 cases, including both ordinary and case-sensitive policies.
