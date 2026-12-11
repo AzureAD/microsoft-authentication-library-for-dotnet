@@ -24,6 +24,8 @@ namespace Microsoft.Identity.Test.Integration.Broker
         private WamLoggerValidator _logger;
         private CancellationTokenSource _cancellation;
 
+        public TestContext TestContext { get; set; }
+
         [TestCleanup]
         public async Task CleanupAsync()
         {
@@ -84,9 +86,23 @@ namespace Microsoft.Identity.Test.Integration.Broker
                 "Silent acquisition should reuse the broker-cached token before force refresh.");
 
             // Act
-            AuthenticationResult refreshedResult = await _pca.AcquireTokenSilent(s_scopes, initialResult.Account)
-                .WithForceRefresh(true)
-                .ExecuteAsync(_cancellation.Token).ConfigureAwait(false);
+            AuthenticationResult refreshedResult;
+            try
+            {
+                refreshedResult = await _pca.AcquireTokenSilent(s_scopes, initialResult.Account)
+                    .WithForceRefresh(true)
+                    .ExecuteAsync(_cancellation.Token).ConfigureAwait(false);
+            }
+            catch (MsalException exception)
+            {
+                WriteBrokerTelemetry("FIC sign-in", initialResult.AuthenticationResultMetadata.Telemetry);
+                if (exception.AdditionalExceptionData.TryGetValue(MsalException.BrokerTelemetry, out string telemetry))
+                {
+                    WriteBrokerTelemetry("Force refresh failure", telemetry);
+                }
+
+                throw;
+            }
 
             // Assert
             AssertBrokerResult(refreshedResult);
@@ -129,6 +145,49 @@ namespace Microsoft.Identity.Test.Integration.Broker
             _logger = new WamLoggerValidator();
             _pca = LinuxBrokerFicTestHelper.CreateApplication(_logger, enablePiiLogging);
             return await LinuxBrokerFicTestHelper.SignInAsync(_pca, s_scopes, _cancellation.Token).ConfigureAwait(false);
+        }
+
+        private void WriteBrokerTelemetry(string stage, string telemetry)
+        {
+            if (string.IsNullOrEmpty(telemetry))
+            {
+                TestContext.WriteLine($"{stage}: native broker telemetry was not supplied.");
+                return;
+            }
+
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(telemetry);
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    TestContext.WriteLine($"{stage}: native broker telemetry was not a JSON object.");
+                    return;
+                }
+
+                // Do not dump telemetry that could contain account or credential data.
+                foreach (string field in new[]
+                {
+                    "broker_app_used",
+                    "request_eligible_for_broker",
+                    "broker_error_location",
+                    "execution_flow",
+                    "auth_flow",
+                    "msal_version",
+                    "broker_version",
+                    "prt_enabled",
+                    "request_new_prt"
+                })
+                {
+                    string value = document.RootElement.TryGetProperty(field, out JsonElement element)
+                        ? element.ToString()
+                        : "<not reported>";
+                    TestContext.WriteLine($"{stage}: {field}={value}");
+                }
+            }
+            catch (JsonException)
+            {
+                TestContext.WriteLine($"{stage}: native broker telemetry was not valid JSON.");
+            }
         }
 
         private static void AssertBrokerResult(AuthenticationResult result, bool expectBrokerAppUsed = true)
