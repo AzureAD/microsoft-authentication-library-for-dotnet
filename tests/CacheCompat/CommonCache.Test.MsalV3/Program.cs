@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommonCache.Test.Common;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Test.Integration.Infrastructure;
 
 namespace CommonCache.Test.MsalV2
 {
@@ -67,27 +68,59 @@ namespace CommonCache.Test.MsalV2
                     }
                     catch (MsalUiRequiredException)
                     {
-                        #pragma warning disable CS0618 // Type or memeber is obsolete
-                        var result = await app
-                            .AcquireTokenByUsernamePassword(scopes, labUserData.Upn, labUserData.Password)
-                            .ExecuteAsync(CancellationToken.None)
-                            .ConfigureAwait(false);
-                        #pragma warning restore CS0618
+                        var result = await AcquireUserFicTokenAsync(labUserData, scopes, testInputData).ConfigureAwait(false);
+
+                        if (!string.Equals(result.Account.Username, labUserData.Upn, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException($"UserFIC must return the configured cache-compat user {labUserData.Upn}.");
+                        }
 
                         if (string.IsNullOrWhiteSpace(result.AccessToken))
                         {
-                            results.Add(new CacheExecutorAccountResult(labUserData.Upn, string.Empty, false));
+                            throw new InvalidOperationException("The UserFIC bootstrap did not return an access token.");
                         }
-                        else
-                        {
-                            Console.WriteLine($"got token for '{result.Account.Username}' without the cache");
-                            results.Add(new CacheExecutorAccountResult(labUserData.Upn, result.Account.Username, false));
-                        }
+
+                        Console.WriteLine($"got token for '{result.Account.Username}' without the cache");
+                        results.Add(new CacheExecutorAccountResult(labUserData.Upn, result.Account.Username, false));
                     }
                 }
 
                 return results;
             }
+
+            // The original cache-test app must trust the lab certificate, and the original user must
+            // have a FIC matching the lab assertion. CI already installs this certificate.
+            private static async Task<AuthenticationResult> AcquireUserFicTokenAsync(
+                LabUserData user,
+                string[] scopes,
+                TestInputData testInputData)
+            {
+                string assertion = await UserFicLabAuthentication.GetUserAssertionAsync(user.TenantId)
+                    .ConfigureAwait(false);
+                var builder = UserFicLabAuthentication.CreateCertificateClientBuilder(
+                    user.ClientId, new Uri(user.Authority).GetLeftPart(UriPartial.Authority), user.TenantId);
+                if (string.Equals(user.TenantId, UserFicLabAuthentication.TenantId, StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.WithExtraQueryParameters(new Dictionary<string, (string value, bool includeInCacheKey)>
+                    {
+                        { "slice", ("first", false) }
+                    });
+                }
+
+                var client = builder.Build();
+
+                FileBasedTokenCacheHelper.ConfigureUserCache(
+                    testInputData.StorageType,
+                    client.UserTokenCache,
+                    CommonCacheTestUtils.MsalV2CacheFilePath,
+                    CommonCacheTestUtils.MsalV3CacheFilePath);
+
+                return await ((IByUserFederatedIdentityCredential)client)
+                    .AcquireTokenByUserFederatedIdentityCredential(scopes, user.Upn, assertion)
+                    .ExecuteAsync(CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+
         }
     }
 }

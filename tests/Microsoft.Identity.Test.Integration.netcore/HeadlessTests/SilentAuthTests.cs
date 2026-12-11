@@ -8,6 +8,7 @@ using Microsoft.Identity.Test.LabInfrastructure;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,7 +27,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         /// </summary>
         public TestContext TestContext { get; set; }
 
-        private IPublicClientApplication pca = null;
+        private IConfidentialClientApplication _userClient;
 
         [TestInitialize]
         public void TestInitialize()
@@ -38,21 +39,16 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         public async Task SilentAuth_ForceRefresh_Async()
         {
             var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
+            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
 
-            pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority("https://login.microsoftonline.com/organizations")
+            _userClient = UserFicTestHelper.CreateClientBuilder(app.AppId)
                 .WithTestLogging()
                 .Build();
 
-            Trace.WriteLine("Part 1 - Acquire a token with U/P");
-            #pragma warning disable CS0618 // Type or member is obsolete
-            AuthenticationResult authResult = await pca
-                .AcquireTokenByUsernamePassword(s_scopes, user.Upn, user.GetOrFetchPassword())
-                .ExecuteAsync(new CancellationTokenSource().Token)
+            Trace.WriteLine("Part 1 - Acquire a token with UserFIC");
+            AuthenticationResult authResult = await UserFicTestHelper
+                .AcquireTokenAsync(_userClient, s_scopes, user)
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
 
             await ValidateAuthResultAsync(authResult, user).ConfigureAwait(false);
         }
@@ -61,47 +57,44 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         public async Task SilentAuth_TokenCacheRemainsPersistent_Async()
         {
             var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
+            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string cacheFilePath = null;
 
             try
             {
                 cacheFilePath = Path.GetTempFileName();
 
-                var pca1 = PublicClientApplicationBuilder
-                   .Create(app.AppId)
+                var userClient1 = UserFicTestHelper.CreateClientBuilder(app.AppId)
                    .WithTestLogging()
-                   .WithAuthority("https://login.microsoftonline.com/organizations")
                    .Build();
 
-                SetCacheSerializationToFile(pca1, cacheFilePath);
+                SetCacheSerializationToFile(userClient1, cacheFilePath);
 
-                #pragma warning disable CS0618 // Type or member is obsolete
-                AuthenticationResult authResult = await pca1
-                    .AcquireTokenByUsernamePassword(s_scopes, user.Upn, user.GetOrFetchPassword())
-                    .ExecuteAsync()
+                AuthenticationResult authResult = await UserFicTestHelper
+                    .AcquireTokenAsync(userClient1, s_scopes, user)
                     .ConfigureAwait(false);
-                #pragma warning restore CS0618
 
                 MsalAssert.AssertAuthResult(authResult, user);
                 Assert.AreEqual(
-                   "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
+                   $"https://login.microsoftonline.com/{user.TenantId}/oauth2/v2.0/token",
                    authResult.AuthenticationResultMetadata.TokenEndpoint);
 
                 // simulate a restart by creating a new client
-                var pca2 = PublicClientApplicationBuilder
-                 .Create(app.AppId)
+                var userClient2 = UserFicTestHelper.CreateClientBuilder(app.AppId)
                  .WithTestLogging()
                  .Build();
 
-                SetCacheSerializationToFile(pca2, cacheFilePath);
+                SetCacheSerializationToFile(userClient2, cacheFilePath);
 
-                authResult = await pca2.AcquireTokenSilent(s_scopes, user.Upn)
-                  .WithTenantId("organizations")
+                var account = await userClient2.GetAccountAsync(authResult.Account.HomeAccountId.Identifier).ConfigureAwait(false);
+                Assert.IsNotNull(account, "The original account must survive cache serialization.");
+                authResult = await userClient2.AcquireTokenSilent(s_scopes, account)
+                  .WithTenantId(user.TenantId)
                   .ExecuteAsync()
                   .ConfigureAwait(false);
 
                 MsalAssert.AssertAuthResult(authResult, user);
+                Assert.AreEqual(TokenSource.Cache, authResult.AuthenticationResultMetadata.TokenSource);
             }
             finally
             {
@@ -118,12 +111,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         {
             MsalAssert.AssertAuthResult(authResult, user);
             var at1 = authResult.AccessToken;
-            // If test fails with "user needs to consent to the application, do an interactive request" error - see UsernamePassword tests
 
             Trace.WriteLine("Part 2 - Acquire a token silently, with forceRefresh = true");
-            IAccount account = await MsalAssert.AssertSingleAccountAsync(user, pca, authResult).ConfigureAwait(false);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(authResult.AccessToken));
+            IAccount account = (await ((IClientApplicationBase)_userClient).GetAccountsAsync().ConfigureAwait(false)).Single();
 
-            authResult = await pca.AcquireTokenSilent(s_scopes, account)
+            authResult = await _userClient.AcquireTokenSilent(s_scopes, account)
                 .WithForceRefresh(true)
                 .ExecuteAsync()
                 .ConfigureAwait(false);
@@ -138,8 +131,10 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                  $"https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/token",
                  authResult.AuthenticationResultMetadata.TokenEndpoint);
 
-            Trace.WriteLine("Part 3 - Acquire a token silently with a login hint, with forceRefresh = true");
-            authResult = await pca.AcquireTokenSilent(s_scopes, user.Upn)
+            Trace.WriteLine("Part 3 - Resolve the cached account and force another refresh");
+            account = await _userClient.GetAccountAsync(account.HomeAccountId.Identifier).ConfigureAwait(false);
+            Assert.IsNotNull(account);
+            authResult = await _userClient.AcquireTokenSilent(s_scopes, account)
                .WithForceRefresh(true)
                .ExecuteAsync()
                .ConfigureAwait(false);
@@ -160,16 +155,16 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
 
         }
 
-        private static void SetCacheSerializationToFile(IPublicClientApplication pca, string filePath)
+        private static void SetCacheSerializationToFile(IConfidentialClientApplication client, string filePath)
         {
-            pca.UserTokenCache.SetBeforeAccess(notificationArgs =>
+            client.UserTokenCache.SetBeforeAccess(notificationArgs =>
             {
                 notificationArgs.TokenCache.DeserializeMsalV3(File.Exists(filePath)
                     ? File.ReadAllBytes(filePath)
                     : null);
             });
 
-            pca.UserTokenCache.SetAfterAccess(notificationArgs =>
+            client.UserTokenCache.SetAfterAccess(notificationArgs =>
             {
                 // if the access operation resulted in a cache update
                 if (notificationArgs.HasStateChanged)

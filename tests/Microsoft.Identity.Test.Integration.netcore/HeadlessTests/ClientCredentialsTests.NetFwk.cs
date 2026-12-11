@@ -448,28 +448,22 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         {
             // Arrange
             var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
-            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
+            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
 
-            var msalPublicClient = PublicClientApplicationBuilder
-                .Create(app.AppId)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId)
                 .WithTestLogging()
-                .WithAuthority(app.Authority, "organizations")
                 .BuildConcrete();
 
-#pragma warning disable CS0618 // Type or member is obsolete
-            AuthenticationResult authResult = await msalPublicClient
-                .AcquireTokenByUsernamePassword(s_scopes, user.Upn, user.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            AuthenticationResult authResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, s_scopes, user)
                 .ConfigureAwait(false);
-#pragma warning restore CS0618
 
-var confidentialApp = ConfidentialClientApplicationBuilder
-    .Create(app.AppId)
-    .WithAuthority(app.Authority, user.TenantId)
-    .WithTestLogging()
-    .BuildConcrete();
+            var confidentialApp = UserFicTestHelper.CreateClientBuilder(app.AppId)
+                .WithTestLogging()
+                .BuildConcrete();
 
-            var rt = msalPublicClient.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().FirstOrDefault();
+            var rt = userClient.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().SingleOrDefault();
+            Assert.IsNotNull(rt, "UserFIC must issue a refresh token for the same confidential client.");
 
             // Act
             authResult = await (confidentialApp as IByRefreshToken).AcquireTokenByRefreshToken(s_scopes, rt.Secret).ExecuteAsync().ConfigureAwait(false);

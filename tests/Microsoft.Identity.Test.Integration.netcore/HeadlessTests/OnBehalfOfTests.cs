@@ -54,7 +54,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [DataRow(true, true)]
         public async Task OboAndSilent_ReturnsCorrectTokens_TestAsync(bool serializeCache, bool usePartitionedSerializationCache)
         {
-            // Setup: Get lab users, create PCA and get user tokens
+            // Setup: acquire assertions for the original lab users through UserFIC.
             var user1 = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
             var user2 = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud2).ConfigureAwait(false);
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
@@ -64,24 +64,13 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var nonPartitionedInMemoryTokenCache = new InMemoryTokenCache();
             var oboTokens = new HashSet<string>();
 
-            var pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                .Build();
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var user1AuthResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user1.Upn, user1.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
+            var user1AuthResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user1)
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var user2AuthResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user2.Upn, user2.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            var user2AuthResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user2)
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
 
             Assert.AreEqual(user1AuthResult.TenantId, user2AuthResult.TenantId);
 
@@ -176,24 +165,15 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task OboAndClientCredentials_WithRegional_ReturnsCorrectTokens_TestAsync()
         {
-            // Setup: Get lab user, create PCA and get user tokens
+            // Setup: acquire the user assertion through UserFIC.
             var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             var appApi = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppOBOService).ConfigureAwait(false);
 
-            // Use the correct public client ID from KeyVault for all tests
-            var publicClientId = app.AppId;
-            var pca = PublicClientApplicationBuilder
-                    .Create(publicClientId)
-                    .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                    .Build();
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var userResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user.Upn, user.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
+            var userResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user)
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
 
             // Act and Assert different scenarios
             var cca = await BuildCcaAsync(userResult.TenantId, true).ConfigureAwait(false);
@@ -252,18 +232,22 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var arligntonUser = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserArlington).ConfigureAwait(false);
             arligntonUser.AzureEnvironment = LabConstants.AzureEnvironmentUsGovernment;
 
-            var msalPublicClient = PublicClientApplicationBuilder.Create("cb7faed4-b8c0-49ee-b421-f5ed16894c83")
-                                                                 .WithAuthority("https://login.microsoftonline.us/organizations")
-                                                                 .WithRedirectUri(TestConstants.RedirectUri)
-                                                                 .WithTestLogging()
-                                                                 .Build();
+            var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.MsalAppArlingtonCCA).ConfigureAwait(false);
+            var userClient = UserFicTestHelper.CreateClientBuilder(
+                app.AppId,
+                arligntonUser,
+                "https://login.microsoftonline.us/",
+                _keyVaultMsidLab.GetSecretByName(TestConstants.MsalArlingtonCCAKeyVaultSecretName).Value)
+                .WithTestLogging()
+                .Build();
 
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var authResult = await msalPublicClient.AcquireTokenByUsernamePassword(
-                new[] { "https://arlmsidlab1.us/IDLABS_APP_Confidential_Client/user_impersonation" }, arligntonUser.Upn, arligntonUser.GetOrFetchPassword())
-                .ExecuteAsync()
+            var authResult = await UserFicTestHelper.AcquireTokenAsync(
+                userClient,
+                new[] { "https://arlmsidlab1.us/IDLABS_APP_Confidential_Client/user_impersonation" },
+                arligntonUser)
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
+
+            MsalAssert.AssertAuthResult(authResult, arligntonUser);
 
             var ccaAuthority = new Uri("https://login.microsoftonline.us/" + authResult.TenantId);
             var confidentialApp = ConfidentialClientApplicationBuilder
@@ -306,18 +290,14 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
 
             var factory = new HttpSnifferClientFactory();
 
-            var msalPublicClient = PublicClientApplicationBuilder.Create(app.AppId)
-                                                                 .WithAuthority(TestConstants.AuthorityOrganizationsTenant)
-                                                                 .WithRedirectUri(TestConstants.RedirectUri)
-                                                                 .WithTestLogging()
-                                                                 .WithHttpClientFactory(factory)
-                                                                 .Build();
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId)
+                .WithTestLogging()
+                .WithHttpClientFactory(factory)
+                .Build();
 
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var authResult = await msalPublicClient.AcquireTokenByUsernamePassword([appApi.DefaultScopes], user.Upn, user.GetOrFetchPassword())
-                .ExecuteAsync()
+            var authResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user)
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
 
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(appApi.AppId)
@@ -437,17 +417,19 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
 
             var appApi = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppOBOService).ConfigureAwait(false);
 
-            var pca = PublicClientApplicationBuilder
-                .Create(multiTenantAppId)
-                .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
+            var userClient = UserFicTestHelper.CreateClientBuilder(multiTenantAppId)
                 .WithTestLogging()
                 .Build();
-            s_inMemoryTokenCache.Bind(pca.UserTokenCache);
+            s_inMemoryTokenCache.Bind(userClient.UserTokenCache);
 
             try
             {
-                authResult = await pca
-                    .AcquireTokenSilent([appApi.DefaultScopes], user.Upn)
+#pragma warning disable CS0618 // This test deliberately enumerates the serialized multi-user cache.
+                var account = (await userClient.GetAccountsAsync().ConfigureAwait(false))
+                    .SingleOrDefault(a => string.Equals(a.Username, user.Upn, StringComparison.OrdinalIgnoreCase));
+#pragma warning restore CS0618
+                authResult = await userClient
+                    .AcquireTokenSilent([appApi.DefaultScopes], account)
                     .ExecuteAsync()
                     .ConfigureAwait(false);
                 Assert.AreEqual(TokenSource.Cache, authResult.AuthenticationResultMetadata.TokenSource);
@@ -455,13 +437,9 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             catch (MsalUiRequiredException)
             {
                 Assert.IsFalse(silentCallShouldSucceed, "ATS should have found a token, but it didn't");
-#pragma warning disable CS0618 // Type or member is obsolete
-                authResult = await pca
-                    .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user.Upn, user.GetOrFetchPassword())
-                    //.AcquireTokenInteractive([appApi.DefaultScopes])
-                    .ExecuteAsync(CancellationToken.None)
+                authResult = await UserFicTestHelper
+                    .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user)
                     .ConfigureAwait(false);
-                    #pragma warning restore CS0618
                 Assert.AreEqual(TokenSource.IdentityProvider, authResult.AuthenticationResultMetadata.TokenSource);
             }
 

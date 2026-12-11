@@ -2,6 +2,8 @@ steps:
 
 - template: template-install-keyvault-secrets.yaml
 
+# UserFIC acquires assertions with LabAuth; do not store short-lived JWTs in pipeline variables.
+# App-PCAClient-Config must trust this certificate, and User-PublicCloud-Config needs a matching user FIC.
 - task: VSTest@2
   displayName: 'Run cache compat tests'
   condition: and(succeeded(), eq(variables['RunTests'], 'true'))
@@ -13,3 +15,6 @@ steps:
     failOnMinTestsNotRun: true
     minimumExpectedTests: '1'
     runInParallel: true
+  env:
+    CERTIFICATE_LOCATION: $(generateLabCert.certDir)
+    CERTIFICATE_PASSWORD: $(generateLabCert.certPass)
