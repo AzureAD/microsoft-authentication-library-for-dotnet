@@ -44,7 +44,10 @@ namespace Microsoft.Identity.Client.Internal.Requests
             RequestContext = requestContext;
 
             CacheSessionManager = new CacheSessionManager(tokenCache, this);
-            Scope = ScopeHelper.CreateScopeSet(commonParameters.Scopes);
+            ScopeCaseSensitive = IsIdJagRequest || initialAuthority.AuthorityInfo.AuthorityType == AuthorityType.Generic;
+            Scope = ScopeCaseSensitive
+                ? new HashSet<string>(commonParameters.Scopes ?? Array.Empty<string>(), StringComparer.Ordinal)
+                : ScopeHelper.CreateScopeSet(commonParameters.Scopes);
             RedirectUri = new Uri(serviceBundle.Config.RedirectUri);
             AuthorityManager = new AuthorityManager(RequestContext, initialAuthority);
 
@@ -72,7 +75,52 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
             HomeAccountId = homeAccountId;
             CacheKeyComponents = cacheKeyComponents;
+            AccessTokenCacheKeyComponents = cacheKeyComponents;
+            if (IsIdJagRequest)
+            {
+                AccessTokenCacheKeyComponents = new SortedList<string, string>(StringComparer.Ordinal);
+                if (cacheKeyComponents is not null)
+                {
+                    foreach (KeyValuePair<string, string> component in cacheKeyComponents)
+                    {
+                        if (!string.Equals(component.Key, Constants.CallerSdkIdKey, StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(component.Key, Constants.CallerSdkVersionKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            AccessTokenCacheKeyComponents.Add(component.Key, component.Value);
+                        }
+                    }
+                }
+                // The audience identifies the resource authorization server (RAS) that redeems the grant.
+                AccessTokenCacheKeyComponents[Constants.IdJagAudienceCacheKey] = IdJagAudience;
+                // The optional resource identifies the downstream API, not the RAS audience.
+                if (IdJagResource is not null)
+                {
+                    AccessTokenCacheKeyComponents[Constants.IdJagResourceCacheKey] = IdJagResource;
+                }
+                else
+                {
+                    AccessTokenCacheKeyComponents.Remove(Constants.IdJagResourceCacheKey);
+                }
+            }
             PartitionRefreshToken = commonParameters.PartitionRefreshToken;
+            if (PartitionRefreshToken && cacheKeyComponents is not null)
+            {
+                if (commonParameters.RefreshTokenCacheKeyNames is null)
+                {
+                    RefreshTokenCacheKeyComponents = cacheKeyComponents;
+                }
+                else
+                {
+                    RefreshTokenCacheKeyComponents = new SortedList<string, string>(cacheKeyComponents.Comparer);
+                    foreach (string key in commonParameters.RefreshTokenCacheKeyNames)
+                    {
+                        if (cacheKeyComponents.TryGetValue(key, out string value))
+                        {
+                            RefreshTokenCacheKeyComponents.Add(key, value);
+                        }
+                    }
+                }
+            }
 
             // Defer JSON merge to first access — cache hits never read ClaimsAndClientCapabilities,
             // so we avoid parsing on the hot path.
@@ -108,6 +156,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         public ICacheSessionManager CacheSessionManager { get; }
         public HashSet<string> Scope { get; }
+        public bool ScopeCaseSensitive { get; }
         public Uri RedirectUri { get; set; }
 
         public IDictionary<string, string> ExtraQueryParameters { get; }
@@ -125,6 +174,10 @@ namespace Microsoft.Identity.Client.Internal.Requests
         }
 
         public bool IsMtlsPopRequested => _commonParameters.IsMtlsPopRequested;
+        public string IdJagAudience => _commonParameters.IdJagAudience;
+        public string IdJagResource => _commonParameters.IdJagResource;
+        public bool IsIdJagRequest => IdJagAudience is not null;
+
         public bool PreferMsiV2 => _commonParameters.PreferMsiV2;
         public MtlsBindingStrength MtlsPopMinStrength => _commonParameters.MtlsPopMinStrength;
         public bool? SendOfflineAccessScope => _commonParameters.SendOfflineAccessScope;
@@ -163,6 +216,10 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         public SortedList<string, string> CacheKeyComponents {get; private set; }
 
+        public SortedList<string, string> AccessTokenCacheKeyComponents { get; private set; }
+
+        public SortedList<string, string> RefreshTokenCacheKeyComponents { get; }
+
         internal X509Certificate2 CertificateForCacheAssociation { get; private set; }
 
         internal void AssociateTokenWithCertificate(X509Certificate2 certificate)
@@ -170,6 +227,8 @@ namespace Microsoft.Identity.Client.Internal.Requests
             CertificateForCacheAssociation = certificate;
             CacheKeyComponents ??= new SortedList<string, string>(StringComparer.Ordinal);
             CacheKeyComponents[Constants.CertSerialNumber] = certificate.SerialNumber;
+                AccessTokenCacheKeyComponents ??= CacheKeyComponents;
+                AccessTokenCacheKeyComponents[Constants.CertSerialNumber] = certificate.SerialNumber;
         }
 
         public bool PartitionRefreshToken { get; private set; }

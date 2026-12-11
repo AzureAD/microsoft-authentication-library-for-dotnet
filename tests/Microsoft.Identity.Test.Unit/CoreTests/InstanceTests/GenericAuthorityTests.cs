@@ -74,6 +74,47 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         }
       
         [TestMethod]
+        public async Task UserAuth_CaseDistinctScopesArePreservedAsync()
+        {
+            using var httpManager = new MockHttpManager();
+            const string authority = "https://demo.duendesoftware.com";
+            var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithRedirectUri("http://some_redirect_uri")
+                .WithClientSecret(TestConstants.ClientSecret)
+                .WithHttpManager(httpManager)
+                .WithLegacyCacheCompatibility(false)
+                .WithOidcAuthority(authority)
+                .BuildConcrete();
+            byte[] serializedCache = null;
+            app.UserTokenCache.SetBeforeAccess(args =>
+            {
+                if (serializedCache is not null)
+                {
+                    args.TokenCache.DeserializeMsalV3(serializedCache, shouldClearExistingCache: true);
+                }
+            });
+            app.UserTokenCache.SetAfterAccess(args => serializedCache = args.TokenCache.SerializeMsalV3());
+            httpManager.AddMockHandler(CreateOidcHttpHandler(authority + "/" + Constants.WellKnownOpenIdConfigurationPath));
+            httpManager.AddMockHandler(CreateTokenResponseHttpHandler(authority + "/connect/token", "files.read", "files.read", "authorization_code"));
+            var session = await app.AcquireTokenByAuthorizationCode(new[] { "files.read" }, "code").ExecuteAsync().ConfigureAwait(false);
+
+            httpManager.AddMockHandler(CreateTokenResponseHttpHandler(authority + "/connect/token", "Files.Read", "Files.Read", "refresh_token"));
+            var upper = await app.AcquireTokenSilent(new[] { "Files.Read" }, session.Account).ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.IdentityProvider, upper.AuthenticationResultMetadata.TokenSource);
+            Assert.HasCount(2, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
+
+            var lower = await app.AcquireTokenSilent(new[] { "files.read" }, session.Account).ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, lower.AuthenticationResultMetadata.TokenSource);
+
+            var handler = CreateTokenResponseHttpHandler(authority + "/connect/token", "files.read Files.Read", "files.read Files.Read", "refresh_token");
+            httpManager.AddMockHandler(handler);
+            var both = await app.AcquireTokenSilent(new[] { "files.read", "Files.Read" }, session.Account).ExecuteAsync().ConfigureAwait(false);
+            CollectionAssert.AreEquivalent(new[] { "files.read", "Files.Read" }, both.Scopes.ToArray());
+            Assert.Contains("files.read", handler.ActualRequestPostData["scope"]);
+            Assert.Contains("Files.Read", handler.ActualRequestPostData["scope"]);
+        }
+
+        [TestMethod]
         public async Task UserAuth_HappyPath_Async()
         {
             using (var httpManager = new MockHttpManager())

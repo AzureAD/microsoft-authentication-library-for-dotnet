@@ -42,11 +42,14 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
         public List<string> AdditionalCacheParameters { get; set; }
         public SortedList<string, Func<CancellationToken, Task<string>>> CacheKeyComponents { get; internal set; }
         public SortedList<string, string> SyncCacheKeyComponents { get; internal set; }
+        public ISet<string> RefreshTokenCacheKeyNames { get; internal set; }
         public bool PartitionRefreshToken { get; internal set; }
         public bool? SendOfflineAccessScope { get; set; }
         public string FmiPathSuffix { get; internal set; }
         public string ClientAssertionFmiPath { get; internal set; }
         public bool IsMtlsPopRequested { get; set; }
+        public string IdJagAudience { get; set; }
+        public string IdJagResource { get; set; }
 
         /// <summary>
         /// When true, MSAL uses the full IMDSv2 attested flow (mTLS connection to ESTS via a

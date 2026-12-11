@@ -31,7 +31,7 @@ namespace Microsoft.Identity.Test.Performance
                     typeof(AcquireTokenNoCacheTests),
                 };
                 AddSnapshotBenchmarks(benchmarkTypes);
-                var results = BenchmarkSwitcher.FromTypes(benchmarkTypes.ToArray()).RunAll(
+                var config =
 #if DEBUG
                     new DebugInProcessConfig() // Allows debugging into benchmarks
                         .WithOptions(ConfigOptions.DontOverwriteResults) // When debugging locally
@@ -43,17 +43,20 @@ namespace Microsoft.Identity.Test.Performance
                         .WithOptions(ConfigOptions.StopOnFirstError)
                         //.WithOptions(ConfigOptions.JoinSummary) // Should be commented for Benchmark GitHub Action to work.
                         .WithOrderer(new DefaultOrderer(SummaryOrderPolicy.Method))
-                        .HideColumns(Column.UnrollFactor, Column.Type, Column.InvocationCount, Column.Error, Column.StdDev, Column.Median, Column.Job)
-                        .AddDiagnoser(MemoryDiagnoser.Default) // https://benchmarkdotnet.org/articles/configs/diagnosers.html
+                        .HideColumns(Column.UnrollFactor, Column.Type, Column.InvocationCount, Column.Job)
+                        .AddDiagnoser(MemoryDiagnoser.Default); // https://benchmarkdotnet.org/articles/configs/diagnosers.html
                         //.AddDiagnoser(new EtwProfiler()) // https://adamsitnik.com/ETW-Profiler/
-                 , args);
+
+                var runner = BenchmarkSwitcher.FromTypes(benchmarkTypes.ToArray());
+                var results = args.Any(argument => argument == "--filter" || argument == "-f")
+                    ? runner.Run(args, config)
+                    : runner.RunAll(config, args);
 
                 // If no tests ran for whatever reason, throw an exception to break the build.
-                Summary summary = results?.FirstOrDefault();
-                BenchmarkReport report = summary?.Reports.FirstOrDefault();
-                if (summary == null || report == null || !report.Success)
+                var reports = results?.SelectMany(summary => summary.Reports).ToArray();
+                if (reports == null || reports.Length == 0 || reports.Any(report => !report.Success))
                 {
-                    throw new InvalidOperationException("No performance tests ran.");
+                    throw new InvalidOperationException("No performance tests ran, or a selected benchmark failed.");
                 }
             }
             catch (Exception ex)

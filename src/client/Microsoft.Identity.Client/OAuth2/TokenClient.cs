@@ -61,7 +61,9 @@ namespace Microsoft.Identity.Client.OAuth2
                 Debug.Assert(_requestParams.RequestContext.ApiEvent != null, "The Token Client must only be called by requests.");
                 _requestParams.RequestContext.ApiEvent.TokenEndpoint = tokenEndpoint;
 
-                string scopes = !string.IsNullOrEmpty(scopeOverride) ? scopeOverride : GetDefaultScopes(_requestParams.Scope);
+                string scopes = _requestParams.IsIdJagRequest
+                    ? GetDefaultScopes(new HashSet<string> { _requestParams.IdJagAudience + "/.default" })
+                    : !string.IsNullOrEmpty(scopeOverride) ? scopeOverride : GetDefaultScopes(_requestParams.Scope, _requestParams.ScopeCaseSensitive);
 
                 if (_requestParams.SendOfflineAccessScope is false)
                 {
@@ -87,7 +89,11 @@ namespace Microsoft.Identity.Client.OAuth2
                     throw;
                 }
 
-                if (string.IsNullOrEmpty(response.Scope))
+                if (_requestParams.IsIdJagRequest)
+                {
+                    response.Scope = response.IdJagScope ?? _requestParams.Scope.AsSingleString();
+                }
+                else if (string.IsNullOrEmpty(response.Scope))
                 {
                     response.Scope = _requestParams.Scope.AsSingleString();
                     _requestParams.RequestContext.Logger.Info(
@@ -178,6 +184,13 @@ namespace Microsoft.Identity.Client.OAuth2
                 _oAuth2Client.AddBodyParameter(kvp.Key, kvp.Value);
             }
 
+            if (_requestParams.IsIdJagRequest)
+            {
+                _oAuth2Client.AddBodyParameter(OAuth2Parameter.RequestedTokenType, Constants.IdJagTokenType);
+                _oAuth2Client.AddBodyParameter(OAuth2Parameter.IdJagScope, _requestParams.Scope.AsSingleString());
+                _oAuth2Client.AddBodyParameter(OAuth2Parameter.IdJagResource, _requestParams.IdJagResource);
+            }
+
             if (!string.IsNullOrEmpty(_requestParams.FmiPathSuffix))
             {
                 _oAuth2Client.AddBodyParameter(OAuth2Parameter.FmiPath, _requestParams.FmiPathSuffix);
@@ -266,12 +279,9 @@ namespace Microsoft.Identity.Client.OAuth2
             }
         }
 
-        private static string GetDefaultScopes(ISet<string> inputScope)
+        private static string GetDefaultScopes(ISet<string> inputScope, bool caseSensitive = false)
         {
-            // OAuth spec states that scopes are case sensitive, but
-            // merge the reserved scopes in a case insensitive way, to
-            // avoid sending things like "openid OpenId" (note that EVO is tolerant of this)
-            var set = new SortedSet<string>(inputScope, StringComparer.OrdinalIgnoreCase);
+            var set = new SortedSet<string>(inputScope, caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
             set.UnionWith(OAuth2Value.ReservedScopes);
             return set.AsSingleString();
         }

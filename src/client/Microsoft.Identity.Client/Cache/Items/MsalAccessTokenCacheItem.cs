@@ -33,16 +33,18 @@ namespace Microsoft.Identity.Client.Cache.Items
             string keyId = null,
             string oboCacheKey = null,
             IEnumerable<string> persistedCacheParameters = null,
-            SortedList<string, string> cacheKeyComponents = null)
+            SortedList<string, string> cacheKeyComponents = null,
+            bool scopeCaseSensitive = false)
             : this(
-                scopes: ScopeHelper.OrderScopesAlphabetically(response.Scope), // order scopes to avoid cache duplication. This is not in the hot path.
+                scopes: ScopeHelper.OrderScopesAlphabetically(response.Scope, scopeCaseSensitive), // order scopes to avoid cache duplication. This is not in the hot path.
                 cachedAt: DateTimeOffset.UtcNow,
                 expiresOn: DateTimeHelpers.DateTimeOffsetFromDuration(response.ExpiresIn),
                 extendedExpiresOn: DateTimeHelpers.DateTimeOffsetFromDuration(response.ExtendedExpiresIn),
                 refreshOn: DateTimeHelpers.DateTimeOffsetFromDuration(response.RefreshIn),
                 tenantId: tenantId,
                 keyId: keyId,
-                tokenType: response.TokenType)
+                tokenType: response.TokenType,
+                scopeCaseSensitive: scopeCaseSensitive)
         {
             Environment = preferredCacheEnv;
             ClientId = clientId;
@@ -108,8 +110,9 @@ namespace Microsoft.Identity.Client.Cache.Items
             DateTimeOffset? refreshOn = null,
             string tokenType = StorageJsonValues.TokenTypeBearer,
             string oboCacheKey = null,
-            SortedList<string, string> cacheKeyComponents = null)
-            : this(scopes, cachedAt, expiresOn, extendedExpiresOn, refreshOn, tenantId, keyId, tokenType)
+            SortedList<string, string> cacheKeyComponents = null,
+            bool scopeCaseSensitive = false)
+            : this(scopes, cachedAt, expiresOn, extendedExpiresOn, refreshOn, tenantId, keyId, tokenType, scopeCaseSensitive)
         {
             Environment = preferredCacheEnv;
             ClientId = clientId;
@@ -131,12 +134,15 @@ namespace Microsoft.Identity.Client.Cache.Items
             DateTimeOffset? refreshOn,
             string tenantId,
             string keyId,
-            string tokenType)
+            string tokenType,
+            bool scopeCaseSensitive = false)
         {
             CredentialType = StorageJsonValues.CredentialTypeAccessToken;
 
             ScopeString = scopes;
-            ScopeSet = ScopeHelper.ConvertStringToScopeSet(ScopeString);
+            ScopeSet = scopeCaseSensitive
+                ? ScopeHelper.ConvertStringToCaseSensitiveScopeSet(scopes)
+                : ScopeHelper.ConvertStringToScopeSet(scopes);
 
             ExpiresOn = expiresOn;
             ExtendedExpiresOn = extendedExpiresOn;
@@ -169,9 +175,16 @@ namespace Microsoft.Identity.Client.Cache.Items
                RefreshOn,
                TokenType,
                OboCacheKey,
-               AdditionalCacheKeyComponents);
+               AdditionalCacheKeyComponents,
+               ScopeCaseSensitive);
 
             return newAtItem;
+        }
+
+        private static SortedList<string, string> CopyAdditionalCacheKeyComponents(IDictionary<string, string> components, bool scopeCaseSensitive)
+        {
+            var comparer = scopeCaseSensitive ? StringComparer.Ordinal : null;
+            return new SortedList<string, string>(components, comparer);
         }
 
         private void InitializeAdditionalCacheKeyComponents(SortedList<string, string> cacheKeyComponents)
@@ -198,38 +211,37 @@ namespace Microsoft.Identity.Client.Cache.Items
             if (AdditionalCacheKeyComponents != null)
             {
                 _credentialDescriptor = StorageJsonValues.CredentialTypeAccessTokenExtended;
+                string additionalKey = CoreHelpers.ComputeAccessTokenExtCacheKey(AdditionalCacheKeyComponents);
                 if (_extraKeyParts != null)
                 {
-                    _extraKeyParts = _extraKeyParts.Concat(new[] { CoreHelpers.ComputeAccessTokenExtCacheKey(AdditionalCacheKeyComponents) }).ToArray();
+                    _extraKeyParts = _extraKeyParts.Concat(new[] { additionalKey }).ToArray();
                 }
                 else
                 {
-                    _extraKeyParts = new[] { CoreHelpers.ComputeAccessTokenExtCacheKey(AdditionalCacheKeyComponents) };
+                    _extraKeyParts = new[] { additionalKey };
                 }
             }
 
-            CacheKey = MsalCacheKeys.GetCredentialKey(
-                HomeAccountId,
-                Environment,
-                _credentialDescriptor,
-                ClientId,
-                TenantId,
-                ScopeString,
-                _extraKeyParts);
+            if (ScopeCaseSensitive)
+            {
+                CacheKey = MsalCacheKeys.GetCaseSensitiveCredentialKey(
+                    HomeAccountId, Environment, _credentialDescriptor + "-cs", ClientId, TenantId, ScopeString, _extraKeyParts);
+            }
+            else
+            {
+                CacheKey = MsalCacheKeys.GetCredentialKey(
+                    HomeAccountId, Environment, _credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts);
+            }
 
             iOSCacheKeyLazy = new Lazy<IiOSKey>(InitiOSKey);
         }
 
         internal string ToLogString(bool piiEnabled = false)
         {
-            return MsalCacheKeys.GetCredentialKey(
-                piiEnabled ? HomeAccountId : HomeAccountId?.GetHashCode().ToString(),
-                Environment,
-                _credentialDescriptor,
-                ClientId,
-                TenantId,
-                ScopeString,
-                _extraKeyParts);
+            string accountId = piiEnabled ? HomeAccountId : HomeAccountId?.GetHashCode().ToString();
+            return ScopeCaseSensitive
+                ? MsalCacheKeys.GetCaseSensitiveCredentialKey(accountId, Environment, _credentialDescriptor + "-cs", ClientId, TenantId, ScopeString, _extraKeyParts)
+                : MsalCacheKeys.GetCredentialKey(accountId, Environment, _credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts);
         }
 
         #region iOS
@@ -238,7 +250,9 @@ namespace Microsoft.Identity.Client.Cache.Items
         {
             string iOSAccount = MsalCacheKeys.GetiOSAccountKey(HomeAccountId, Environment);
 
-            string iOSService = MsalCacheKeys.GetiOSServiceKey(_credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts);
+            string iOSService = ScopeCaseSensitive
+                ? MsalCacheKeys.GetCaseSensitiveiOSServiceKey(_credentialDescriptor + "-cs", ClientId, TenantId, ScopeString, _extraKeyParts)
+                : MsalCacheKeys.GetiOSServiceKey(_credentialDescriptor, ClientId, TenantId, ScopeString, _extraKeyParts);
 
             string iOSGeneric = MsalCacheKeys.GetiOSGenericKey(_credentialDescriptor, ClientId, TenantId);
 
@@ -269,6 +283,8 @@ namespace Microsoft.Identity.Client.Cache.Items
         internal string TokenType { get; }
 
         internal HashSet<string> ScopeSet { get; }
+
+        internal bool ScopeCaseSensitive => ReferenceEquals(ScopeSet.Comparer, StringComparer.Ordinal);
 
         internal string ScopeString { get; }
 
@@ -306,7 +322,8 @@ namespace Microsoft.Identity.Client.Cache.Items
                     ? NormalizeSnapshotTimestamp(RefreshOn.Value) : (DateTimeOffset?)null,
                 TenantId ?? "", string.IsNullOrEmpty(KeyId) ? null : KeyId,
                 string.IsNullOrEmpty(TokenType) || TokenType.Equals(StorageJsonValues.TokenTypeBearer, StringComparison.OrdinalIgnoreCase)
-                    ? StorageJsonValues.TokenTypeBearer : TokenType)
+                    ? StorageJsonValues.TokenTypeBearer : TokenType,
+                ScopeCaseSensitive)
             {
                 Environment = Environment ?? "",
                 ClientId = ClientId ?? "",
@@ -317,7 +334,7 @@ namespace Microsoft.Identity.Client.Cache.Items
                 CredentialType = CredentialType ?? "",
                 AdditionalFieldsJson = AdditionalFieldsJson,
                 AdditionalCacheKeyComponents = AdditionalCacheKeyComponents is null ? null :
-                    new SortedList<string, string>(AdditionalCacheKeyComponents),
+                    CopyAdditionalCacheKeyComponents(AdditionalCacheKeyComponents, ScopeCaseSensitive),
                 PersistedCacheParameters = PersistedCacheParameters is null ? null :
                     new Dictionary<string, string>(PersistedCacheParameters)
             };
@@ -361,6 +378,7 @@ namespace Microsoft.Identity.Client.Cache.Items
             string keyId = JsonHelper.ExtractExistingOrDefault<string>(j, StorageJsonKeys.KeyId);
             string tokenType = JsonHelper.ExtractExistingOrDefault<string>(j, StorageJsonKeys.TokenType) ?? StorageJsonValues.TokenTypeBearer;
             string scopes = JsonHelper.ExtractExistingOrEmptyString(j, StorageJsonKeys.Target);
+            bool scopeCaseSensitive = JsonHelper.ExtractExistingOrDefault<bool>(j, StorageJsonKeys.ScopeCaseSensitive);
             var additionalCacheKeyComponents = JsonHelper.ExtractInnerJsonAsDictionary(j, StorageJsonKeys.CacheExtensions);
             var persistedCacheParameters = JsonHelper.ExtractInnerJsonAsDictionary(j, StorageJsonKeys.PersistedCacheParameters);
 
@@ -372,11 +390,12 @@ namespace Microsoft.Identity.Client.Cache.Items
                 cachedAt: DateTimeHelpers.UnixTimestampToDateTime(cachedAtUnixTimestamp),
                 tenantId: tenantId,
                 keyId: keyId,
-                tokenType: tokenType);
+                tokenType: tokenType,
+                scopeCaseSensitive: scopeCaseSensitive);
 
             if (additionalCacheKeyComponents != null)
             {
-                item.AdditionalCacheKeyComponents = new SortedList<string, string>(additionalCacheKeyComponents);
+                item.AdditionalCacheKeyComponents = CopyAdditionalCacheKeyComponents(additionalCacheKeyComponents, scopeCaseSensitive);
                 item.CredentialType = StorageJsonValues.CredentialTypeAccessTokenExtended;
             }
 
@@ -396,6 +415,10 @@ namespace Microsoft.Identity.Client.Cache.Items
             var extExpiresUnixTimestamp = DateTimeHelpers.DateTimeToUnixTimestamp(ExtendedExpiresOn);
             SetItemIfValueNotNull(json, StorageJsonKeys.Realm, TenantId);
             SetItemIfValueNotNull(json, StorageJsonKeys.Target, ScopeString);
+            if (ScopeCaseSensitive)
+            {
+                json[StorageJsonKeys.ScopeCaseSensitive] = true;
+            }
             SetItemIfValueNotNull(json, StorageJsonKeys.UserAssertionHash, OboCacheKey);
             SetItemIfValueNotNull(json, StorageJsonKeys.CachedAt, DateTimeHelpers.DateTimeToUnixTimestamp(CachedAt));
             SetItemIfValueNotNull(json, StorageJsonKeys.ExpiresOn, DateTimeHelpers.DateTimeToUnixTimestamp(ExpiresOn));

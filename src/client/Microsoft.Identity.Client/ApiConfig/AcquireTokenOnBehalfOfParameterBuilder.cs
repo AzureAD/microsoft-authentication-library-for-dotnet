@@ -71,6 +71,34 @@ namespace Microsoft.Identity.Client
         }
 
         /// <summary>
+        /// Requests an Identity Assertion Authorization Grant (ID-JAG) instead of an API access token.
+        /// </summary>
+        /// <param name="audience">The external authorization server that will redeem the grant.</param>
+        /// <param name="resource">The optional external API resource.</param>
+        /// <returns>The builder to chain the .With methods.</returns>
+        /// <remarks>
+        /// This experimental feature requires experimental features to be enabled on the application.
+        /// Grants are cached separately from ordinary access tokens, with audience and resource included in their cache identity.
+        /// Redeem <see cref="AuthenticationResult.AccessToken"/> at the external authorization server,
+        /// not at an API. Long-running OBO is not supported.
+        /// </remarks>
+        public AcquireTokenOnBehalfOfParameterBuilder WithIdJag(string audience, string resource = null)
+        {
+            ValidateUseOfExperimentalFeature();
+            if (string.IsNullOrWhiteSpace(audience))
+            {
+                throw new ArgumentException("An ID-JAG audience is required.", nameof(audience));
+            }
+            if (resource is not null && string.IsNullOrWhiteSpace(resource))
+            {
+                throw new ArgumentException("An ID-JAG resource must be nonempty when specified.", nameof(resource));
+            }
+            CommonParameters.IdJagAudience = audience;
+            CommonParameters.IdJagResource = resource;
+            return this;
+        }
+
+        /// <summary>
         /// Specifies a key by which to look up the token in the cache instead of searching by an assertion.
         /// </summary>
         /// <param name="cacheKey">Key by which to look up the token in the cache</param>

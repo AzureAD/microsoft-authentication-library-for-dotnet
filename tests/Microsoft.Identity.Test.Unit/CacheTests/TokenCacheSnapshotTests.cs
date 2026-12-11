@@ -29,7 +29,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         // If a clone coverage test fails after changing a cache item or a base class, update
         // CloneForSnapshot to handle the member, then update the fixture and expected members.
         [TestMethod]
-        public void AccessTokenSnapshotCloneAccountsForEveryInstanceMember()
+        [DataRow(false)]
+        [DataRow(true)]
+        public void AccessTokenSnapshotCloneAccountsForEveryInstanceMember(bool scopeCaseSensitive)
         {
             // Arrange
             var time = DateTimeOffset.FromUnixTimeSeconds(1800000000);
@@ -37,7 +39,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 "environment", "snapshot-tests", "scope-a scope-b", "tenant", "synthetic-access-token",
                 time, time.AddHours(1), time.AddHours(2), "client-info", "account",
                 "key", time.AddMinutes(30), "pop", "obo",
-                new SortedList<string, string> { ["partition"] = "one" })
+                new SortedList<string, string> { ["partition"] = "one" }, scopeCaseSensitive)
             {
                 AdditionalFieldsJson = "{\"future_item\":{\"values\":[1,2]}}",
                 IsExtendedLifeTimeToken = true
@@ -50,6 +52,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 nameof(source.KeyId),
                 nameof(source.TokenType),
                 nameof(source.ScopeSet),
+                nameof(source.ScopeCaseSensitive),
                 nameof(source.ScopeString),
                 nameof(source.ExpiresOn),
                 nameof(source.ExtendedExpiresOn),
