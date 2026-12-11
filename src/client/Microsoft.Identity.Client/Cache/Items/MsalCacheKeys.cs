@@ -26,7 +26,13 @@ namespace Microsoft.Identity.Client.Cache.Keys
             stringBuilder.Append(homeAccountId ?? "");
             stringBuilder.Append(CacheKeyDelimiter);
 
-            stringBuilder.Append(environment); // guaranteed not null
+            int environmentOffset = stringBuilder.Length;
+            bool preserveEnvironmentCase = environment is not null &&
+                environment.StartsWith("https://", StringComparison.Ordinal);
+            if (!preserveEnvironmentCase)
+            {
+                stringBuilder.Append(environment);
+            }
             stringBuilder.Append(CacheKeyDelimiter);
 
             stringBuilder.Append(keyDescriptor); // a constant
@@ -46,7 +52,20 @@ namespace Microsoft.Identity.Client.Cache.Keys
                 stringBuilder.Append(additionalKey);
             }
 
-            return stringBuilder.ToString().ToLowerInvariant();
+            string key = stringBuilder.ToString().ToLowerInvariant();
+            // Insert URI environments after casing the other fields, without slicing the key.
+            return preserveEnvironmentCase ? key.Insert(environmentOffset, EscapeUriEnvironment(environment)) : key;
+        }
+
+        // URI paths may contain the key delimiter; escape it so the environment segment stays unambiguous.
+        private static string EscapeUriEnvironment(string environment)
+        {
+            if (environment.IndexOf(CacheKeyDelimiter) < 0 && environment.IndexOf('%') < 0)
+            {
+                return environment;
+            }
+
+            return environment.Replace("%", "%25").Replace("-", "%2D");
         }
 
         public static string GetiOSAccountKey(string homeAccountId, string environment)
