@@ -5,7 +5,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -26,9 +25,6 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         private static readonly ConcurrentDictionary<string, RSA> s_certificateToRsaMap = new ConcurrentDictionary<string, RSA>();
         private static readonly int s_maximumMapSize = 1000;
         private readonly MlDsaCertificateSigner _mlDsaSigner = new MlDsaCertificateSigner();
-#pragma warning disable SYSLIB5006
-        private static readonly ConditionalWeakTable<CompositeMLDsa, object> s_compositeKeyLocks = new ConditionalWeakTable<CompositeMLDsa, object>();
-#pragma warning restore SYSLIB5006
 
         protected ILoggerAdapter Logger { get; }
 
@@ -85,46 +81,17 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             ClientAssertionSigningProfile profile = ClientAssertionSigningProfile.Resolve(certificate, useRsaPssAndSha256Thumbprint);
             try
             {
-                return CreateSignedAssertion(payload, certificate, profile, sendX5C,
-                    input => SignClientAssertionInput(input, certificate, profile));
+                return CreateSignedAssertion(payload, certificate, profile, sendX5C);
             }
             catch (CryptographicException) when (profile.RsaPadding == RSASignaturePadding.Pss)
             {
                 // Preserve the released RSA compatibility retry; rebuild the header/input, not the payload.
-                return CreateSignedAssertion(payload, certificate, ClientAssertionSigningProfile.LegacyRsa, sendX5C,
-                    input => SignClientAssertionInput(input, certificate, ClientAssertionSigningProfile.LegacyRsa));
+                return CreateSignedAssertion(payload, certificate, ClientAssertionSigningProfile.LegacyRsa, sendX5C);
             }
         }
 
-#pragma warning disable SYSLIB5006 // No private-key export or certificate key association is needed.
-        internal static string CreateCompositeClientAssertion(
-            string payload, X509Certificate2 certificate, CompositeMLDsa key, bool sendX5C)
-        {
-            try
-            {
-                // Serialize access even when multiple applications share the caller-owned key.
-                lock (s_compositeKeyLocks.GetValue(key, _ => new object()))
-                {
-                    var profile = ClientAssertionSigningProfile.ResolveComposite(certificate, key);
-                    return CreateSignedAssertion(payload, certificate, profile, sendX5C,
-                        input => key.SignData(Encoding.UTF8.GetBytes(input)));
-                }
-            }
-            catch (NotSupportedException ex)
-            {
-                throw new MsalClientException(MsalError.PlatformNotSupported,
-                    "The runtime/provider does not support this composite signing operation.", ex);
-            }
-            catch (CryptographicException ex)
-            {
-                throw new MsalClientException(MsalError.CryptographicError, MsalErrorMessage.CryptographicError, ex);
-            }
-        }
-#pragma warning restore SYSLIB5006
-
-        private static string CreateSignedAssertion(
-            string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, bool sendX5C,
-            Func<string, byte[]> sign)
+        private string CreateSignedAssertion(
+            string payload, X509Certificate2 certificate, ClientAssertionSigningProfile signingProfile, bool sendX5C)
         {
             string encodedHeader;
             using (var stream = new MemoryStream())
@@ -152,7 +119,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
                 throw new MsalClientException(MsalError.EncodedTokenTooLong);
             }
 
-            byte[] signature = sign(token);
+            byte[] signature = SignClientAssertionInput(token, certificate, signingProfile);
             return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
         }
 

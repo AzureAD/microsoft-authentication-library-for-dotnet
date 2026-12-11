@@ -70,122 +70,64 @@ cache as its dependency source because NuGet.org TLS access failed. NuGet audit
 was disabled for these local runs; vulnerability auditing was not validated.
 Linux, Windows Server and authorized live ESTS lanes were not executed.
 
-## Composite credentials
+### Supplied-credential live validation
 
-Composite client assertions have a separate, experimental built-in API:
+The live category accepts a configuration object or an array of credentials,
+and requires every configured credential on net10.0, net8.0, net462 and net472.
+It checks the certificate-associated private key, outgoing assertion signature
+and algorithm, successful token response, result certificate SHA-256 thumbprint,
+and a subsequent cache hit. ES384 and ML-DSA-87 live rows are explicitly
+disabled with an explicit MSTest skip reason pending service acceptance and reliable
+test-slice routing. P-256 live rows and all native signing regression tests
+remain enabled. The runner requires every enabled case to pass, permits only
+the exact configured disabled rows, and rejects an entirely disabled suite.
+Disabled cases are not reported as live successes or replaced by mocks.
 
-```csharp
-#pragma warning disable SYSLIB5006 // Experimental BCL post-quantum APIs.
-using CompositeMLDsa key =
-    CompositeMLDsa.ImportEncryptedPkcs8PrivateKey(password, encryptedPkcs8);
-using X509Certificate2 certificate =
-    X509CertificateLoader.LoadCertificateFromFile(certificatePath);
+The existing Key Vault installation template now accepts additional leaf
+credentials. The native E2E stage uses the existing `AuthSdkResourceManager`
+connection and `msidlabs` vault, installs into `LocalMachine\My` using
+`Import-PfxCertificate`, and reads certificates by exact thumbprint.
+The same installer supports `CurrentUser\My` for local execution. Temporary
+PFX files are restricted to the installing identity and removed after import.
+ML-DSA credentials are stored as PFX secrets, not Key Vault managed certificates.
+No private material is included in test reports.
 
-var app = ConfidentialClientApplicationBuilder.Create(clientId)
-    .WithAuthority(authority)
-    .WithExperimentalFeatures()
-    .WithCertificate(certificate, key, sendX5C: false)
-    .Build();
+On December 11, 2026 (UTC), all three supplied credentials were downloaded
+from that vault and installed locally on Windows 11 build 26300. Native-only
+package `99.0.0-native-live.1` was exercised against the authorized ESTS tenant
+using `WithCertificate(certificate)` and the Key Vault `.default` scope.
 
-var result = await app.AcquireTokenForClient(scopes).ExecuteAsync();
-#pragma warning restore SYSLIB5006
-```
+| Supplied certificate | Assertion | Four-runtime live result |
+| --- | --- | --- |
+| ECDSA P-256 | ES256 | 4/4 token acquisitions, HTTP 200, certificate metadata and cache checks passed |
+| ECDSA P-384 | ES384 | 4/4 requests rejected by ESTS with HTTP 401 / AADSTS5002738 |
+| ML-DSA-87 | ML-DSA-87 | 4/4 requests rejected by ESTS with HTTP 401 / AADSTS5002738 |
 
-`password` and `encryptedPkcs8` must come from the application's approved
-credential storage; the certificate must have been issued for that same key.
-MSAL constructs the JWT, chooses its algorithm, includes its SHA-256 certificate
-thumbprint (and optionally `x5c`), and calls BCL `CompositeMLDsa.SignData` with
-an empty context. No signed-JWT callback is needed. The third argument is
-required so existing `WithCertificate(certificate, null)` calls remain
-unambiguous.
+All twelve cases loaded their private keys and verified native assertion
+signatures before sending real token requests. The rejection means the
+service does not accept the assertion algorithm; its response listed
+`RS256, HS256, ES256`. No downgrade or alternative signing API was used.
+The local runtimes were .NET 10.0.16, .NET 8.0.34 and the installed .NET
+Framework runtime for the net462/net472 consumers. The package regression
+suite passed 36/36 cases; the focused native suite passed 339/333/333 cases
+on net48/net8.0/net10.0, including mixed issuer/subject algorithm coverage.
 
-The supported parameter sets are:
+These are local results, not Windows Server CI results. The existing E2E job
+targets the Server 2022 `MSIV2` agent in `MSALMSIV2` and Server 2025
+`ManagedIdentityVM` in `MISEManagedIdentity`, validating their OS builds.
+At investigation time, the Server 2022 agent was offline. Service-side
+acceptance of ES384 and ML-DSA-87 and execution of both Server lanes remain
+release validation blockers.
 
-| BCL parameter set | Assertion algorithm |
-| --- | --- |
-| `CompositeMLDsaAlgorithm.MLDsa44WithECDsaP256` | `ML-DSA-44-ES256` |
-| `CompositeMLDsaAlgorithm.MLDsa65WithECDsaP256` | `ML-DSA-65-ES256` |
-| `CompositeMLDsaAlgorithm.MLDsa65WithECDsaP384` | `ML-DSA-65-ES384` |
-| `CompositeMLDsaAlgorithm.MLDsa87WithECDsaP384` | `ML-DSA-87-ES384` |
-
-For a new credential, obtain the key using
-`CompositeMLDsa.GenerateKey(parameterSet)`. Use its
-`ExportSubjectPublicKeyInfo()` public encoding in the certificate provisioning
-process and retain the private key; do not generate another key when loading
-the issued certificate. The executable
-[`CompositeValidation.cs`](../tests/devapps/MlDsaValidation/CompositeValidation.cs)
-demonstrates key generation, PKCS#8 import, creation of a matching short-lived
-certificate, and token acquisition through the built-in API. Its issuer is a
-local RSA test issuer, not evidence of composite CA/OneCert issuance support.
-The import demonstration clears its temporary plaintext private encoding and
-never writes it to disk.
-
-MSAL verifies the algorithm and **both public-key components** at configuration
-and signing time. It does not export the private key, clone the caller's key, or
-dispose either caller-owned object. Keep both objects alive for the application's
-signing lifetime. MSAL serializes signing when multiple applications share the
-same key object; the caller must coordinate any external use/disposal.
-Public-only keys fail signing before the token POST. There is no downgrade or
-fallback when the native operation fails.
-
-Network acquisitions retain the signing certificate in completion and service
-failure callbacks, and expose its SHA-256 thumbprint through
-`AuthenticationResult.CertificateThumbprint256`. That result property uses
-uppercase hexadecimal, unlike the assertion's base64url `x5t#S256` header.
-Cache hits return no certificate thumbprint and do not invoke the network
-completion callback. This diagnostic metadata does not enable mTLS.
-
-### Why the key is supplied separately
-
-In [.NET 10.0.16's X509Certificate2 implementation](https://github.com/dotnet/runtime/blob/v10.0.16/src/libraries/System.Security.Cryptography/src/System/Security/Cryptography/X509Certificates/X509Certificate2.cs),
-`GetCompositeMLDsaPrivateKey()` returns null for non-composite certificates but
-unconditionally throws `PlatformNotSupportedException` for a composite
-certificate. `CopyWithPrivateKey(CompositeMLDsa)` checks the public key and then
-also throws. The BCL backport does not supply that missing association.
-Consequently, the existing certificate-only overload cannot retrieve a composite
-private key. The new overload accepts the separate key instead of bypassing
-the runtime with private-key export or native interop.
-
-[Wilson PR #3596](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/pull/3596)
-similarly signs using a supplied/imported `CompositeMLDsa` object. Its composite
-signing support does not establish PFX/store private-key access through an
-`X509Certificate2`. This MSAL implementation does not add a Wilson dependency.
-
-This API supports **client assertions only**, not composite mTLS, PFX/store key
-association, automatic certificate issuance, or service acceptance. Explicit
-mTLS requests are rejected before network access. Existing RSA, ECDSA and pure
-ML-DSA certificate overloads remain unchanged.
-
-### Composite verification contract
-
-The signature profile follows
-[JOSE composite draft -07 section 4](https://datatracker.ietf.org/doc/html/draft-ietf-jose-pq-composite-sigs-07#section-4):
-the LAMPS composite construction with an empty application context, the
-algorithm-specific label and prehash, and ML-DSA followed by DER-encoded ECDSA.
-Older JOSE draft -01 used a different intermediate encoding; it is not the
-target profile. These APIs/specifications remain experimental.
-
-The installed-package tests independently rebuild the composite message
-representative and verify **both** signature components with OpenSSL, including
-negative tests corrupting each component. They exercise generation/import,
-thumbprint/`x5c`, retry/cache behavior, Framework/net8/net10 consumers, the forced
-netstandard asset, and published/single-file consumers. Unit tests additionally
-reject substitution of either public-key component and exercise a signing key
-whose private-export methods throw.
-
-On the Windows host described above, the expanded signing regression matrix
-passed 354 cases on net48 and 348 each on net8.0/net10.0, including the
-15-case composite suite with certificate result/callback propagation and all
-four ECDSA composite combinations. The final package matrix passed all 52
-cases, including netstandard and published-consumer coverage and independent
-verification of ML-DSA-65-ES384, without skips.
-These package runs used the local dependency cache with NuGet audit disabled,
-as described for the cleanup runs.
-
-Cryptographic interoperability is not live identity-service interoperability.
-No live composite token acquisition, composite certificate-chain validation,
-or OneCert issuance is claimed. Linux and Windows Server results are still
-required before declaring the entire release validated.
+A subsequent retry supplied the requested `dc` routing query parameter on
+every token POST. All eight ES384/ML-DSA-87 cases still failed; response headers
+showed differing regions and builds. The newer WUS3 response advertised
+ML-DSA-87 but not ES384, so ML-DSA acceptance on the exact requested instance
+was not established. A routed P-256 control passed token and cache checks.
+The explicit live-test disabling above was applied after these investigations.
+The subsequent enabled-suite run passed all four P-256 cases and reported
+exactly eight explicitly disabled rows; no disabled credential sent a token
+request. These skips do not establish ES384 or ML-DSA-87 service acceptance.
 
 ## Disposable test credentials
 

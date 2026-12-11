@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Formats.Asn1;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -29,9 +28,6 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             s_targets.SelectMany(target => s_algorithms.Select(algorithm => new object[] { target, algorithm }));
         public static IEnumerable<object[]> ClassicalCases =>
             s_targets.SelectMany(target => new[] { "RSA", "EC" }.Select(algorithm => new object[] { target, algorithm }));
-        public static IEnumerable<object[]> CompositeCases =>
-            s_targets.SelectMany(target => new[] { "ML-DSA-44-ES256", "ML-DSA-65-ES256", "ML-DSA-65-ES384", "ML-DSA-87-ES384" }
-                .Select(algorithm => new object[] { target, algorithm }));
         public static IEnumerable<object[]> RetryCases =>
             s_targets.Select(target => new object[] { target });
         public static IEnumerable<object[]> ModernTargets =>
@@ -105,102 +101,6 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 }
             }
             VerifySignatures(prefix);
-        }
-
-        [TestMethod]
-        [DynamicData(nameof(CompositeCases))]
-        public void PackagedCompositeAssertionsCrossVerifyBothComponents(string target, string algorithm)
-        {
-            // Arrange
-            string prefix = CaseDirectory();
-
-            // Act
-            int exit = MlDsaProcess.Consumer(MlDsaProcess.ConsumerDirectory, target,
-                new[] { "composite", algorithm, prefix }, s_password);
-
-            // Assert
-            using (JsonDocument report = Attach(prefix + ".json"))
-            {
-                Assert.AreEqual(0, exit, "Built-in composite signing failed; see safe consumer report.");
-                Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
-            }
-            foreach (string source in new[] { "generated", "import" })
-                foreach (string header in new[] { "thumbprint", "x5c" })
-                {
-                    VerifyCompositeSignature(prefix, prefix + "-" + source + "-" + header, algorithm);
-                }
-        }
-
-        private static void VerifyCompositeSignature(string prefix, string assertion, string algorithm)
-        {
-            // Independent combiner reconstruction, with both primitives verified by OpenSSL,
-            // not by BCL CompositeMLDsa or the product signing implementation.
-            bool level44 = algorithm == "ML-DSA-44-ES256";
-            bool level87 = algorithm == "ML-DSA-87-ES384";
-            bool p384 = level87 || algorithm == "ML-DSA-65-ES384";
-            int publicSize = level44 ? 1312 : level87 ? 2592 : 1952;
-            int signatureSize = level44 ? 2420 : level87 ? 4627 : 3309;
-            string label = level44 ? "COMPSIG-MLDSA44-ECDSA-P256-SHA256" :
-                level87 ? "COMPSIG-MLDSA87-ECDSA-P384-SHA512" :
-                p384 ? "COMPSIG-MLDSA65-ECDSA-P384-SHA512" : "COMPSIG-MLDSA65-ECDSA-P256-SHA512";
-            string mlOid = level44 ? "2.16.840.1.101.3.4.3.17" :
-                level87 ? "2.16.840.1.101.3.4.3.19" : "2.16.840.1.101.3.4.3.18";
-            using (var certificate = X509CertificateLoader.LoadCertificateFromFile(prefix + ".cer"))
-            {
-                byte[] publicKey = certificate.GetPublicKey();
-                File.WriteAllBytes(prefix + ".ml.spki", EncodeSpki(mlOid, null, publicKey.Take(publicSize).ToArray()));
-                File.WriteAllBytes(prefix + ".ec.spki", EncodeSpki("1.2.840.10045.2.1",
-                    p384 ? "1.3.132.0.34" : "1.2.840.10045.3.1.7", publicKey.Skip(publicSize).ToArray()));
-            }
-            using (HashAlgorithm hash = level44 ? SHA256.Create() : SHA512.Create())
-            {
-                byte[] representative = Encoding.ASCII.GetBytes("CompositeAlgorithmSignatures2025" + label)
-                    .Concat(new byte[] { 0 }).Concat(hash.ComputeHash(File.ReadAllBytes(assertion + ".input"))).ToArray();
-                File.WriteAllBytes(assertion + ".representative", representative);
-            }
-            byte[] signature = File.ReadAllBytes(assertion + ".signature");
-            byte[] mlSignature = signature.Take(signatureSize).ToArray();
-            byte[] ecSignature = signature.Skip(signatureSize).ToArray();
-            File.WriteAllBytes(assertion + ".ml.sig", mlSignature);
-            File.WriteAllBytes(assertion + ".ec.sig", ecSignature);
-            string[] mlArgs =
-            {
-                "pkeyutl", "-verify", "-pubin", "-keyform", "DER", "-inkey", prefix + ".ml.spki",
-                "-rawin", "-in", assertion + ".representative", "-sigfile", assertion + ".ml.sig",
-                "-pkeyopt", "context-string:" + label
-            };
-            string[] ecArgs =
-            {
-                "pkeyutl", "-verify", "-pubin", "-keyform", "DER", "-inkey", prefix + ".ec.spki",
-                "-rawin", "-digest", p384 ? "sha384" : "sha256",
-                "-in", assertion + ".representative", "-sigfile", assertion + ".ec.sig"
-            };
-            Assert.AreEqual(0, MlDsaProcess.Run(MlDsaProcess.OpenSsl, mlArgs), "Independent ML-DSA component verification failed.");
-            Assert.AreEqual(0, MlDsaProcess.Run(MlDsaProcess.OpenSsl, ecArgs), "Independent ECDSA component verification failed.");
-            mlSignature[0] ^= 1;
-            File.WriteAllBytes(assertion + ".ml.sig", mlSignature);
-            Assert.AreNotEqual(0, MlDsaProcess.Run(MlDsaProcess.OpenSsl, mlArgs), "Corrupted ML-DSA component was accepted.");
-            ecSignature[ecSignature.Length - 1] ^= 1;
-            File.WriteAllBytes(assertion + ".ec.sig", ecSignature);
-            Assert.AreNotEqual(0, MlDsaProcess.Run(MlDsaProcess.OpenSsl, ecArgs), "Corrupted ECDSA component was accepted.");
-        }
-
-        private static byte[] EncodeSpki(string oid, string curve, byte[] publicKey)
-        {
-            var writer = new AsnWriter(AsnEncodingRules.DER);
-            using (writer.PushSequence())
-            {
-                using (writer.PushSequence())
-                {
-                    writer.WriteObjectIdentifier(oid);
-                    if (curve is not null)
-                    {
-                        writer.WriteObjectIdentifier(curve);
-                    }
-                }
-                writer.WriteBitString(publicKey);
-            }
-            return writer.Encode();
         }
 
         [TestMethod]
@@ -281,24 +181,6 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 }
                 VerifySignatures(prefix);
             }
-            foreach (string algorithm in new[] { "ML-DSA-44-ES256", "ML-DSA-65-ES256", "ML-DSA-65-ES384", "ML-DSA-87-ES384" })
-            {
-                string prefix = Path.Combine(root, algorithm);
-                Assert.AreEqual(0, MlDsaProcess.Run("dotnet", new[]
-                {
-                    Path.Combine(output, "MlDsaValidation.dll"), "composite", algorithm, prefix
-                }));
-                using (JsonDocument report = Attach(prefix + ".json"))
-                {
-                    Assert.AreEqual(".NETStandard,Version=v2.0", report.RootElement.GetProperty("msalTarget").GetString());
-                    Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
-                }
-                foreach (string source in new[] { "generated", "import" })
-                    foreach (string header in new[] { "thumbprint", "x5c" })
-                    {
-                        VerifyCompositeSignature(prefix, prefix + "-" + source + "-" + header, algorithm);
-                    }
-            }
         }
 
         [TestMethod]
@@ -345,25 +227,6 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 }
             }
             VerifySignatures(prefix);
-            string compositePrefix = Path.Combine(root, "composite");
-            string[] compositeArguments = { "composite", "ML-DSA-44-ES256", compositePrefix };
-            Assert.AreEqual(0, singleFile
-                ? MlDsaProcess.Run(executable, compositeArguments)
-                : MlDsaProcess.Run("dotnet", new[] { Path.Combine(publish, "MlDsaValidation.dll") }
-                    .Concat(compositeArguments).ToArray()));
-            using (JsonDocument report = Attach(compositePrefix + ".json"))
-            {
-                Assert.AreEqual("PASS", report.RootElement.GetProperty("status").GetString());
-                if (forceNetstandard)
-                {
-                    Assert.AreEqual(".NETStandard,Version=v2.0", report.RootElement.GetProperty("msalTarget").GetString());
-                }
-            }
-            foreach (string source in new[] { "generated", "import" })
-                foreach (string header in new[] { "thumbprint", "x5c" })
-                {
-                    VerifyCompositeSignature(compositePrefix, compositePrefix + "-" + source + "-" + header, "ML-DSA-44-ES256");
-                }
         }
 
         [TestMethod]

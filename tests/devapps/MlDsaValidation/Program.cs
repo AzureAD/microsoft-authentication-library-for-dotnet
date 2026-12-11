@@ -26,13 +26,9 @@ internal static class Program
 
     private static Task<int> Main(string[] args)
     {
-        if (args.Length == 3 && args[0] == "live")
+        if ((args.Length == 3 || args.Length == 4) && args[0] == "live")
         {
-            return LiveValidation.RunAsync(args[1], args[2]);
-        }
-        if (args.Length == 3 && args[0] == "composite")
-        {
-            return CompositeValidation.RunAsync(args[1], args[2]);
+            return LiveValidation.RunAsync(args[1], args[2], args.Length == 4 ? args[3] : null);
         }
         return RunCertificateAsync(args);
     }

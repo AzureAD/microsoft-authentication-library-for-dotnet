@@ -12,7 +12,7 @@ $results = if ($ResultsDirectory) { $ExecutionContext.SessionState.Path.GetUnres
     Join-Path $root "artifacts\mldsa-validation\unit\$([Guid]::NewGuid().ToString('N'))"
 }
 New-Item -ItemType Directory -Force -Path $results | Out-Null
-$filter = 'FullyQualifiedName~ClientAssertionCompositeTests|FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~DeviceAuthHelperTests|FullyQualifiedName~PoPTests'
+$filter = 'FullyQualifiedName~ClientAssertionMlDsaTests|FullyQualifiedName~ClientAssertionCryptoAgilityTests|FullyQualifiedName~ConfidentialClientWithCertTests|FullyQualifiedName~ConfidentialClientApplicationExtensibilityTests|FullyQualifiedName~CryptographyTests|FullyQualifiedName~DeviceAuthHelperTests|FullyQualifiedName~PoPTests'
 if (-not [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)) {
     $filter = "($filter)&TestCategory!=WindowsOnly"
 }

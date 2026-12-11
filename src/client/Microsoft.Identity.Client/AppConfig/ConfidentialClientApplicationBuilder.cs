@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
@@ -187,37 +186,6 @@ namespace Microsoft.Identity.Client
 
             return this;
         }
-
-        /// <summary>
-        /// Configures experimental built-in composite ML-DSA client-assertion signing.
-        /// </summary>
-        /// <param name="certificate">The certificate containing the complete matching composite public key.</param>
-        /// <param name="compositeKey">The caller-owned BCL composite private key used to sign assertions.</param>
-        /// <param name="sendX5C">Whether to include the certificate in the assertion's x5c header.</param>
-        /// <returns>The builder to chain additional configuration.</returns>
-        /// <remarks>
-        /// Requires WithExperimentalFeatures(). Supports ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384,
-        /// and ML-DSA-87-ES384 where supported by the runtime/provider and identity provider.
-        /// MSAL constructs the assertion and signs it without exporting private key material.
-        /// The caller retains ownership of both objects and must keep them alive while the application
-        /// can sign. This does not associate the key with the certificate or enable composite PFX,
-        /// certificate-store private-key access, or mTLS.
-        /// </remarks>
-        /// <exception cref="ArgumentNullException">A required argument is null.</exception>
-        /// <exception cref="MsalClientException">The algorithm is unsupported, the public keys do not
-        /// match, or experimental features are not enabled.</exception>
-#pragma warning disable SYSLIB5006 // Explicitly opt-in MSAL API over the experimental BCL composite API.
-        public ConfidentialClientApplicationBuilder WithCertificate(
-            X509Certificate2 certificate, CompositeMLDsa compositeKey, bool sendX5C)
-        {
-            ValidateUseOfExperimentalFeature();
-            Config.ClientCredential = new CompositeCertificateClientCredential(certificate, compositeKey);
-            Config.SendX5C = sendX5C;
-            Config.CertificateOptions = null;
-            Config.CertificateIdToAssociateWithToken = null;
-            return this;
-        }
-#pragma warning restore SYSLIB5006
 
         /// <summary>
         /// Sets the certificate associated with the application along with the specific claims to sign.
@@ -528,11 +496,6 @@ namespace Microsoft.Identity.Client
             }
 
             ValidateAndUpdateRegion();
-
-            if (Config.ClientCredential is CompositeCertificateClientCredential)
-            {
-                ValidateUseOfExperimentalFeature(nameof(WithCertificate));
-            }
 
             // SendCertificateOverMtls is only supported with certificate-based credentials
             // (both static WithCertificate(X509Certificate2, ...) and dynamic WithCertificate(Func<...>, ...)).

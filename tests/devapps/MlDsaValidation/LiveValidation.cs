@@ -27,6 +27,7 @@ internal static class LiveValidation
         public string CredentialId { get; set; }
         public string Algorithm { get; set; }
         public string Authority { get; set; }
+        public string DataCenter { get; set; }
         public string[] AdditionalEndpointOrigins { get; set; }
         public string ClientId { get; set; }
         public string[] Scopes { get; set; }
@@ -41,7 +42,7 @@ internal static class LiveValidation
         public string PackageSha256 { get; set; }
     }
 
-    internal static async Task<int> RunAsync(string configurationPath, string reportPath)
+    internal static async Task<int> RunAsync(string configurationPath, string reportPath, string credentialId = null)
     {
         Configuration configuration = new Configuration();
         var report = new Dictionary<string, object>
@@ -71,14 +72,20 @@ internal static class LiveValidation
         var signingEvents = new List<string>();
         try
         {
-            configuration = JsonSerializer.Deserialize<Configuration>(File.ReadAllText(configurationPath))
-                ?? throw new ArgumentException("A configuration object is required.");
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(configurationPath)))
+            {
+                JsonElement element = document.RootElement.ValueKind == JsonValueKind.Array
+                    ? document.RootElement.EnumerateArray().Single(c => c.GetProperty("CredentialId").GetString() == credentialId)
+                    : document.RootElement;
+                configuration = JsonSerializer.Deserialize<Configuration>(element.GetRawText())
+                    ?? throw new ArgumentException("A configuration object is required.");
+            }
             if (string.IsNullOrWhiteSpace(configuration.PfxPath))
             { configuration.PfxPath = null; }
-            if (!new[] { "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" }.Contains(configuration.Algorithm) ||
+            if (!new[] { "ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "ES256", "ES384" }.Contains(configuration.Algorithm) ||
                 string.IsNullOrWhiteSpace(configuration.PfxPath) == string.IsNullOrWhiteSpace(configuration.Thumbprint))
             {
-                throw new ArgumentException("Specify an ML-DSA algorithm and exactly one PFX or store credential.");
+                throw new ArgumentException("Specify a supported assertion algorithm and exactly one PFX or store credential.");
             }
             report["commit"] = SafeIdentifier(configuration.Commit);
             report["packageSha256"] = SafeIdentifier(configuration.PackageSha256);
@@ -86,38 +93,87 @@ internal static class LiveValidation
             report["credentialSource"] = string.IsNullOrEmpty(configuration.PfxPath) ? "Windows certificate store" : "Configured encrypted PFX";
             report["algorithm"] = configuration.Algorithm;
             report["sendX5C"] = configuration.SendX5C;
+            if (configuration.DataCenter is not null && SafeIdentifier(configuration.DataCenter) is null)
+            {
+                throw new ArgumentException("The requested data-center routing value is invalid.");
+            }
+            report["requestedDataCenter"] = configuration.DataCenter;
+            var extraQueryParameters = new Dictionary<string, (string Value, bool IncludeInCacheKey)>();
+            if (configuration.DataCenter is not null)
+            {
+                extraQueryParameters.Add("dc", (configuration.DataCenter, false));
+            }
             report["loadingFlags"] = string.IsNullOrEmpty(configuration.PfxPath) ? "Existing store policy" : configuration.LoadingFlags;
+            bool mlDsa = configuration.Algorithm.StartsWith("ML-DSA-", StringComparison.Ordinal);
+            report["nativeMlDsaSupported"] = MLDsa.IsSupported;
+            if (mlDsa && !MLDsa.IsSupported)
+            {
+                report["providerSupport"] = "UNSUPPORTED";
+                report["liveEsts"] = "BLOCKED";
+                report["reason"] = "The native provider does not support ML-DSA; this required case was not passed or skipped.";
+                return 2;
+            }
             stage = "load";
             api = string.IsNullOrEmpty(configuration.PfxPath) ? "X509Store.Certificates (exact thumbprint)" : "X509CertificateLoader.LoadPkcs12FromFile";
             using (X509Certificate2 certificate = LoadCertificate(configuration))
             {
                 report["load"] = "PASS";
                 report["subjectKeyOid"] = certificate.GetKeyAlgorithm();
+                report["issuerSignatureOid"] = certificate.SignatureAlgorithm.Value;
+                report["certificateThumbprint"] = certificate.Thumbprint;
+                string thumbprint256;
+                using (SHA256 sha = SHA256.Create())
+                {
+                    thumbprint256 = BitConverter.ToString(sha.ComputeHash(certificate.RawData)).Replace("-", "");
+                }
+                report["certificateThumbprint256"] = thumbprint256;
                 report["hasPrivateKey"] = certificate.HasPrivateKey;
                 stage = "access";
                 api = "X509Certificate2.GetMLDsaPrivateKey";
-                using (MLDsa key = certificate.GetMLDsaPrivateKey())
+                if (mlDsa)
                 {
-                    if (key is null)
+                    using (MLDsa key = certificate.GetMLDsaPrivateKey())
                     {
-                        report["accessReason"] = "The supported accessor returned no private key";
-                        throw new CryptographicException("No certificate-associated ML-DSA key.");
-                    }
-                    api = "MLDsa.ExportMLDsaPublicKey / X509Certificate2.GetPublicKey (matching check)";
-                    if (key.Algorithm.Name != configuration.Algorithm ||
-                        !key.ExportMLDsaPublicKey().SequenceEqual(certificate.GetPublicKey()))
-                    {
-                        report["accessReason"] = "Missing or mismatched certificate-associated key";
-                        throw new CryptographicException("The certificate-associated ML-DSA key does not match the configured credential.");
-                    }
-                    report["keyImplementation"] = key.GetType().FullName;
-                    if (key is MLDsaCng cng)
-                    {
-                        api = "MLDsaCng.GetKey / CngKey.Provider";
-                        using (CngKey providerKey = cng.GetKey())
+                        if (key is null)
                         {
-                            report["provider"] = providerKey.Provider.Provider;
+                            report["accessReason"] = "The supported accessor returned no private key";
+                            throw new CryptographicException("No certificate-associated ML-DSA key.");
                         }
+                        api = "MLDsa.ExportMLDsaPublicKey / X509Certificate2.GetPublicKey (matching check)";
+                        if (key.Algorithm.Name != configuration.Algorithm ||
+                            !key.ExportMLDsaPublicKey().SequenceEqual(certificate.GetPublicKey()))
+                        {
+                            report["accessReason"] = "Missing or mismatched certificate-associated key";
+                            throw new CryptographicException("The certificate-associated ML-DSA key does not match the configured credential.");
+                        }
+                        report["keyImplementation"] = key.GetType().FullName;
+                        if (key is MLDsaCng cng)
+                        {
+                            api = "MLDsaCng.GetKey / CngKey.Provider";
+                            using (CngKey providerKey = cng.GetKey())
+                            {
+                                report["provider"] = providerKey.Provider.Provider;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    api = "X509Certificate2.GetECDsaPrivateKey / public-key matching";
+                    using (ECDsa key = certificate.GetECDsaPrivateKey())
+                    using (ECDsa publicKey = certificate.GetECDsaPublicKey())
+                    {
+                        if (key is null || publicKey is null)
+                        { throw new CryptographicException("The certificate-associated ECDSA key is missing."); }
+                        byte[] curve = configuration.Algorithm == "ES256"
+                            ? new byte[] { 6, 8, 42, 134, 72, 206, 61, 3, 1, 7 }
+                            : new byte[] { 6, 5, 43, 129, 4, 0, 34 };
+                        byte[] challenge = new byte[32];
+                        using (RandomNumberGenerator random = RandomNumberGenerator.Create()) { random.GetBytes(challenge); }
+                        if (!certificate.GetKeyAlgorithmParameters().SequenceEqual(curve) ||
+                            !publicKey.VerifyData(challenge, key.SignData(challenge, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256))
+                        { throw new CryptographicException("The ECDSA algorithm or key does not match."); }
+                        report["keyImplementation"] = key.GetType().FullName;
                     }
                 }
                 report["access"] = "PASS";
@@ -165,25 +221,30 @@ internal static class LiveValidation
                     Guid correlation = Guid.NewGuid();
                     report["correlationId"] = correlation;
                     AuthenticationResult first = await application.AcquireTokenForClient(configuration.Scopes)
+                        .WithExtraQueryParameters(extraQueryParameters)
                         .WithSendX5C(configuration.SendX5C).WithForceRefresh(true).WithCorrelationId(correlation)
                         .ExecuteAsync(cancellation.Token).ConfigureAwait(false);
                     if (transport.TokenExchanges == 0 ||
                         first.AuthenticationResultMetadata.TokenSource != TokenSource.IdentityProvider ||
                         string.IsNullOrEmpty(first.AccessToken) || !Equals(report["assertionVerification"], "PASS") ||
                         !Equals(report["backend"], "Native") || !Equals(report["nativeSigning"], "PASS") ||
-                        signingEvents.Count != 1)
+                        signingEvents.Count != (mlDsa ? 1 : 0) ||
+                        first.CertificateThumbprint256 != thumbprint256)
                     {
                         throw new InvalidOperationException("A verified, real token-endpoint exchange was required.");
                     }
                     report["liveEsts"] = "PASS";
+                    report["resultCertificate"] = "PASS";
                     stage = "cache";
                     api = "Subsequent AcquireTokenForClient.ExecuteAsync";
                     int exchanges = transport.TokenExchanges;
                     int signatures = signingEvents.Count;
                     AuthenticationResult cached = await application.AcquireTokenForClient(configuration.Scopes)
+                        .WithExtraQueryParameters(extraQueryParameters)
                         .WithSendX5C(configuration.SendX5C).ExecuteAsync(cancellation.Token).ConfigureAwait(false);
                     if (cached.AuthenticationResultMetadata.TokenSource != TokenSource.Cache ||
-                        transport.TokenExchanges != exchanges || signingEvents.Count != signatures)
+                        transport.TokenExchanges != exchanges || signingEvents.Count != signatures ||
+                        cached.CertificateThumbprint256 is not null)
                     {
                         throw new InvalidOperationException("The subsequent acquisition did not use the token cache.");
                     }
@@ -223,6 +284,14 @@ internal static class LiveValidation
                             report["serviceErrorCodes"] = codes.EnumerateArray().Take(16)
                                 .Where(c => c.ValueKind == JsonValueKind.Number && c.TryGetInt64(out _))
                                 .Select(c => c.GetInt64()).ToArray();
+                            if (((long[])report["serviceErrorCodes"]).Contains(5002738))
+                            {
+                                report["serviceFailureCategory"] = "UnsupportedAssertionAlgorithm";
+                                Match supported = Regex.Match(service.Message,
+                                    @"Supported signing algorithms are: '(?<algorithms>[A-Za-z0-9, _-]{1,256})'",
+                                    RegexOptions.IgnoreCase);
+                                if (supported.Success) { report["serviceSupportedAlgorithms"] = supported.Groups["algorithms"].Value; }
+                            }
                         }
                     }
                 }
@@ -314,6 +383,18 @@ internal static class LiveValidation
             }
             if (request.Method == HttpMethod.Post)
             {
+                if (_configuration.DataCenter is not null)
+                {
+                    string[] routes = request.RequestUri.Query.TrimStart('?').Split('&')
+                        .Select(value => value.Split(new[] { '=' }, 2))
+                        .Where(pair => Uri.UnescapeDataString(pair[0]) == "dc" && pair.Length == 2)
+                        .Select(pair => Uri.UnescapeDataString(pair[1])).ToArray();
+                    if (routes.Length != 1 || routes[0] != _configuration.DataCenter)
+                    {
+                        throw new InvalidOperationException("The token request did not include the configured data-center route.");
+                    }
+                    _report["dataCenterRouting"] = "PASS";
+                }
                 _setStage("assertionVerification", "Validate outgoing JWS headers, claims and signature");
                 _report["assertionVerification"] = "FAIL";
                 var form = (await request.Content.ReadAsStringAsync().ConfigureAwait(false)).Split('&')
@@ -344,7 +425,7 @@ internal static class LiveValidation
                         (_configuration.SendX5C && x5c.GetString() != Convert.ToBase64String(_certificate.RawData)) ||
                         p.GetProperty("iss").GetString() != _configuration.ClientId ||
                         p.GetProperty("sub").GetString() != _configuration.ClientId ||
-                        p.GetProperty("aud").GetString() != request.RequestUri.AbsoluteUri ||
+                        p.GetProperty("aud").GetString() != request.RequestUri.GetLeftPart(UriPartial.Path) ||
                         !Guid.TryParse(p.GetProperty("jti").GetString(), out _) ||
                         p.GetProperty("nbf").GetInt64() > now + 60 ||
                         p.GetProperty("exp").GetInt64() <= now ||
@@ -354,7 +435,18 @@ internal static class LiveValidation
                     }
                 }
                 bool verified;
-                if (Equals(_report["backend"], "Native"))
+                if (_configuration.Algorithm == "ES256" || _configuration.Algorithm == "ES384")
+                {
+                    using (ECDsa publicKey = _certificate.GetECDsaPublicKey())
+                    {
+                        verified = publicKey is not null && publicKey.VerifyData(input, signature,
+                            _configuration.Algorithm == "ES256" ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA384);
+                    }
+                    _report["verifier"] = "Native ECDSA public-key verification";
+                    _report["backend"] = "Native";
+                    _report["nativeSigning"] = verified ? "PASS" : "FAIL";
+                }
+                else if (Equals(_report["backend"], "Native"))
                 {
                     using (MLDsa publicKey = _certificate.GetMLDsaPublicKey())
                     {
@@ -375,6 +467,12 @@ internal static class LiveValidation
             if (request.Method == HttpMethod.Post)
             {
                 _report["httpStatus"] = (int)response.StatusCode;
+                if (response.Headers.TryGetValues("x-ms-ests-server", out IEnumerable<string> servers))
+                {
+                    string server = servers.FirstOrDefault();
+                    if (server is not null && Regex.IsMatch(server, @"\A[A-Za-z0-9 ._:,()/\-]{1,256}\z"))
+                    { _report["estsServer"] = server; }
+                }
             }
             return response;
         }

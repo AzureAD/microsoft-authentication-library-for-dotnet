@@ -1,1 +1,0 @@
-Microsoft.Identity.Client.ConfidentialClientApplicationBuilder.WithCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2 certificate, System.Security.Cryptography.CompositeMLDsa compositeKey, bool sendX5C) -> Microsoft.Identity.Client.ConfidentialClientApplicationBuilder

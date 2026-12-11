@@ -4,11 +4,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
-using Microsoft.Identity.Client.PlatformsCommon.Shared;
 using System.Text.Json;
 
 namespace Microsoft.Identity.Client.Internal
@@ -128,11 +126,5 @@ namespace Microsoft.Identity.Client.Internal
             return _cryptographyManager.CreateClientAssertion(CreateJsonPayload(), certificate, sendX5C, useSha2AndPss);
         }
 
-#pragma warning disable SYSLIB5006 // The composite credential is gated by WithExperimentalFeatures.
-        internal string Sign(X509Certificate2 certificate, CompositeMLDsa key, bool sendX5C)
-        {
-            return CommonCryptographyManager.CreateCompositeClientAssertion(CreateJsonPayload(), certificate, key, sendX5C);
-        }
-#pragma warning restore SYSLIB5006
     }
 }

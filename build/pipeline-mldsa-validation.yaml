@@ -4,8 +4,8 @@ pr: none
 parameters:
 - name: mldsaE2ECredentialSource
   type: string
-  default: store
-  values: [store, secureFile]
+  default: keyVault
+  values: [keyVault, store, secureFile]
 # Enablement comes from definition variables, like normal PR/main CI.
 stages:
 - template: mldsa/template-mldsa-stages.yaml

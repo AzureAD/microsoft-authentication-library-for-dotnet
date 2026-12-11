@@ -1,8 +1,8 @@
 parameters:
 - name: mldsaE2ECredentialSource
   type: string
-  default: store
-  values: [store, secureFile]
+  default: keyVault
+  values: [keyVault, store, secureFile]
 - name: layers
   type: object
   default: [Integration, E2E]
@@ -16,7 +16,7 @@ stages:
       condition: and(succeeded(), eq(variables['RunMlDsaIntegration'], 'true'), ne(variables['System.PullRequest.IsFork'], 'true'))
     ${{ else }}:
       dependsOn: MlDsaIntegration
-      condition: and(succeeded(), eq(variables['RunMlDsaE2E'], 'true'), ne(variables['Build.Reason'], 'PullRequest'))
+      condition: and(not(canceled()), eq(variables['RunMlDsaE2E'], 'true'), ne(variables['Build.Reason'], 'PullRequest'))
     jobs:
     - ${{ if eq(layer, 'Integration') }}:
       - job: MlDsaPackage
@@ -73,16 +73,31 @@ stages:
               publishRunAttachments: true
     - job: MlDsaWindows${{ layer }}
       displayName: Required Windows ${{ layer }} cases
-      ${{ if eq(layer, 'Integration') }}:
-        dependsOn: MlDsaPackage
       timeoutInMinutes: 60
       variables:
         runCodesignValidationInjection: false
         Codeql.SkipTaskAutoInjection: true
-      pool:
-        name: MISEManagedIdentity
-        demands:
-        - Agent.Name -equals ManagedIdentityVM
+      ${{ if eq(layer, 'Integration') }}:
+        dependsOn: MlDsaPackage
+        pool:
+          name: MISEManagedIdentity
+          demands:
+          - Agent.Name -equals ManagedIdentityVM
+      ${{ else }}:
+        strategy:
+          matrix:
+            Server2022:
+              MldsaAgentPool: MSALMSIV2
+              MldsaAgentName: MSIV2
+              MldsaExpectedBuild: '20348'
+            Server2025:
+              MldsaAgentPool: MISEManagedIdentity
+              MldsaAgentName: ManagedIdentityVM
+              MldsaExpectedBuild: '26100'
+        pool:
+          name: $(MldsaAgentPool)
+          demands:
+          - Agent.Name -equals $(MldsaAgentName)
       steps:
       - checkout: self
         clean: true
@@ -96,6 +111,27 @@ stages:
         inputs:
           packageType: runtime
           version: 8.0.x
+      - ${{ if eq(layer, 'E2E') }}:
+        - powershell: |
+            $os = Get-CimInstance Win32_OperatingSystem
+            if ($os.ProductType -eq 1 -or $os.BuildNumber -ne '$(MldsaExpectedBuild)') {
+              throw 'The designated Windows Server version is required; substituting another OS is not allowed.'
+            }
+          displayName: Verify designated Windows Server agent
+      - ${{ if and(eq(layer, 'E2E'), eq(parameters.mldsaE2ECredentialSource, 'keyVault')) }}:
+        - template: ../template-install-keyvault-secrets.yaml
+          parameters:
+            additionalSecrets: ',MSAL-ECC-E2E-P256-20261204,MSAL-ECC-E2E-P384-20261204,MSAL-PQC-E2E-MLDSA87-20261204'
+            additionalCertificates:
+            - name: MSAL-ECC-E2E-P256-20261204
+              algorithm: ES256
+              thumbprint: 225E83F1E571D8310FC3ECF66D7EE996078F1397
+            - name: MSAL-ECC-E2E-P384-20261204
+              algorithm: ES384
+              thumbprint: 5DB83FD9D71214EEDD8A9C4C481DA3E3774AA830
+            - name: MSAL-PQC-E2E-MLDSA87-20261204
+              algorithm: ML-DSA-87
+              thumbprint: A9311315CEE477CC38FF58C76BA40678EEB81780
       - powershell: |
           $ErrorActionPreference = 'Stop'
           dotnet restore tests\Microsoft.Identity.Test.Integration.netcore\Microsoft.Identity.Test.Integration.NetCore.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
@@ -134,6 +170,11 @@ stages:
             MLDSA_THUMBPRINT: $(MldsaE2EThumbprint)
             MLDSA_X5C: $(MldsaE2ESendX5C)
             MSAL_MLDSA_LIVE_PASSWORD: $(MldsaE2EPfxPassword)
+            ${{ if eq(parameters.mldsaE2ECredentialSource, 'keyVault') }}:
+              MLDSA_CREDENTIALS: >-
+                [{"CredentialId":"MSAL-ECC-E2E-P256-20261204","Algorithm":"ES256","Thumbprint":"225E83F1E571D8310FC3ECF66D7EE996078F1397"},
+                {"CredentialId":"MSAL-ECC-E2E-P384-20261204","Algorithm":"ES384","Thumbprint":"5DB83FD9D71214EEDD8A9C4C481DA3E3774AA830"},
+                {"CredentialId":"MSAL-PQC-E2E-MLDSA87-20261204","Algorithm":"ML-DSA-87","Thumbprint":"A9311315CEE477CC38FF58C76BA40678EEB81780"}]
       - task: PublishTestResults@2
         condition: always()
         inputs:
@@ -157,5 +198,5 @@ stages:
               failTaskOnMissingResultsFile: true
               publishRunAttachments: true
       - publish: $(Agent.TempDirectory)\mldsa-${{ layer }}-$(Build.BuildId)-$(System.JobAttempt)\results
-        artifact: mldsa-${{ layer }}-$(System.JobAttempt)
+        artifact: mldsa-${{ layer }}-$(System.JobName)-$(System.JobAttempt)
         condition: always()
