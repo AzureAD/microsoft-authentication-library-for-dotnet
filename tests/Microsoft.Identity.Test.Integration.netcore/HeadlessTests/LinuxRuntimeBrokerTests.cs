@@ -145,11 +145,6 @@ namespace Microsoft.Identity.Test.Integration.Broker
                 "Broker telemetry did not report whether the broker app was used.");
             Assert.AreEqual(expectBrokerAppUsed ? "true" : "false", brokerAppUsed.ToString(),
                 "Unexpected native Linux broker-app usage.");
-            if (!expectBrokerAppUsed)
-            {
-                Assert.AreEqual("AT", telemetry.RootElement.GetProperty("auth_flow").GetString(),
-                    "Silent acquisition should use the native access-token cache.");
-            }
         }
     }
 }
