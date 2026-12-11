@@ -47,7 +47,9 @@ namespace Microsoft.Identity.Client
                 {
                     if (snapshot.IsApplicationCache != IsAppTokenCache)
                         throw new System.ArgumentException("The snapshot belongs to a different cache type.", nameof(snapshot));
-                    _unknownNodes = snapshot.Restore(Accessor);
+                    _unknownNodes = snapshot.Restore(Accessor,
+                        IsClientIdCaseSensitive ? ClientId : null,
+                        IsClientIdCaseSensitive ? ServiceBundle.Config.Authority.AuthorityInfo.Host : null);
                     _unknownNodesSourceSizeInBytes = snapshot.UnknownNodesSourceSizeInBytes;
                 }
                 RecordCompleteHydration(replaceExisting: true, replaceUnknown: true);
@@ -80,7 +82,10 @@ namespace Microsoft.Identity.Client
             ValidateLegacyDeserialization();
             lock (_publicationGate)
             {
-                _unknownNodes = new TokenCacheDictionarySerializer(Accessor).Deserialize(msalV2State, false);
+                _unknownNodes = new TokenCacheDictionarySerializer(Accessor,
+                    IsClientIdCaseSensitive ? ClientId : null,
+                    IsClientIdCaseSensitive ? ServiceBundle.Config.Authority.AuthorityInfo.Host : null)
+                    .Deserialize(msalV2State, false);
                 _unknownNodesSourceSizeInBytes = 0;
             }
         }
@@ -111,7 +116,10 @@ namespace Microsoft.Identity.Client
                     RecordCompleteHydration(shouldClearExistingCache, shouldClearExistingCache);
                     return;
                 }
-                _unknownNodes = new TokenCacheJsonSerializer(Accessor).Deserialize(msalV3State, shouldClearExistingCache);
+                _unknownNodes = new TokenCacheJsonSerializer(Accessor,
+                    IsClientIdCaseSensitive ? ClientId : null,
+                    IsClientIdCaseSensitive ? ServiceBundle.Config.Authority.AuthorityInfo.Host : null)
+                    .Deserialize(msalV3State, shouldClearExistingCache);
                 _unknownNodesSourceSizeInBytes = msalV3State.Length;
                 RecordCompleteHydration(shouldClearExistingCache, replaceUnknown: true);
             }

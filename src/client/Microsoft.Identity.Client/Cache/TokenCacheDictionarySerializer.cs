@@ -20,10 +20,15 @@ namespace Microsoft.Identity.Client.Cache
         private const string IdTokenKey = "id_tokens";
         private const string AccountKey = "accounts";
         private readonly ITokenCacheAccessor _accessor;
+        private readonly string _caseSensitiveClientId;
+        private readonly string _caseSensitiveEnvironment;
 
-        public TokenCacheDictionarySerializer(ITokenCacheAccessor accessor)
+        public TokenCacheDictionarySerializer(
+            ITokenCacheAccessor accessor, string caseSensitiveClientId = null, string caseSensitiveEnvironment = null)
         {
             _accessor = accessor;
+            _caseSensitiveClientId = caseSensitiveClientId;
+            _caseSensitiveEnvironment = caseSensitiveEnvironment;
         }
 
         public byte[] Serialize(IDictionary<string, JToken> unknownNodes)
@@ -96,7 +101,14 @@ namespace Microsoft.Identity.Client.Cache
             {
                 foreach (var atItem in accessTokenKeys)
                 {
-                    _accessor.SaveAccessToken(MsalAccessTokenCacheItem.FromJsonString(atItem));
+                    var item = MsalAccessTokenCacheItem.FromJsonString(atItem);
+                    if (item is not null && CacheSerializationContract.RequiresExactClientId(
+                        item.ClientId, item.Environment, _caseSensitiveClientId, _caseSensitiveEnvironment))
+                    {
+                        item.IsClientIdCaseSensitive = true;
+                        item.InitCacheKey();
+                    }
+                    _accessor.SaveAccessToken(item);
                 }
             }
 
@@ -104,7 +116,15 @@ namespace Microsoft.Identity.Client.Cache
             {
                 foreach (var rtItem in refreshTokenKeys)
                 {
-                    _accessor.SaveRefreshToken(MsalRefreshTokenCacheItem.FromJsonString(rtItem));
+                    var item = MsalRefreshTokenCacheItem.FromJsonString(rtItem);
+                    if (item is not null && CacheSerializationContract.RequiresExactClientId(
+                        item.ClientId, item.Environment, _caseSensitiveClientId, _caseSensitiveEnvironment))
+                    {
+                        item.FamilyId = null;
+                        item.IsClientIdCaseSensitive = true;
+                        item.InitCacheKey();
+                    }
+                    _accessor.SaveRefreshToken(item);
                 }
             }
 
@@ -112,7 +132,14 @@ namespace Microsoft.Identity.Client.Cache
             {
                 foreach (var idItem in idTokenKeys)
                 {
-                    _accessor.SaveIdToken(MsalIdTokenCacheItem.FromJsonString(idItem));
+                    var item = MsalIdTokenCacheItem.FromJsonString(idItem);
+                    if (item is not null && CacheSerializationContract.RequiresExactClientId(
+                        item.ClientId, item.Environment, _caseSensitiveClientId, _caseSensitiveEnvironment))
+                    {
+                        item.IsClientIdCaseSensitive = true;
+                        item.InitCacheKey();
+                    }
+                    _accessor.SaveIdToken(item);
                 }
             }
 

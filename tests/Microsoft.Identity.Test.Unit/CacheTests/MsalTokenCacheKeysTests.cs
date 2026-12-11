@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Linq;
 using Microsoft.Identity.Client.Cache.Items;
 using Microsoft.Identity.Client.Cache.Keys;
 using Microsoft.Identity.Client.OAuth2;
@@ -14,6 +15,38 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
     [TestClass]
     public class MsalTokenCacheKeysTests : TestBase
     {
+        [TestMethod]
+        public void CaseDistinctClientKeys_SurviveSerialization()
+        {
+            // Arrange
+            var response = new MsalTokenResponse { Scope = "user.read", AccessToken = "access-token", TokenType = "Bearer" };
+            var cache = new CacheSerializationContract(null);
+            foreach (string clientId in new[] { "HighClient", "highclient" })
+            {
+                var access = new MsalAccessTokenCacheItem("issuer", clientId, response, "tenant", "user", isClientIdCaseSensitive: true);
+                var refresh = new MsalRefreshTokenCacheItem("issuer", clientId, "refresh-token", null, null, "user", isClientIdCaseSensitive: true);
+                var id = new MsalIdTokenCacheItem("issuer", clientId, "id-token", null, "user", "tenant", isClientIdCaseSensitive: true);
+                var metadata = new MsalAppMetadataCacheItem(clientId, "issuer", null, isClientIdCaseSensitive: true);
+                cache.AccessTokens.Add(access.CacheKey, access);
+                cache.RefreshTokens.Add(refresh.CacheKey, refresh);
+                cache.IdTokens.Add(id.CacheKey, id);
+                cache.AppMetadata.Add(metadata.CacheKey, metadata);
+            }
+
+            // Act
+            var restored = CacheSerializationContract.FromJsonString(cache.ToJsonString());
+
+            // Assert
+            Assert.HasCount(2, restored.AccessTokens);
+            Assert.HasCount(2, restored.RefreshTokens);
+            Assert.HasCount(2, restored.IdTokens);
+            Assert.HasCount(2, restored.AppMetadata);
+            CollectionAssert.AreEquivalent(cache.AccessTokens.Keys.ToArray(), restored.AccessTokens.Keys.ToArray());
+            CollectionAssert.AreEquivalent(cache.RefreshTokens.Keys.ToArray(), restored.RefreshTokens.Keys.ToArray());
+            CollectionAssert.AreEquivalent(cache.IdTokens.Keys.ToArray(), restored.IdTokens.Keys.ToArray());
+            CollectionAssert.AreEquivalent(cache.AppMetadata.Keys.ToArray(), restored.AppMetadata.Keys.ToArray());
+        }
+
         [TestMethod]
         public void MsalAccessTokenCacheKey()
         {
@@ -29,9 +62,17 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.AreEqual("accesstoken-clientid-contoso.com-user.read user.write", iOSKey.iOSService);
             Assert.AreEqual("accesstoken-clientid-contoso.com", iOSKey.iOSGeneric);
             Assert.AreEqual((int)MsalCacheKeys.iOSCredentialAttrType.AccessToken, iOSKey.iOSType);
+
+            var genericOidcItem = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse,
+                "contoso.com", "uid.utid", isClientIdCaseSensitive: true);
+            IiOSKey genericOidcKey = genericOidcItem.iOSCacheKey;
+            Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken-clientId-contoso.com-user.read user.write",
+                genericOidcItem.CacheKey);
+            Assert.AreEqual("accesstoken-clientId-contoso.com-user.read user.write", genericOidcKey.iOSService);
+            Assert.AreEqual("accesstoken-clientId-contoso.com", genericOidcKey.iOSGeneric);
         }
 
-            [TestMethod]
+        [TestMethod]
         public void MsalPOPAccessTokenCacheKey()
         {
             var tokenResponse = new MsalTokenResponse();
@@ -47,6 +88,51 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.AreEqual("accesstoken_with_authscheme-clientid-contoso.com-user.read user.write-pop", iOSKey.iOSService);
             Assert.AreEqual("accesstoken_with_authscheme-clientid-contoso.com", iOSKey.iOSGeneric);
             Assert.AreEqual((int)MsalCacheKeys.iOSCredentialAttrType.AccessToken, iOSKey.iOSType);
+
+            var genericOidcItem = new MsalAccessTokenCacheItem("login.microsoftonline.com", "clientId", tokenResponse,
+                "contoso.com", "uid.utid", isClientIdCaseSensitive: true);
+            IiOSKey genericOidcKey = genericOidcItem.iOSCacheKey;
+            Assert.AreEqual("uid.utid-login.microsoftonline.com-accesstoken_with_authscheme-clientId-contoso.com-user.read user.write-pop",
+                genericOidcItem.CacheKey);
+            Assert.AreEqual("accesstoken_with_authscheme-clientId-contoso.com-user.read user.write-pop",
+                genericOidcKey.iOSService);
+            Assert.AreEqual("accesstoken_with_authscheme-clientId-contoso.com", genericOidcKey.iOSGeneric);
+        }
+
+        [TestMethod]
+        public void GenericOidcRefreshTokensWithFamilyId_AreClientScopedAcrossHydration()
+        {
+            // Arrange
+            const string environment = "issuer.example.test";
+            const string firstPayload = "synthetic-cache-fixture-one";
+            const string secondPayload = "synthetic-cache-fixture-two";
+            var first = new MsalRefreshTokenCacheItem(environment, "HighClient",
+                new MsalTokenResponse { RefreshToken = firstPayload, FamilyId = "1" }, "uid.utid",
+                isClientIdCaseSensitive: true);
+            var second = new MsalRefreshTokenCacheItem(environment, "highclient",
+                new MsalTokenResponse { RefreshToken = secondPayload, FamilyId = "1" }, "uid.utid",
+                isClientIdCaseSensitive: true);
+
+            var legacyFirst = new MsalRefreshTokenCacheItem(environment, "HighClient", firstPayload,
+                null, "1", "uid.utid");
+            var legacySecond = new MsalRefreshTokenCacheItem(environment, "highclient", secondPayload,
+                null, "1", "uid.utid");
+            var firstLegacyCache = new CacheSerializationContract(null);
+            firstLegacyCache.RefreshTokens.Add(legacyFirst.CacheKey, legacyFirst);
+            var secondLegacyCache = new CacheSerializationContract(null);
+            secondLegacyCache.RefreshTokens.Add(legacySecond.CacheKey, legacySecond);
+            var hydratedFirst = CacheSerializationContract.FromJsonString(
+                firstLegacyCache.ToJsonString(), "HighClient", environment).RefreshTokens.Values.Single();
+            var hydratedSecond = CacheSerializationContract.FromJsonString(
+                secondLegacyCache.ToJsonString(), "highclient", environment).RefreshTokens.Values.Single();
+
+            // Assert
+            Assert.IsFalse(first.IsFRT);
+            Assert.IsFalse(second.IsFRT);
+            Assert.AreNotEqual(first.CacheKey, second.CacheKey);
+            Assert.IsFalse(hydratedFirst.IsFRT);
+            Assert.IsFalse(hydratedSecond.IsFRT);
+            Assert.AreNotEqual(hydratedFirst.CacheKey, hydratedSecond.CacheKey);
         }
 
         [TestMethod]
