@@ -21,6 +21,7 @@ namespace Microsoft.Identity.Test.Performance
         {
             benchmarks.Add(typeof(TokenCacheSnapshotBenchmarks));
             benchmarks.Add(typeof(TokenCacheRetentionBenchmarks));
+            benchmarks.Add(typeof(AccessTokenCacheItemBenchmarks));
         }
     }
 

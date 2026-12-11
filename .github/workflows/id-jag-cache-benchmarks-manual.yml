@@ -1,0 +1,118 @@
+name: Manual ID-JAG cache benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_commit:
+        description: 'Full baseline commit SHA'
+        required: true
+        type: string
+      feature_commit:
+        description: 'Full feature commit SHA'
+        required: true
+        type: string
+      feature_scope_policy:
+        description: 'Feature SDK supports the scopeCaseSensitive cache-item constructor argument'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-id-jag-cache-benchmarks
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' && github.actor == 'hossnrabbit' && github.triggering_actor == 'hossnrabbit'
+    name: Compare cache-item latency and allocations
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@63c24ba6bd7ba022e95695ff85de572c04a18142 # v2.7.0
+        with:
+          egress-policy: audit
+      - name: Validate revisions
+        env:
+          BASELINE_COMMIT: ${{ inputs.baseline_commit }}
+          FEATURE_COMMIT: ${{ inputs.feature_commit }}
+        run: |
+          foreach ($revision in @($env:BASELINE_COMMIT, $env:FEATURE_COMMIT)) {
+            if ($revision -notmatch '^[0-9a-fA-F]{40}$') {
+              throw 'Both revisions must be full commit SHAs.'
+            }
+          }
+      - name: Check out benchmark harness
+        uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Check out baseline SDK
+        uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
+        with:
+          repository: AzureAD/microsoft-authentication-library-for-dotnet
+          ref: ${{ inputs.baseline_commit }}
+          path: baseline
+          persist-credentials: false
+      - name: Check out feature SDK
+        uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
+        with:
+          repository: AzureAD/microsoft-authentication-library-for-dotnet
+          ref: ${{ inputs.feature_commit }}
+          path: feature
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: feature/global.json
+      - name: Prepare identical benchmark bodies
+        env:
+          FEATURE_SCOPE_POLICY: ${{ inputs.feature_scope_policy }}
+        run: |
+          $baselineSdk = (Get-Content baseline/global.json -Raw | ConvertFrom-Json).sdk.version
+          $featureSdk = (Get-Content feature/global.json -Raw | ConvertFrom-Json).sdk.version
+          if ($baselineSdk -ne $featureSdk) { throw 'Choose revisions with the same pinned SDK for a comparable run.' }
+          $project = 'tests/Microsoft.Identity.Test.Performance'
+          foreach ($revision in @('baseline', 'feature')) {
+            foreach ($file in @('AccessTokenCacheItemBenchmarks.cs', 'Program.cs', 'TokenCacheSnapshotBenchmarks.cs', 'Microsoft.Identity.Test.Performance.csproj')) {
+              Copy-Item "harness/$project/$file" "$revision/$project/$file"
+            }
+            $projectPath = (Resolve-Path "$revision/$project/Microsoft.Identity.Test.Performance.csproj").Path
+            [xml]$projectXml = Get-Content $projectPath -Raw
+            $scopePolicy = $projectXml.SelectSingleNode('/Project/PropertyGroup/IdJagScopePolicyEnabled')
+            $scopePolicy.InnerText = if ($revision -eq 'feature') { $env:FEATURE_SCOPE_POLICY } else { 'false' }
+            $projectXml.Save($projectPath)
+          }
+      - name: Run baseline and feature benchmarks
+        run: |
+          $artifactRoot = Join-Path $env:GITHUB_WORKSPACE 'comparison-artifacts'
+          New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
+          git -C harness rev-parse HEAD | Out-File "$artifactRoot/harness-commit.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to record the benchmark harness revision.' }
+          foreach ($revision in @('baseline', 'feature')) {
+            Push-Location $revision
+            try {
+              dotnet --info | Out-File "$artifactRoot/$revision-environment.txt"
+              if ($LASTEXITCODE -ne 0) { throw "$revision SDK inspection failed." }
+              git rev-parse HEAD | Out-File "$artifactRoot/$revision-commit.txt"
+              if ($LASTEXITCODE -ne 0) { throw "Unable to record $revision." }
+              dotnet restore tests/Microsoft.Identity.Test.Performance
+              if ($LASTEXITCODE -ne 0) { throw "$revision restore failed." }
+              dotnet run --project tests/Microsoft.Identity.Test.Performance --no-restore -c Release -f net10.0 -- --filter '*AccessTokenCacheItemBenchmarks*' --warmupCount 5 --iterationCount 10 --launchCount 1 --exporters json --artifacts "$artifactRoot/$revision"
+              if ($LASTEXITCODE -ne 0) { throw "$revision benchmarks failed." }
+            }
+            finally { Pop-Location }
+          }
+      - name: Upload comparison reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: id-jag-cache-comparison-${{ github.run_id }}
+          path: comparison-artifacts/
+          if-no-files-found: error
+          retention-days: 7
