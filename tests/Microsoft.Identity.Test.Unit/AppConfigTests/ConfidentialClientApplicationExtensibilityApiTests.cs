@@ -10,6 +10,7 @@ using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal.ClientCredential;
 using Microsoft.Identity.Client.RP;
 using Microsoft.Identity.Test.Common;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.Identity.Test.Unit.AppConfigTests
@@ -238,7 +239,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             // Act
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .OnMsalServiceFailure(onMsalServiceFailureCallback)
                 .BuildConcrete();
 
@@ -253,7 +254,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             var ex = Assert.Throws<ArgumentNullException>(() =>
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .OnMsalServiceFailure(null)
                     .Build());
 
@@ -273,7 +274,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             // Act
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .OnCompletion(onSuccessCallback)
                 .BuildConcrete();
 
@@ -288,7 +289,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             var ex = Assert.Throws<ArgumentNullException>(() =>
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .OnCompletion(null)
                     .Build());
 

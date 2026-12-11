@@ -18,6 +18,7 @@ using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
 using Microsoft.Identity.Client.TelemetryCore.Internal.Events;
 using Microsoft.Identity.Client.Utils;
 using Microsoft.Identity.Test.Common;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NSubstitute;
@@ -1071,7 +1072,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             using var httpManager = new MockHttpManager();
             var application = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority("https://login.microsoftonline.com/" + TestConstants.Utid)
-                .WithClientSecret("synthetic-not-a-credential")
+                .WithLegacyClientSecretForTest("synthetic-not-a-credential")
                 .WithInstanceDiscovery(false)
                 .WithLegacyCacheCompatibility(false)
                 .WithHttpManager(httpManager)
@@ -1247,7 +1248,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             AppContext.SetSwitch(Setting, false);
             var application = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority("https://login.microsoftonline.com/common")
-                .WithClientSecret("synthetic-not-a-credential")
+                .WithLegacyClientSecretForTest("synthetic-not-a-credential")
                 .WithInstanceDiscovery(false)
                 .WithLegacyCacheCompatibility(true)
                 .BuildConcrete();
@@ -1323,7 +1324,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         {
             var builder = ConfidentialClientApplicationBuilder.Create(ClientId)
                 .WithAuthority("https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111")
-                .WithClientSecret("synthetic-not-a-credential")
+                .WithLegacyClientSecretForTest("synthetic-not-a-credential")
                 .WithInstanceDiscovery(false)
                 .WithLegacyCacheCompatibility(false)
                 .WithCacheSynchronization(synchronize);

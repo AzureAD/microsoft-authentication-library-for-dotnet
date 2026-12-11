@@ -5,6 +5,7 @@ using System;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -83,7 +84,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     .WithRedirectUri("http://localhost")
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 AddAdfsWithTenantIdMockHandler(httpManager);

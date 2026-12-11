@@ -53,10 +53,12 @@ namespace Microsoft.Identity.Client
             var config = new ApplicationConfiguration(MsalClientType.ConfidentialClient);
             var builder = new ConfidentialClientApplicationBuilder(config).WithOptions(options);
 
+#pragma warning disable CS0618 // Preserve secret-based configuration binding for existing applications.
             if (!string.IsNullOrWhiteSpace(options.ClientSecret))
             {
                 builder = builder.WithClientSecret(options.ClientSecret);
             }
+#pragma warning restore CS0618
 
             if (!string.IsNullOrWhiteSpace(options.AzureRegion))
             {
@@ -247,7 +249,16 @@ namespace Microsoft.Identity.Client
         /// </summary>
         /// <param name="clientSecret">Secret string previously shared with AAD at application registration to prove the identity
         /// of the application (the client) requesting the tokens</param>
-        /// <returns></returns>
+        /// <returns>The builder to chain more configuration methods.</returns>
+        /// <remarks>
+        /// Use <see cref="WithCertificate(X509Certificate2)"/> with a registered certificate, or
+        /// <see cref="WithClientAssertion(Func{AssertionRequestOptions, Task{string}})"/> with a non-expired signed
+        /// assertion or a supported federated credential. Configure the corresponding credential trust on the
+        /// application registration before migrating. See https://aka.ms/msal-net-client-assertion.
+        /// This warning does not change validation, token requests, or runtime support for existing secrets.
+        /// </remarks>
+        [Obsolete("Client secrets are not recommended. Use WithCertificate or callback-based WithClientAssertion with a non-expired signed assertion or supported federated credential. Configure credential trust before migrating. See https://aka.ms/msal-net-client-assertion", false)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public ConfidentialClientApplicationBuilder WithClientSecret(string clientSecret)
         {            
             if (string.IsNullOrWhiteSpace(clientSecret))

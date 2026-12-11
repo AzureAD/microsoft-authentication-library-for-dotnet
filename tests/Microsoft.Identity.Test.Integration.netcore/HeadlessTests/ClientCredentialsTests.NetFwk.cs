@@ -658,7 +658,9 @@ var confidentialApp = ConfidentialClientApplicationBuilder
                     builder.WithCertificate(cert);
                     break;
                 case CredentialType.Secret:
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     builder.WithClientSecret(secret);
+#pragma warning restore CS0618
                     break;
                 case CredentialType.ClientAssertion_Manual:
                     builder.WithClientAssertion(() => GetSignedClientAssertionManual(

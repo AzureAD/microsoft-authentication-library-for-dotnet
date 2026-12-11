@@ -55,7 +55,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAzureRegion("eastus1")
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
@@ -268,7 +268,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         {
             return ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
@@ -325,7 +325,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
             var ccaBuilder = ConfidentialClientApplicationBuilder
                 .Create(clientIdInFile)
-                .WithClientSecret("secret")
+                .WithLegacyClientSecretForTest("secret")
                 .WithHttpManager(httpManager);
 
             if (authority != null)

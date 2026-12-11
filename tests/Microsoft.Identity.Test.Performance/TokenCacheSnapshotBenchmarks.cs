@@ -170,8 +170,10 @@ namespace Microsoft.Identity.Test.Performance
 
         private static IConfidentialClientApplication CreateApplication()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             return ConfidentialClientApplicationBuilder.Create(ClientId)
                 .WithClientSecret("synthetic-benchmark-credential")
+#pragma warning restore CS0618
                 .WithAuthority($"https://login.microsoftonline.com/{s_tenants[0]}")
                 .WithInstanceDiscovery(false)
                 .WithLegacyCacheCompatibility(false)

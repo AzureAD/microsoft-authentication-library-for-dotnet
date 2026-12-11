@@ -36,7 +36,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 httpManager.AddMockHandler(
@@ -84,7 +84,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithRedirectUri("http://some_redirect_uri")
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithLegacyCacheCompatibility(false)
                     .WithOidcAuthority(authority)
@@ -137,7 +137,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithRedirectUri("http://some_redirect_uri")
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithLegacyCacheCompatibility(false)
                     .WithOidcAuthority(AuthorityWithQP)
@@ -192,7 +192,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithRedirectUri("http://some_redirect_uri")
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithLegacyCacheCompatibility(false)
                     .WithOidcAuthority(authority)
@@ -267,7 +267,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithOidcAuthority(malformedAuthority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build());
         }
 
@@ -283,7 +283,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 string oidcEndpoint = authority + @"/" + Constants.WellKnownOpenIdConfigurationPath;
@@ -344,7 +344,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 httpManager.AddMockHandler(
@@ -395,7 +395,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 // Create OIDC document with a Microsoft host and an issuer that has matching host but different path
@@ -441,7 +441,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(TestConstants.GenericAuthority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 // Create OIDC document with non-matching issuer
@@ -498,7 +498,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(authority)
                     .WithRedirectUri(TestConstants.RedirectUri)
-                    .WithClientSecret(TestConstants.ClientSecret);
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret);
 
                 if (useCustomInstanceMetadata)
                 {
@@ -579,7 +579,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithOidcAuthority(TestConstants.GenericAuthority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
                 string discoveryEndpoint = TestConstants.GenericAuthority + "/" + Constants.WellKnownOpenIdConfigurationPath;
                 var failedDiscovery = CreateOidcHttpHandler(discoveryEndpoint);

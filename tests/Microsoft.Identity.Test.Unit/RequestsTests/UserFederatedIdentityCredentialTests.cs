@@ -46,7 +46,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         {
             return ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
                 .WithHttpManager(httpManager)
                 .BuildConcrete();

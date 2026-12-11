@@ -108,9 +108,11 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .WithTestLogging()
                 .WithAuthority(appConfig.Authority).Build();
@@ -156,10 +158,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var cca = ConfidentialClientApplicationBuilder.Create(appConfig.AppId)
                 .WithTestLogging()
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .Build();
             ConfigureInMemoryCache(cca);
@@ -178,10 +182,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 result);
 
             // recreate the pca to ensure that the silent call is served from the cache, i.e. the key remains stable
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             cca = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .WithHttpClientFactory(new NoAccessHttpClientFactory()) // token should be served from the cache, no network access necessary
                 .Build();
@@ -225,10 +231,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .WithTestLogging()
                 .Build();
@@ -263,10 +271,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .Build();
 
@@ -303,10 +313,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             string secret = LabResponseHelper.FetchSecretString(app.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
             // Use the lab response app and tenant for consistency instead of mixing configurations
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(app.AppId)
                 .WithAuthority($"https://login.microsoftonline.com/{user.TenantId}")
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .Build();
 
@@ -416,10 +428,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .Build();
 
@@ -469,11 +483,13 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithExperimentalFeatures()
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .Build();
 
             // 3. When acquiring a token, use WithPopKeyId and OnBeforeTokenRequest extensiblity methods
@@ -550,10 +566,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .Build();
 
@@ -604,10 +622,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .Build();
 
@@ -694,10 +714,12 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string secret = LabResponseHelper.FetchSecretString(appConfig.SecretName, LabResponseHelper.KeyVaultSecretsProviderMsal);
             
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var confidentialApp = ConfidentialClientApplicationBuilder
                 .Create(appConfig.AppId)
                 .WithAuthority(appConfig.Authority)
                 .WithClientSecret(secret)
+#pragma warning restore CS0618
                 .WithExperimentalFeatures(true)
                 .Build();
 

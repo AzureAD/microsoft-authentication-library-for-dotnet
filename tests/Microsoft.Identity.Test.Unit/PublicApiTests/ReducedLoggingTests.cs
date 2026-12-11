@@ -12,6 +12,7 @@ using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.Internal.Logger;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.IdentityModel.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -112,7 +113,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 var builder = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(TestConstants.AuthorityTestTenant)
-                    .WithClientSecret("secret")
+                    .WithLegacyClientSecretForTest("secret")
                     .WithHttpManager(httpManager);
                 var originalApp = builder.BuildConcrete();
                 httpManager.AddInstanceDiscoveryMockHandler();
@@ -329,7 +330,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(TestConstants.AuthorityTestTenant)
-                    .WithClientSecret("secret")
+                    .WithLegacyClientSecretForTest("secret")
                     .WithLogging(identityLogger)
                     .WithHttpManager(httpManager)
                     .Build();
@@ -354,7 +355,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             var builder = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityTestTenant)
-                .WithClientSecret("secret");
+                .WithLegacyClientSecretForTest("secret");
             return ConfigureLogging(builder, callback, threshold, pii, entries);
         }
 

@@ -80,7 +80,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -96,7 +96,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -188,7 +188,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                              .WithClientSecret(TestConstants.ClientSecret)
+                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                               .WithHttpManager(httpManager)
                                               .BuildConcrete();
 
@@ -244,7 +244,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                              .WithClientSecret(TestConstants.ClientSecret)
+                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                               .WithHttpManager(httpManager)
                                               .BuildConcrete();
 
@@ -288,7 +288,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 ConfidentialClientApplication app =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithExperimentalFeatures()
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
@@ -336,7 +336,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                              .WithClientSecret(TestConstants.ClientSecret)
+                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                               .WithHttpManager(httpManager)
                                               .BuildConcrete();
 
@@ -379,7 +379,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                              .WithClientSecret(TestConstants.ClientSecret)
+                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                               .WithHttpManager(httpManager)
                                               .BuildConcrete();
 

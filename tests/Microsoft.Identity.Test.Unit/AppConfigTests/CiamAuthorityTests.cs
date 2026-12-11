@@ -8,6 +8,7 @@ using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Instance;
 using Microsoft.Identity.Client.Internal;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using static System.Net.WebRequestMethods;
@@ -150,7 +151,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             {
                 var app = ConfidentialClientApplicationBuilder.Create(Guid.NewGuid().ToString())
                                                                     .WithAuthority(appAuthority)
-                                                                    .WithClientSecret("secret")
+                                                                    .WithLegacyClientSecretForTest("secret")
                                                                     .WithHttpManager(harness.HttpManager)
                                                                     .Build();
 
@@ -183,7 +184,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
             {
                 var app = ConfidentialClientApplicationBuilder.Create(Guid.NewGuid().ToString())
                                                                    .WithAuthority(appAuthority)
-                                                                   .WithClientSecret("secret")
+                                                                   .WithLegacyClientSecretForTest("secret")
                                                                    .WithHttpManager(harness.HttpManager)
                                                                    .Build();
 

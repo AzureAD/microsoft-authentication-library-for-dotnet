@@ -227,7 +227,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                               .WithAuthority("https://login.microsoftonline.com/tid/")
-                              .WithClientSecret(TestConstants.ClientSecret)
+                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                               .WithExperimentalFeatures(true)
                               .WithHttpManager(httpManager)
                               .BuildConcrete();
@@ -338,7 +338,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 //Ensure not all cache parameters are required
                 app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                        .WithClientSecret(TestConstants.ClientSecret)
+                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                         .WithExperimentalFeatures(true)
                         .WithAuthority("https://login.microsoftonline.com/tid/")
                         .WithHttpManager(httpManager)
@@ -376,7 +376,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 //Ensure missing cache parameters are not added
                 app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                      .WithClientSecret(TestConstants.ClientSecret)
+                      .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                       .WithExperimentalFeatures(true)
                       .WithAuthority("https://login.microsoftonline.com/tid/")
                       .WithHttpManager(httpManager)

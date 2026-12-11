@@ -61,7 +61,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
             var app = ConfidentialClientApplicationBuilder
                .Create(TestConstants.ClientId)
                .WithAuthority(inputAuthority)
-               .WithClientSecret("secret")
+               .WithLegacyClientSecretForTest("secret")
                .Build();
 
             var parameterBuilder = app
@@ -86,7 +86,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
             var app = ConfidentialClientApplicationBuilder
                .Create(TestConstants.ClientId)
                .WithAuthority(inputAuthority)
-               .WithClientSecret("secret")
+               .WithLegacyClientSecretForTest("secret")
                .Build();
 
             var parameterBuilder = app
@@ -182,7 +182,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
             var app = ConfidentialClientApplicationBuilder
             .Create(TestConstants.ClientId)
             .WithAuthority(TestConstants.B2CAuthority)
-            .WithClientSecret("secret")
+            .WithLegacyClientSecretForTest("secret")
             .Build();
 
             var parameterBuilder = app
@@ -209,7 +209,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
-                .WithClientSecret("secret")
+                .WithLegacyClientSecretForTest("secret")
                 .Build();
 
             var parameterBuilder = app
@@ -230,7 +230,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
-                .WithClientSecret("secret")
+                .WithLegacyClientSecretForTest("secret")
                 .Build();
 
             var parameterBuilder = app
@@ -254,7 +254,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
                     .Create(TestConstants.ClientId)
                     .WithTenantId(tenantId)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build());
 
             // Tenant only modifier
@@ -262,7 +262,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithTenantId(tenantId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build());
         }
 
@@ -272,7 +272,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         {
             var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
             // Tenant and authority modifiers
@@ -287,7 +287,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         {
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret("secret")
+                .WithLegacyClientSecretForTest("secret")
                 .Build();
 
             Assert.Throws<ArgumentNullException>(() =>
@@ -301,7 +301,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
             var invalidAuthorityUri = new Uri("https://login.microsoftonline.com/invalid tenant/");
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret("secret")
+                .WithLegacyClientSecretForTest("secret")
                 .Build();
 
             Assert.Throws<ArgumentException>(() =>
@@ -451,7 +451,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(authorityHost, tenantId)
-                .WithClientSecret("secret")
+                .WithLegacyClientSecretForTest("secret")
                 .BuildConcrete();
 
             Assert.IsInstanceOfType(app.ServiceBundle.Config.Authority, authorityTypeInstance);

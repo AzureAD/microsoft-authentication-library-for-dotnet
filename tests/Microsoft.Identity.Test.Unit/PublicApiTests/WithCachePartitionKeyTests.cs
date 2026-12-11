@@ -29,7 +29,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .BuildConcrete();
 
             var builder = app.AcquireTokenForClient(TestConstants.s_scope)
@@ -59,7 +59,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -88,7 +88,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             // Arrange
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .BuildConcrete();
 
             var builder = app.AcquireTokenForClient(TestConstants.s_scope);
@@ -108,7 +108,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             // Arrange
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .BuildConcrete();
 
             var builder = app.AcquireTokenForClient(TestConstants.s_scope);
@@ -126,7 +126,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             // Arrange
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .BuildConcrete();
 
             // Act: first call enables RT partition, second call adds another key without it

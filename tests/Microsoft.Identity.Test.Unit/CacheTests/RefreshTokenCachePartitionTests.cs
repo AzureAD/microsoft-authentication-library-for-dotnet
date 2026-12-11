@@ -278,7 +278,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -313,7 +313,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 // Arrange
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -346,7 +346,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -396,7 +396,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -441,7 +441,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
@@ -480,7 +480,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();

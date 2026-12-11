@@ -173,7 +173,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
 
                     var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                        .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.TenantId, false)
-                       .WithClientSecret(TestConstants.ClientSecret)
+                       .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                        .WithHttpManager(_harness.HttpManager)
                        .WithAzureRegion()
                        .WithExperimentalFeatures(true)
@@ -204,7 +204,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
 
                     var app2 = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                      .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.TenantId, false)
-                     .WithClientSecret(TestConstants.ClientSecret)
+                     .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                      .WithHttpManager(_harness.HttpManager)
                      .WithAzureRegion()
                      .WithExperimentalFeatures(true)
@@ -226,7 +226,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
 
                     var app3 = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                      .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.TenantId, false)
-                     .WithClientSecret(TestConstants.ClientSecret)
+                     .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                      .WithHttpManager(_harness.HttpManager)
                      .WithAzureRegion(TestConstants.Region)
                      .WithExperimentalFeatures(true)
@@ -244,7 +244,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
 
                     var app5 = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.TenantId, false)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(_harness.HttpManager)
                     .WithAzureRegion()
                     .WithExperimentalFeatures(true)

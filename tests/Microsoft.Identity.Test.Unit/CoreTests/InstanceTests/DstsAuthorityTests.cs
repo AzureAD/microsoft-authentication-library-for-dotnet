@@ -10,6 +10,7 @@ using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Instance;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Test.Common;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Identity.Client.Utils;
@@ -55,7 +56,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithAuthority(authority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 Assert.AreEqual(authority, app.Authority);
@@ -93,7 +94,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
                     .WithAuthority(TestConstants.DstsAuthorityTenantless, TestConstants.TenantId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 Assert.AreEqual(TestConstants.DstsAuthorityTenanted, app.Authority);
@@ -120,7 +121,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             var app = ConfidentialClientApplicationBuilder
                .Create(TestConstants.ClientId)
                .WithAuthority(TestConstants.DstsAuthorityTenanted)
-               .WithClientSecret("secret")
+               .WithLegacyClientSecretForTest("secret")
                .Build();
 
             Assert.AreEqual(AuthorityType.Dsts, (app.AppConfig as ApplicationConfiguration).Authority.AuthorityInfo.AuthorityType);
@@ -137,7 +138,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.DstsAuthorityTenanted)
-                .WithClientSecret("secret")
+                .WithLegacyClientSecretForTest("secret")
                 .Build();
 
             Assert.AreEqual(TestConstants.DstsAuthorityTenanted, app.Authority);

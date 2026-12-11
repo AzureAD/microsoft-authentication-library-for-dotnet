@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -122,7 +123,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 // Using the new tuple-based API, specifying that app_param should be included in the cache key
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                         .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                        .WithClientSecret(TestConstants.ClientSecret)
+                                                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                         .WithExtraQueryParameters(new Dictionary<string, (string value, bool includeInCacheKey)>
                                                         {
                                                     { "app_param", ("app_value", true) }
@@ -294,7 +295,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 // Setup app without extra query parameters
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                         .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                        .WithClientSecret(TestConstants.ClientSecret)
+                                                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                         .WithHttpManager(httpManager)
                                                         .BuildConcrete();
 
@@ -353,7 +354,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 // Step 1: Create app without extra query parameters
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                         .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
-                                                        .WithClientSecret(TestConstants.ClientSecret)
+                                                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                         .WithHttpManager(httpManager)
                                                         .BuildConcrete();
 

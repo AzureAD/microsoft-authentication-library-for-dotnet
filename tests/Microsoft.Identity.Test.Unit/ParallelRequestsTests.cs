@@ -51,7 +51,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityUtidTenant, true)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithHttpManager(httpManager)
                 .Build();
 
@@ -88,7 +88,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority("https://login.microsoftonline.com/common")
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithHttpManager(httpManager)
                 .Build();
 
@@ -132,7 +132,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             IConfidentialClientApplication cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority("https://login.microsoftonline.com/common")
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithHttpManager(httpManager)
                 .Build();
 
