@@ -63,7 +63,7 @@ namespace Microsoft.Identity.Client.OAuth2
 
                 string scopes = _requestParams.IsIdJagRequest
                     ? GetDefaultScopes(new HashSet<string> { _requestParams.IdJagAudience + "/.default" })
-                    : !string.IsNullOrEmpty(scopeOverride) ? scopeOverride : GetDefaultScopes(_requestParams.Scope);
+                    : !string.IsNullOrEmpty(scopeOverride) ? scopeOverride : GetDefaultScopes(_requestParams.Scope, _requestParams.ScopeCaseSensitive);
 
                 if (_requestParams.SendOfflineAccessScope is false)
                 {
@@ -279,12 +279,9 @@ namespace Microsoft.Identity.Client.OAuth2
             }
         }
 
-        private static string GetDefaultScopes(ISet<string> inputScope)
+        private static string GetDefaultScopes(ISet<string> inputScope, bool caseSensitive = false)
         {
-            // OAuth spec states that scopes are case sensitive, but
-            // merge the reserved scopes in a case insensitive way, to
-            // avoid sending things like "openid OpenId" (note that EVO is tolerant of this)
-            var set = new SortedSet<string>(inputScope, StringComparer.OrdinalIgnoreCase);
+            var set = new SortedSet<string>(inputScope, caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
             set.UnionWith(OAuth2Value.ReservedScopes);
             return set.AsSingleString();
         }

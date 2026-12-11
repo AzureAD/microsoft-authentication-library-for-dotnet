@@ -64,7 +64,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             Assert.IsFalse(parameters.CacheKeyComponents.ContainsKey("msal.id_jag.audience"));
             if (idJag)
             {
-                Assert.AreEqual(IdJagTokenType, parameters.AccessTokenCacheKeyComponents["msal.id_jag.token_type"]);
+                Assert.IsTrue(parameters.ScopeCaseSensitive);
                 Assert.AreEqual(Audience, parameters.AccessTokenCacheKeyComponents["msal.id_jag.audience"]);
                 Assert.AreEqual(Resource, parameters.AccessTokenCacheKeyComponents["msal.id_jag.resource"]);
             }
@@ -80,7 +80,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             Assert.AreEqual(rotatedCertificate.SerialNumber, parameters.CacheKeyComponents[Constants.CertSerialNumber]);
             Assert.AreEqual(rotatedCertificate.SerialNumber, parameters.AccessTokenCacheKeyComponents[Constants.CertSerialNumber]);
             Assert.AreSame(rotatedCertificate, parameters.CertificateForCacheAssociation);
-            Assert.HasCount((hasCallerComponents ? 2 : 1) + (idJag ? 3 : 0), parameters.AccessTokenCacheKeyComponents);
+            Assert.HasCount((hasCallerComponents ? 2 : 1) + (idJag ? 2 : 0), parameters.AccessTokenCacheKeyComponents);
         }
 
         [TestMethod]
@@ -1204,29 +1204,34 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var cachedToken = app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Single();
             Assert.AreEqual(originalKey, cachedToken.CacheKey);
             CollectionAssert.AreEquivalent(
-                new[] { "msal.id_jag.token_type", "msal.id_jag.audience", "msal.id_jag.resource" },
+                new[] { "msal.id_jag.audience" },
                 cachedToken.AdditionalCacheKeyComponents.Keys.ToArray());
         }
 
         [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
-        public async Task ReservedCacheKeyNamespaceIsRejectedAsync(bool idJag)
+        public async Task CallerCacheKeyNamesDoNotRequireNamespaceValidationAsync(bool idJag)
         {
             using var httpManager = new MockHttpManager();
             var app = BuildApp(httpManager);
+            AddTokenResponse(httpManager, CreateResponse("partitioned-token", null),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" }, idJag: idJag);
             var request = app.AcquireTokenByAuthorizationCode(s_scopes, "code");
             request.WithAdditionalCacheKeyComponents(new SortedList<string, Func<CancellationToken, Task<string>>>
                 {
-                    ["msal.id_jag.token_type"] = cancellationToken => Task.FromResult(IdJagTokenType)
+                    ["msal.id_jag.custom"] = cancellationToken => Task.FromResult("caller-value"),
+                    ["msal.id_jag.resource"] = cancellationToken => Task.FromResult("caller-resource")
                 });
             if (idJag)
             {
                 request.WithIdJag(Audience);
             }
-            await Assert.ThrowsAsync<ArgumentException>(() => request.ExecuteAsync()).ConfigureAwait(false);
-            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
-            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
+            var result = await request.ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual("partitioned-token", result.AccessToken);
+            var components = app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Single().AdditionalCacheKeyComponents;
+            Assert.AreEqual("caller-value", components["msal.id_jag.custom"]);
+            Assert.AreEqual(!idJag, components.ContainsKey("msal.id_jag.resource"));
         }
 
         [TestMethod]

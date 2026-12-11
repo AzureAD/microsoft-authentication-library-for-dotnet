@@ -82,7 +82,8 @@ namespace Microsoft.Identity.Client
                         requestParams.AuthenticationScheme.KeyId,
                         CacheKeyFactory.GetOboKey(requestParams.LongRunningOboCacheKey, requestParams.UserAssertion),
                         requestParams.PersistedCacheParameters,
-                        requestParams.AccessTokenCacheKeyComponents);
+                        requestParams.AccessTokenCacheKeyComponents,
+                        requestParams.ScopeCaseSensitive);
             }
 
             if (!string.IsNullOrEmpty(response.RefreshToken))
@@ -621,7 +622,8 @@ namespace Microsoft.Identity.Client
             tokenCacheItems.FilterWithLogging(
                 item =>
                 {
-                    bool accepted = ScopeHelper.ScopeContains(item.ScopeSet, requestScopes);
+                    bool accepted = item.ScopeCaseSensitive == requestParams.ScopeCaseSensitive &&
+                        ScopeHelper.ScopeContains(item.ScopeSet, requestScopes);
 
                     if (logger.IsLoggingEnabled(LogLevel.Verbose))
                     {

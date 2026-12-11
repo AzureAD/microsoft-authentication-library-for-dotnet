@@ -66,10 +66,8 @@ namespace Microsoft.Identity.Client.Internal
         public const int CallerSdkVersionMaxLength = 20;
 
         public const string IdJagCacheKeyPrefix = "msal.id_jag.";
-        public const string IdJagTokenTypeCacheKey = IdJagCacheKeyPrefix + "token_type";
         public const string IdJagAudienceCacheKey = IdJagCacheKeyPrefix + "audience";
         public const string IdJagResourceCacheKey = IdJagCacheKeyPrefix + "resource";
-        public const string IdJagScopesCacheKey = IdJagCacheKeyPrefix + "scopes";
 
         public static string FormatEnterpriseRegistrationOnPremiseUri(string domain)
         {

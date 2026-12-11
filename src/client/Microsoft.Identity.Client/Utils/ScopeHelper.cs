@@ -12,12 +12,12 @@ namespace Microsoft.Identity.Client.Utils
     {
         private const string DefaultSuffix = "/.default";
 
-        public static string OrderScopesAlphabetically(string originalScopes)
+        public static string OrderScopesAlphabetically(string originalScopes, bool caseSensitive = false)
         {
             // split by space and order alphabetically
             string[] split = originalScopes.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             // order the scopes in alphabetical order
-            Array.Sort(split, StringComparer.OrdinalIgnoreCase);
+            Array.Sort(split, caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
             return string.Join(" ", split);
         }
 
@@ -61,16 +61,16 @@ namespace Microsoft.Identity.Client.Utils
             return false;
         }
 
-        public static HashSet<string> ConvertStringToScopeSet(string singleString)
+        public static HashSet<string> ConvertStringToScopeSet(string singleString, bool caseSensitive = false)
         {
             if (string.IsNullOrEmpty(singleString))
             {
-                return new HashSet<string>();
+                return caseSensitive ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>();
             }
 
             return new HashSet<string>(
                 singleString.Split(' '), 
-                StringComparer.OrdinalIgnoreCase);
+                caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         }
 
         public static HashSet<string> CreateScopeSet(IEnumerable<string> input)

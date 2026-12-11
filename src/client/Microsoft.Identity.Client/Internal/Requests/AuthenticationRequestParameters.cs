@@ -44,7 +44,8 @@ namespace Microsoft.Identity.Client.Internal.Requests
             RequestContext = requestContext;
 
             CacheSessionManager = new CacheSessionManager(tokenCache, this);
-            Scope = IsIdJagRequest
+            ScopeCaseSensitive = IsIdJagRequest || initialAuthority.AuthorityInfo.AuthorityType == AuthorityType.Generic;
+            Scope = ScopeCaseSensitive
                 ? new HashSet<string>(commonParameters.Scopes ?? Array.Empty<string>(), StringComparer.Ordinal)
                 : ScopeHelper.CreateScopeSet(commonParameters.Scopes);
             RedirectUri = new Uri(serviceBundle.Config.RedirectUri);
@@ -74,16 +75,6 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
             HomeAccountId = homeAccountId;
             CacheKeyComponents = cacheKeyComponents;
-            if (cacheKeyComponents is not null)
-            {
-                foreach (string key in cacheKeyComponents.Keys)
-                {
-                    if (key.StartsWith(Constants.IdJagCacheKeyPrefix, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new ArgumentException("The msal.id_jag. cache key namespace is reserved.", nameof(cacheKeyComponents));
-                    }
-                }
-            }
             AccessTokenCacheKeyComponents = cacheKeyComponents;
             if (IsIdJagRequest)
             {
@@ -99,12 +90,17 @@ namespace Microsoft.Identity.Client.Internal.Requests
                         }
                     }
                 }
-                // Distinguish the ID-JAG grant kind from OAuth token_type, which remains Bearer.
-                AccessTokenCacheKeyComponents.Add(Constants.IdJagTokenTypeCacheKey, Constants.IdJagTokenType);
                 // The audience identifies the resource authorization server (RAS) that redeems the grant.
-                AccessTokenCacheKeyComponents.Add(Constants.IdJagAudienceCacheKey, IdJagAudience);
+                AccessTokenCacheKeyComponents[Constants.IdJagAudienceCacheKey] = IdJagAudience;
                 // The optional resource identifies the downstream API, not the RAS audience.
-                AccessTokenCacheKeyComponents.Add(Constants.IdJagResourceCacheKey, IdJagResource ?? string.Empty);
+                if (IdJagResource is not null)
+                {
+                    AccessTokenCacheKeyComponents[Constants.IdJagResourceCacheKey] = IdJagResource;
+                }
+                else
+                {
+                    AccessTokenCacheKeyComponents.Remove(Constants.IdJagResourceCacheKey);
+                }
             }
             PartitionRefreshToken = commonParameters.PartitionRefreshToken;
             if (PartitionRefreshToken && cacheKeyComponents is not null)
@@ -160,6 +156,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         public ICacheSessionManager CacheSessionManager { get; }
         public HashSet<string> Scope { get; }
+        public bool ScopeCaseSensitive { get; }
         public Uri RedirectUri { get; set; }
 
         public IDictionary<string, string> ExtraQueryParameters { get; }

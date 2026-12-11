@@ -213,6 +213,35 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             VerifyAccessTokenIsNotFound("openid profile user.read", new[] { "user.read", "email" });
         }
 
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void ScopeComparisonPolicySurvivesCacheRoundTrips(bool caseSensitive)
+        {
+            var lower = new MsalAccessTokenCacheItem(
+                TestConstants.ProductionPrefNetworkEnvironment, TestConstants.ClientId,
+                new MsalTokenResponse { AccessToken = "lower", Scope = "files.read", TokenType = "Bearer", ExpiresIn = 3600 },
+                TestConstants.Utid, _homeAccountId, scopeCaseSensitive: caseSensitive);
+            var upper = new MsalAccessTokenCacheItem(
+                TestConstants.ProductionPrefNetworkEnvironment, TestConstants.ClientId,
+                new MsalTokenResponse { AccessToken = "upper", Scope = "Files.Read", TokenType = "Bearer", ExpiresIn = 3600 },
+                TestConstants.Utid, _homeAccountId, scopeCaseSensitive: caseSensitive);
+
+            Assert.AreEqual(!caseSensitive, lower.CacheKey == upper.CacheKey);
+            foreach (var restored in new[]
+            {
+                MsalAccessTokenCacheItem.FromJsonString(lower.ToJsonString()),
+                lower.CloneForSnapshot(),
+                lower.WithExpiresOn(DateTimeOffset.UtcNow.AddHours(2))
+            })
+            {
+                Assert.AreEqual(caseSensitive, restored.ScopeCaseSensitive);
+                Assert.AreEqual(lower.CacheKey, restored.CacheKey);
+                Assert.AreEqual(!caseSensitive, restored.ScopeSet.Contains("Files.Read"));
+                Assert.IsNull(restored.AdditionalCacheKeyComponents);
+            }
+        }
+
         private void VerifyAccessTokenIsFound(string cachedAtScopes, string[] queryScopes, bool expectFind = true)
         {
             using (var harness = CreateTestHarness())
