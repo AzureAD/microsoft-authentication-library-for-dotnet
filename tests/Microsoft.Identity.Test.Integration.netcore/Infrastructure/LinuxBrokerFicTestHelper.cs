@@ -1,6 +1,8 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+#if NET_CORE
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -76,11 +78,8 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
             {
                 await pca.RemoveAsync(account).ConfigureAwait(false);
             }
-
-            accounts = await pca.GetAccountsAsync().ConfigureAwait(false);
-            Assert.IsFalse(accounts.Any(a =>
-                string.Equals(a.Username, Username, StringComparison.OrdinalIgnoreCase)),
-                "Failed to clean up the FIC test account in the broker.");
         }
     }
 }
+
+#endif

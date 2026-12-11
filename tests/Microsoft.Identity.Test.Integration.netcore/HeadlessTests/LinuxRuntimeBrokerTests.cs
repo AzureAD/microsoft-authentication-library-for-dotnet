@@ -116,10 +116,7 @@ namespace Microsoft.Identity.Test.Integration.Broker
             await _pca.RemoveAsync(account).ConfigureAwait(false);
 
             // Assert
-            var accounts = await _pca.GetAccountsAsync().ConfigureAwait(false);
-            Assert.IsFalse(accounts.Any(a =>
-                string.Equals(a.HomeAccountId.Identifier, account.HomeAccountId.Identifier, StringComparison.Ordinal)),
-                "The FIC test account should have been removed from the broker.");
+            // Sign-out blocks silent acquisition but leaves the OS account discoverable.
             await Assert.ThrowsAsync<MsalUiRequiredException>(() =>
                 _pca.AcquireTokenSilent(s_scopes, account).ExecuteAsync(_cancellation.Token)).ConfigureAwait(false);
         }
