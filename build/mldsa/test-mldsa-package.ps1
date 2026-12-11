@@ -3,7 +3,7 @@
 
 param(
     [Parameter(Mandatory)][string] $OutputDirectory,
-    [string] $Version = '99.0.0-mldsa-validation.1',
+    [string] $Version = '99.0.0-mldsa-native-validation.1',
     [string] $DependencySource = 'https://api.nuget.org/v3/index.json',
     [string] $OpenSsl
 )

@@ -18,41 +18,59 @@ if (-not $OpenSsl -and $Layer -eq 'Integration') {
 }
 $saved = @{}
 $liveConfig = $null
-foreach ($name in @('MSAL_MLDSA_WORK', 'MSAL_MLDSA_REPOSITORY', 'MSAL_MLDSA_OPENSSL', 'MSAL_MLDSA_LIVE_CONFIG', 'MSAL_MLDSA_E2E_ALGORITHM')) {
+foreach ($name in @('MSAL_MLDSA_WORK', 'MSAL_MLDSA_REPOSITORY', 'MSAL_MLDSA_OPENSSL', 'MSAL_MLDSA_LIVE_CONFIG', 'MSAL_MLDSA_E2E_ALGORITHM', 'MSAL_REQUIRE_NATIVE_MLDSA')) {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 try {
     if ($Layer -eq 'E2E' -and -not $env:MSAL_MLDSA_LIVE_CONFIG) {
-        foreach ($name in @('MLDSA_AUTHORITY', 'MLDSA_CLIENT_ID', 'MLDSA_SCOPE', 'MLDSA_ALGORITHM')) {
+        foreach ($name in @('MLDSA_AUTHORITY', 'MLDSA_CLIENT_ID', 'MLDSA_SCOPE')) {
             $value = [Environment]::GetEnvironmentVariable($name)
             if (-not $value -or $value.StartsWith('$(')) { throw "Required E2E configuration $name is absent." }
         }
         $pfx = if ($env:MLDSA_PFX -and -not $env:MLDSA_PFX.StartsWith('$(')) { $env:MLDSA_PFX } else { $null }
         $thumbprint = if ($env:MLDSA_THUMBPRINT -and -not $env:MLDSA_THUMBPRINT.StartsWith('$(')) { $env:MLDSA_THUMBPRINT } else { $null }
-        if (-not $pfx -and -not $thumbprint) { throw 'Required E2E needs the configured secure file or existing store credential.' }
+        if (-not $env:MLDSA_CREDENTIALS -and (-not $env:MLDSA_ALGORITHM -or (-not $pfx -and -not $thumbprint))) {
+            throw 'Required E2E needs a credential matrix or a configured algorithm and PFX/store credential.'
+        }
         $manifest = Get-Content "$ArtifactDirectory\package-evidence.json" -Raw | ConvertFrom-Json
         $liveConfig = Join-Path ([IO.Path]::GetTempPath()) ("mldsa-live-" + [guid]::NewGuid().ToString('N') + '.json')
-        $backend = if ($env:MLDSA_EXPECTED_BACKEND -and -not $env:MLDSA_EXPECTED_BACKEND.StartsWith('$(')) { $env:MLDSA_EXPECTED_BACKEND } else { $null }
-        if ($backend -and $backend -notin 'Native','SymCrypt') { throw 'Expected backend must be Native or SymCrypt.' }
-        @{
-            Algorithm = $env:MLDSA_ALGORITHM; Authority = $env:MLDSA_AUTHORITY
-            ClientId = $env:MLDSA_CLIENT_ID; Scopes = @($env:MLDSA_SCOPE)
-            CredentialId = 'configured-live-credential'; SendX5C = $env:MLDSA_X5C -eq 'true'
-            PfxPath = $pfx; Thumbprint = $thumbprint; StoreLocation = 'LocalMachine'
-            PasswordEnvironmentVariable = 'MSAL_MLDSA_LIVE_PASSWORD'; LoadingFlags = 'EphemeralKeySet'
-            Commit = $manifest.commit; PackageSha256 = $manifest.sha256; ExpectedBackend = $backend
-        } | ConvertTo-Json | Set-Content $liveConfig
+        $requested = if ($env:MLDSA_CREDENTIALS) { $env:MLDSA_CREDENTIALS | ConvertFrom-Json } else {
+            [pscustomobject]@{CredentialId='configured-live-credential';Algorithm=$env:MLDSA_ALGORITHM;Thumbprint=$thumbprint;PfxPath=$pfx}
+        }
+        $requested = @($requested)
+        if ($requested.Count -eq 0) { throw 'The required live credential matrix is empty.' }
+        $configurations = @($requested | ForEach-Object {
+            @{
+                Algorithm = $_.Algorithm; Authority = $env:MLDSA_AUTHORITY
+                ClientId = $env:MLDSA_CLIENT_ID; Scopes = @($env:MLDSA_SCOPE)
+                CredentialId = $_.CredentialId; SendX5C = $env:MLDSA_X5C -eq 'true'
+                PfxPath = $_.PfxPath; Thumbprint = $_.Thumbprint; StoreLocation = 'LocalMachine'
+                PasswordEnvironmentVariable = 'MSAL_MLDSA_LIVE_PASSWORD'; LoadingFlags = 'EphemeralKeySet'
+                Commit = $manifest.commit; PackageSha256 = $manifest.sha256
+            }
+        })
+        ConvertTo-Json -InputObject $configurations | Set-Content $liveConfig
         $env:MSAL_MLDSA_LIVE_CONFIG = $liveConfig
         $env:MSAL_MLDSA_E2E_ALGORITHM = $env:MLDSA_ALGORITHM
     }
     $env:MSAL_MLDSA_WORK = $output
     $env:MSAL_MLDSA_REPOSITORY = $root
     $env:MSAL_MLDSA_OPENSSL = $OpenSsl
+    $env:MSAL_REQUIRE_NATIVE_MLDSA = '1'
     $category = if ($Layer -eq 'Integration') { 'MlDsaIntegration' } else { 'MlDsaE2E' }
     $windowsHost = [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)
-    $expected = if ($Layer -eq 'Integration') { if ($windowsHost) { 59 } else { 19 } } else { 4 }
-    if ($Layer -eq 'E2E' -and
-        (Get-Content $env:MSAL_MLDSA_LIVE_CONFIG -Raw | ConvertFrom-Json).ExpectedBackend -eq 'SymCrypt') { $expected = 3 }
+    $expectedDisabled = 0
+    $expected = if ($Layer -eq 'E2E') {
+        $credentials = Get-Content $env:MSAL_MLDSA_LIVE_CONFIG -Raw | ConvertFrom-Json
+        $credentials = @($credentials)
+        if ($credentials.Count -eq 0) { throw 'Required live credentials were not configured.' }
+        $disabledCredentials = @($credentials | Where-Object { $_.Algorithm -in @('ES384', 'ML-DSA-87') })
+        $expectedDisabled = 4 * $disabledCredentials.Count
+        if ($disabledCredentials.Count -eq $credentials.Count) {
+            throw 'At least one enabled live credential is required; an entirely disabled suite is not a successful live run.'
+        }
+        4 * $credentials.Count
+    } elseif ($windowsHost) { 36 } else { 14 }
     $filter = "TestCategory=$category"
     if (-not $windowsHost) { $filter += '&TestCategory!=WindowsOnly' }
     $project = Join-Path $root 'tests\Microsoft.Identity.Test.Integration.netcore\Microsoft.Identity.Test.Integration.NetCore.csproj'
@@ -65,8 +83,20 @@ try {
     if (-not (Test-Path -LiteralPath $trxPath)) { throw 'Required MSTest results were not produced.' }
     [xml]$trx = Get-Content $trxPath -Raw
     $counters = $trx.TestRun.ResultSummary.Counters
-    if ($exitCode -or [int]$counters.total -ne $expected -or [int]$counters.passed -ne $expected) {
-        throw "Required $category coverage must execute and pass all $expected cases, with no missing or skipped cases."
+    $disabledResults = @($trx.TestRun.Results.UnitTestResult | Where-Object outcome -eq 'NotExecuted')
+    foreach ($result in $disabledResults) {
+        $authorized = @($disabledCredentials | Where-Object {
+            $result.testName.Contains('"' + $_.Algorithm + '"') -and
+            $result.testName.Contains('"' + $_.CredentialId + '"')
+        })
+        if ($Layer -ne 'E2E' -or $authorized.Count -ne 1) {
+            throw "An unexpected test was skipped: $($result.testName)"
+        }
+    }
+    if ($exitCode -or [int]$counters.total -ne $expected -or
+        [int]$counters.passed -ne ($expected - $expectedDisabled) -or
+        $disabledResults.Count -ne $expectedDisabled) {
+        throw "Required $category coverage needs $($expected - $expectedDisabled) passes and exactly $expectedDisabled explicitly disabled live cases."
     }
 }
 finally {

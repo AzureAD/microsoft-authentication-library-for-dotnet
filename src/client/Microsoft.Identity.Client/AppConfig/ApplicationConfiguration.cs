@@ -197,7 +197,7 @@ namespace Microsoft.Identity.Client
                 {
                     return certAndClaimsCred.Certificate;
                 }
-               
+
                 return null;
             }
         }
