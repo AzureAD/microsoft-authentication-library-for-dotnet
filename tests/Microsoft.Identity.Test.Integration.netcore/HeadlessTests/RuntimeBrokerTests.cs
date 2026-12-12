@@ -60,6 +60,7 @@ namespace Microsoft.Identity.Test.Integration.Broker
         [RunOn(SkipConditions.OneBranchBuild)]
         public async Task WamSilentAuthUserInteractionRequiredAsync()
         {
+            // Arrange
             string[] scopes = new[]
                 {
                     "https://management.core.windows.net//.default"
@@ -73,15 +74,31 @@ namespace Microsoft.Identity.Test.Integration.Broker
                 .WithBroker(_brokerOptions)
                 .Build();
 
+            IAccount account = PublicClientApplication.OperatingSystemAccount;
+            if (DesktopOsHelper.IsLinux())
+            {
+                // FIC tests can leave a broker PRT; use explicit app sign-out instead of assuming an empty OS cache.
+                IPublicClientApplication discoveryApp = LinuxBrokerFicTestHelper.CreateApplication();
+                var accounts = await discoveryApp.GetAccountsAsync().ConfigureAwait(false);
+                IAccount ficAccount = accounts.FirstOrDefault(a =>
+                    string.Equals(a.Username, LinuxBrokerFicTestHelper.Username, StringComparison.OrdinalIgnoreCase));
+                if (ficAccount is not null)
+                {
+                    await pca.RemoveAsync(ficAccount).ConfigureAwait(false);
+                    account = ficAccount;
+                }
+            }
+
             // Act
             try
             {
-                var result = await pca.AcquireTokenSilent(scopes, PublicClientApplication.OperatingSystemAccount).ExecuteAsync().ConfigureAwait(false);
+                var result = await pca.AcquireTokenSilent(scopes, account).ExecuteAsync().ConfigureAwait(false);
                 Assert.Fail(" AcquireTokenSilent was successful. MsalUiRequiredException should have been thrown.");
 
             }
             catch (MsalUiRequiredException ex)
             {
+                // Assert
                 Assert.IsFalse(string.IsNullOrEmpty(ex.ErrorCode));
             }
             catch (Exception ex)
