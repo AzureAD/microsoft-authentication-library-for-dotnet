@@ -57,7 +57,47 @@ Populations are `(accounts, tokens per account per kind)` = `(1, 10)`, `(1, 1000
 
 This is 24 baseline and 72 feature cases. Setup verifies hits/misses, scope-case behavior, exact entry counts, replacement isolation between token kinds, successful new insertion/removal, and full-cache serialization round trips. It emits serialized cache footprints in the job log. Cache population is fixed during measurement, so insertions cannot silently turn into replacements or grow the cache indefinitely.
 
-The offline smoke entry point compiles the same operation bodies without BenchmarkDotNet and validates every population/scenario using existing SDK binaries. It provides correctness checks, not performance results. The earlier completed run below covers only cache-item operations; it does not contain these new lookup/storage measurements.
+The offline smoke entry point compiles the same operation bodies without BenchmarkDotNet and validates every population/scenario using existing SDK binaries. It provides correctness checks, not performance results. The cache-item run and the lookup/storage run are reported separately below.
+
+## Lookup/storage BenchmarkDotNet result, 2026-12-11
+
+[Run 48905533758](https://github.com/hossnrabbit/msal-id-jag-benchmarks/actions/runs/48905533758) completed all **24 baseline and 72 feature cases** in 25 minutes 34 seconds, including the setup correctness checks. Harness revision: `5fbee0bf4571843fe29140534cf5f5f1b2818ef7`. Baseline/feature source revisions and matched security updates are the same as the item run. Both sides used one Ubuntu 26.04.1 x64 runner with AMD EPYC 7763, .NET 10.0.16, SDK 10.0.405, Release configuration, and BenchmarkDotNet 0.13.12. This is a different machine from the earlier item run; do not compare absolute timings across those runs.
+
+Artifact `id-jag-cache-comparison-48905533758` (ID `16587605651`) contains the full reports, environments, source identifiers, and adjusted dependency manifests. Positive timing changes below mean slower. Each range covers three matching ordinary-only populations:
+
+| Operation | Mean time change | Reported allocated-byte change per operation |
+| --- | --- | --- |
+| LookupHitAsync | -2.37% to +4.48% | +8 B in all three cases |
+| LookupScopeMissAsync | -2.93% to +5.65% | -56 B to +8 B |
+| LookupPartitionMissAsync | -2.45% to +12.47% | 0 B in all three cases |
+| LookupComponentMissAsync | -2.41% to +5.10% | +8 B in all three cases |
+| LookupCaseVariantAsync | -0.10% to +2.65% | -56 B to +8 B |
+| ReplaceAsync | -1.96% to +1.07% | 0 B in all three cases |
+| InsertAndRemoveAsync | -0.41% to +3.33% | 0 B in all three cases |
+| SerializeCache | -0.55% to +0.77% | 0 B to +412 B |
+
+This broader suite exposes differences that the item-only tests did not: cache hits and component misses consistently report 8 additional allocated bytes per operation. The largest relative timing increase is an absent-partition lookup with one account and ten tokens: 176.23 ns to 198.21 ns (+12.47%, about 22 ns). With 1,000 tokens in one partition, ordinary cache hits increase from 119.376 us to 124.728 us (+4.48%) and component misses from 121.005 us to 127.177 us (+5.10%). These cases have non-overlapping reported confidence intervals. The source of these differences has not been established by profiling; successful benchmark execution is not a no-regression acceptance result.
+
+Feature-only mixed-cache measurements use the same token population for ordinary and ID-JAG requests. Times below are means in microseconds, except the final column in milliseconds. These rows have no pre-feature equivalent:
+
+| Request kind | Accounts / tokens per kind per account | Cache hit (us) | Replacement (us) | Insert + remove (us) | Full serialization (ms) |
+| --- | --- | --- | --- | --- | --- |
+| Ordinary | 1 / 10 | 3.022 | 3.018 | 3.124 | 0.053 |
+| ID-JAG | 1 / 10 | 2.470 | 5.183 | 5.082 | 0.054 |
+| Ordinary | 1 / 1000 | 239.147 | 171.680 | 175.368 | 11.070 |
+| ID-JAG | 1 / 1000 | 185.403 | 191.551 | 174.968 | 11.036 |
+| Ordinary | 1000 / 10 | 13.697 | 13.912 | 13.962 | 152.949 |
+| ID-JAG | 1000 / 10 | 13.111 | 16.070 | 15.701 | 173.928 |
+
+The setup log records full-cache serialized sizes. Ordinary-only sizes are identical for baseline and feature. Mixed caches contain twice the entries and per-grant audience/resource metadata; the extra size is not a like-for-like ordinary-token regression. The one-byte difference between the mixed scenarios comes from which synthetic token is replaced during setup.
+
+| Accounts / tokens per kind per account | Ordinary-only bytes | Mixed, ordinary request bytes | Mixed, ID-JAG request bytes |
+| --- | --- | --- | --- |
+| 1 / 10 | 14,689 | 31,049 | 31,050 |
+| 1 / 1000 | 1,454,869 | 3,096,539 | 3,096,540 |
+| 1000 / 10 | 14,546,899 | 30,963,599 | 30,963,600 |
+
+These are account-partitioned in-memory access-token cache measurements. They do not measure public request-builder overhead, refresh-token lookup, OBO-specific partitioning, network acquisition, external cache-provider latency, or live authentication. Insertion timing includes its explicit removal cleanup; it is not a standalone insertion latency. Further investigation is needed before claiming unchanged lookup performance.
 
 ## Cache-item BenchmarkDotNet result, 2026-12-11
 
