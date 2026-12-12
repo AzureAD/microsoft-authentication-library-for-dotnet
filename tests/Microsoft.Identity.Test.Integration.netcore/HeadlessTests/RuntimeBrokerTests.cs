@@ -20,6 +20,7 @@ using Microsoft.Identity.Client.Broker;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Extensions.Msal;
 using Microsoft.Identity.Client.OAuth2;
+using Microsoft.Identity.Client.PlatformsCommon.Shared;
 using Microsoft.Identity.Client.SSHCertificates;
 using Microsoft.Identity.Client.UI;
 using Microsoft.Identity.Client.Utils;
