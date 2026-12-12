@@ -41,7 +41,8 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
         internal static async Task<AuthenticationResult> SignInAsync(
             IPublicClientApplication pca,
             string[] scopes,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool useInteractive = false)
         {
             await RemoveTestAccountsAsync(pca).ConfigureAwait(false);
 
@@ -56,17 +57,27 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
                 .ExecuteAsync(cancellationToken).ConfigureAwait(false);
             Assert.IsFalse(string.IsNullOrEmpty(assertion.AccessToken), "FIC assertion acquisition returned no token.");
 
+            var extraQueryParameters = new Dictionary<string, (string Value, bool IncludeInCacheKey)>
+            {
+                ["MSALRuntime_TestMode"] = ("true", false),
+                ["fic_token_for_testing"] = (assertion.AccessToken, false),
+                ["MSALRuntime_Username"] = (Username, false)
+            };
+
             // Only initial sign-in carries FIC; subsequent requests must exercise the broker cache.
-            return await pca
-                .AcquireTokenSilent(scopes, PublicClientApplication.OperatingSystemAccount)
-                .WithExtraQueryParameters(new Dictionary<string, (string Value, bool IncludeInCacheKey)>
-                {
-                    ["MSALRuntime_TestMode"] = ("true", false),
-                    ["fic_token_for_testing"] = (assertion.AccessToken, false),
-                    ["MSALRuntime_Username"] = (Username, false),
-                    // Select native silent sign-in without supplying a user password.
-                    ["MSALRuntime_Password"] = (string.Empty, false)
-                })
+            if (useInteractive)
+            {
+                // Match OneAuth's SignInInteractivelyWithFicAssertion to bootstrap the broker PRT.
+                return await pca.AcquireTokenInteractive(scopes)
+                    .WithLoginHint(Username)
+                    .WithExtraQueryParameters(extraQueryParameters)
+                    .ExecuteAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            // Select native silent sign-in without supplying a user password.
+            extraQueryParameters["MSALRuntime_Password"] = (string.Empty, false);
+            return await pca.AcquireTokenSilent(scopes, PublicClientApplication.OperatingSystemAccount)
+                .WithExtraQueryParameters(extraQueryParameters)
                 .ExecuteAsync(cancellationToken).ConfigureAwait(false);
         }
 

@@ -77,7 +77,7 @@ namespace Microsoft.Identity.Test.Integration.Broker
         public async Task LinuxBrokerFicForceRefreshRenewsTokenAsync()
         {
             // Arrange
-            AuthenticationResult initialResult = await SignInWithFicAsync().ConfigureAwait(false);
+            AuthenticationResult initialResult = await SignInWithFicAsync(useInteractive: true).ConfigureAwait(false);
             AssertBrokerResult(initialResult);
             AuthenticationResult cachedResult = await _pca.AcquireTokenSilent(s_scopes, initialResult.Account)
                 .ExecuteAsync(_cancellation.Token).ConfigureAwait(false);
@@ -139,12 +139,12 @@ namespace Microsoft.Identity.Test.Integration.Broker
                 _pca.AcquireTokenSilent(s_scopes, account).ExecuteAsync(_cancellation.Token)).ConfigureAwait(false);
         }
 
-        private async Task<AuthenticationResult> SignInWithFicAsync(bool enablePiiLogging = false)
+        private async Task<AuthenticationResult> SignInWithFicAsync(bool enablePiiLogging = false, bool useInteractive = false)
         {
             _cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             _logger = new WamLoggerValidator();
             _pca = LinuxBrokerFicTestHelper.CreateApplication(_logger, enablePiiLogging);
-            return await LinuxBrokerFicTestHelper.SignInAsync(_pca, s_scopes, _cancellation.Token).ConfigureAwait(false);
+            return await LinuxBrokerFicTestHelper.SignInAsync(_pca, s_scopes, _cancellation.Token, useInteractive).ConfigureAwait(false);
         }
 
         private void WriteBrokerTelemetry(string stage, string telemetry)
