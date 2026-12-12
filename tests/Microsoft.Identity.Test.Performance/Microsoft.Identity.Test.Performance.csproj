@@ -26,7 +26,7 @@
   <ItemGroup Condition="'$(UseIdentityWeb)' == 'true'">
     <PackageReference Include="Microsoft.Identity.Web.TokenCache" Version="*" />
     <PackageReference Include="Microsoft.Identity.Client" Version="*" />
-    <Compile Remove="TokenCacheSnapshotBenchmarks.cs;TokenCacheRetentionBenchmarks.cs;RetainedMemoryDiagnoser.cs;AccessTokenCacheItemBenchmarks.cs" />
+    <Compile Remove="TokenCacheSnapshotBenchmarks.cs;TokenCacheRetentionBenchmarks.cs;RetainedMemoryDiagnoser.cs;AccessTokenCacheItemBenchmarks.cs;TokenCacheLookupStorageBenchmarks.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseIdentityWeb)' != 'true'">

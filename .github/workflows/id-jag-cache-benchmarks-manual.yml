@@ -16,6 +16,14 @@ on:
         required: true
         default: true
         type: boolean
+      benchmark_suite:
+        description: 'Benchmark suite to execute'
+        required: true
+        default: cache-lookup-storage
+        type: choice
+        options:
+          - cache-items
+          - cache-lookup-storage
 
 permissions:
   contents: read
@@ -84,7 +92,7 @@ jobs:
             'System.ValueTuple' = '4.6.2'
           }
           foreach ($revision in @('baseline', 'feature')) {
-            foreach ($file in @('AccessTokenCacheItemBenchmarks.cs', 'Program.cs', 'TokenCacheSnapshotBenchmarks.cs', 'Microsoft.Identity.Test.Performance.csproj')) {
+            foreach ($file in @('AccessTokenCacheItemBenchmarks.cs', 'TokenCacheLookupStorageBenchmarks.cs', 'Program.cs', 'TokenCacheSnapshotBenchmarks.cs', 'Microsoft.Identity.Test.Performance.csproj')) {
               Copy-Item "harness/$project/$file" "$revision/$project/$file"
             }
             $projectPath = (Resolve-Path "$revision/$project/Microsoft.Identity.Test.Performance.csproj").Path
@@ -102,7 +110,14 @@ jobs:
             $packages.Save($packagesPath)
           }
       - name: Run baseline and feature benchmarks
+        env:
+          BENCHMARK_SUITE: ${{ inputs.benchmark_suite }}
         run: |
+          $filter = switch ($env:BENCHMARK_SUITE) {
+            'cache-items' { '*AccessTokenCacheItemBenchmarks*' }
+            'cache-lookup-storage' { '*TokenCacheLookupStorageBenchmarks*' }
+            default { throw 'Unsupported benchmark suite.' }
+          }
           $artifactRoot = Join-Path $env:GITHUB_WORKSPACE 'comparison-artifacts'
           New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
           git -C harness rev-parse HEAD | Out-File "$artifactRoot/harness-commit.txt"
@@ -117,7 +132,7 @@ jobs:
               Copy-Item Directory.Packages.props "$artifactRoot/$revision-Directory.Packages.props"
               dotnet restore tests/Microsoft.Identity.Test.Performance
               if ($LASTEXITCODE -ne 0) { throw "$revision restore failed." }
-              dotnet run --project tests/Microsoft.Identity.Test.Performance --no-restore -c Release -f net10.0 -- --filter '*AccessTokenCacheItemBenchmarks*' --warmupCount 5 --iterationCount 10 --launchCount 1 --exporters json --artifacts "$artifactRoot/$revision"
+              dotnet run --project tests/Microsoft.Identity.Test.Performance --no-restore -c Release -f net10.0 -- --filter $filter --warmupCount 5 --iterationCount 10 --launchCount 1 --exporters json --artifacts "$artifactRoot/$revision"
               if ($LASTEXITCODE -ne 0) { throw "$revision benchmarks failed." }
             }
             finally { Pop-Location }
