@@ -125,5 +125,6 @@ namespace Microsoft.Identity.Client.Internal
         {
             return _cryptographyManager.CreateClientAssertion(CreateJsonPayload(), certificate, sendX5C, useSha2AndPss);
         }
+
     }
 }

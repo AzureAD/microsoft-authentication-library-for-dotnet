@@ -1,6 +1,6 @@
 parameters:
   DataFileDirectory: 'Release'
-  mldsaE2ECredentialSource: store
+  mldsaE2ECredentialSource: keyVault
 
 stages:
 
