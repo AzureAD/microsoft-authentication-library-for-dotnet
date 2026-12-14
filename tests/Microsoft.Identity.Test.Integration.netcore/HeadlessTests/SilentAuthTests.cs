@@ -38,7 +38,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task SilentAuth_ForceRefresh_Async()
         {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            var user = UserFicTestUser.Create();
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
 
             _userClient = UserFicTestHelper.CreateClientBuilder(app.AppId)
@@ -56,7 +56,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task SilentAuth_TokenCacheRemainsPersistent_Async()
         {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            var user = UserFicTestUser.Create();
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string cacheFilePath = null;
 

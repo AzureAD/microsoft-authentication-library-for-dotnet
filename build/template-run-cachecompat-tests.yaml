@@ -3,7 +3,8 @@ steps:
 - template: template-install-keyvault-secrets.yaml
 
 # UserFIC acquires assertions with LabAuth; do not store short-lived JWTs in pipeline variables.
-# App-PCAClient-Config must trust this certificate, and User-PublicCloud-Config needs a matching user FIC.
+# App-PCAClient-Config must trust this certificate; .NET bootstrap uses the configured TestUserFic binding.
+# Java-first coverage still uses User-PublicCloud-Config and its existing Java authentication setup.
 - task: VSTest@2
   displayName: 'Run cache compat tests'
   condition: and(succeeded(), eq(variables['RunTests'], 'true'))

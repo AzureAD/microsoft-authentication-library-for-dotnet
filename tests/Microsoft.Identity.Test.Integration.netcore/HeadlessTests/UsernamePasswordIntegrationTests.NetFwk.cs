@@ -128,6 +128,18 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
         }
 
         [TestMethod]
+        public void UserFicTestUser_UsesConfiguredIdentity()
+        {
+            var user = UserFicTestUser.Create();
+
+            Assert.AreEqual("TestUserFic@id4slab1.onmicrosoft.com", user.Upn);
+            Assert.AreEqual(user.Upn, user.HomeUPN);
+            Assert.AreEqual(UserFicTestHelper.TenantId, user.TenantId);
+            Assert.AreEqual(new Guid("575711ba-b13d-44e2-a650-f9d4ae8d1992"), user.ObjectId);
+            Assert.AreNotSame(user, UserFicTestUser.Create());
+        }
+
+        [TestMethod]
         public async Task AcquireLabAssertionAsync_UsesMiseCcaWithoutFmiAsync()
         {
             // Arrange
