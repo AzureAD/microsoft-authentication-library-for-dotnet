@@ -33,6 +33,10 @@ New-Item -ItemType Directory -Force "$OutputDirectory\results" | Out-Null
             if ($credential.Algorithm -isnot [string] -or $credential.CredentialId -isnot [string]) {
                 throw 'Each credential must retain scalar algorithm and identity fields.'
             }
+            $expectedDataCenter = if ($credential.CredentialId -eq 'p256-routed') { 'test-dc' } else { $null }
+            if ($credential.DataCenter -cne $expectedDataCenter) {
+                throw 'The configured data-center route was lost or added to an unrouted credential.'
+            }
             foreach ($framework in @('net462', 'net472', 'net8.0', 'net10.0')) {
                 $outcome = if ($credential.Algorithm -eq 'ES256') { $passed++; 'Passed' } else { 'NotExecuted' }
                 $name = [Security.SecurityElement]::Escape(
@@ -47,12 +51,15 @@ New-Item -ItemType Directory -Force "$OutputDirectory\results" | Out-Null
     }
 
     $single = '{"CredentialId":"p256","Algorithm":"ES256","Thumbprint":"offline-fixture"}'
+    $routed = '{"CredentialId":"p256-routed","Algorithm":"ES256","Thumbprint":"offline-fixture","DataCenter":"test-dc"}'
     $matrix = '[' + $single + ',{"CredentialId":"p384","Algorithm":"ES384"},{"CredentialId":"mldsa87","Algorithm":"ML-DSA-87"}]'
     foreach ($source in @('environment', 'file')) {
         foreach ($case in @(
             @{ Name = 'three-credentials'; Json = $matrix; Count = 3 },
             @{ Name = 'single-object'; Json = $single; Count = 1 },
-            @{ Name = 'single-array'; Json = "[$single]"; Count = 1 }
+            @{ Name = 'single-array'; Json = "[$single]"; Count = 1 },
+            @{ Name = 'routed-object'; Json = $routed; Count = 1 },
+            @{ Name = 'mixed-routing'; Json = "[$routed,$single]"; Count = 2 }
         )) {
             $expectedCredentialCount = $case['Count']
             $env:MSAL_MLDSA_LIVE_CONFIG = $null

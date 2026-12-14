@@ -39,7 +39,7 @@ function Get-LiveCertificateRecordPath([string] $OwnershipDirectory, [string] $J
 
 function Read-LiveCertificateRecord([string] $Path, [string] $JobId, [int] $Attempt) {
     if (Test-Path -LiteralPath $Path) {
-        $record = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+        $record = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($record.Version -ne 1 -or $record.JobId -ne $JobId -or $record.Attempt -ne $Attempt) {
             throw 'The certificate ownership record does not belong to this job attempt.'
         }

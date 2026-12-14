@@ -265,17 +265,55 @@ try {
         Cleanup 'removal-failure'
         Assert-Removed $entries[0]
     }
-    Test-Case 'A borrowing job prevents owner cleanup until its consumer has finished' {
-        $fixture = New-Fixture
-        Install-Fixture $fixture 'owner'
-        $entry = @(Entries 'owner')[0]
-        Install-Fixture $fixture 'borrower'
-        Assert-Fails { Cleanup 'owner' }
-        Assert-Usable $fixture.Thumbprint
-        Cleanup 'borrower'
-        Assert-Usable $fixture.Thumbprint
-        Cleanup 'owner'
-        Assert-Removed $entry
+    foreach ($order in @('owner-first', 'borrowers-first')) {
+        Test-Case "One cleanup per job deletes the key after the final consumer ($order)" {
+            $fixture = New-Fixture
+            $owner = "$order-owner"
+            $firstBorrower = "$order-borrower1"
+            $lastBorrower = "$order-borrower2"
+            Install-Fixture $fixture $owner
+            $entry = @(Entries $owner)[0]
+            Install-Fixture $fixture $firstBorrower
+            Install-Fixture $fixture $lastBorrower
+            if ($order -eq 'owner-first') {
+                Cleanup $owner
+                Assert-True (@(Entries $owner)[0].DeletionDeferred) 'Owner cleanup did not record the handoff.'
+                Assert-Usable $fixture.Thumbprint
+                # The owner's agent temp directory need not survive until its borrowers finish.
+                Remove-Item -LiteralPath (Get-LiveCertificateRecordPath $ownership $owner 1)
+            }
+            Cleanup $firstBorrower
+            Assert-Usable $fixture.Thumbprint
+            Cleanup $lastBorrower
+            if ($order -eq 'borrowers-first') {
+                Assert-Usable $fixture.Thumbprint
+                Cleanup $owner
+            }
+            Assert-Removed $entry
+        }
+    }
+    Test-Case 'Windows PowerShell reads UTF-8 ownership paths and removes interrupted PFX files' {
+        $unicodeOwnership = Join-Path $ownership ('unicode-' + [char]0x00e9 + [char]0x4e2d)
+        $job = 'unicode-path'
+        Protect-LiveCertificateDirectory $unicodeOwnership
+        $recordPath = Get-LiveCertificateRecordPath $unicodeOwnership $job 1
+        $record = Read-LiveCertificateRecord $recordPath $job 1
+        $directory = Join-Path $unicodeOwnership ("$job-1-" + [Guid]::NewGuid().ToString('N'))
+        $record.TemporaryDirectories += $directory
+        Save-LiveCertificateRecord $record $recordPath
+        Protect-LiveCertificateDirectory $directory
+        [IO.File]::WriteAllBytes((Join-Path $directory 'credential.pfx'), [byte[]]@(1, 2, 3))
+        try {
+            & powershell.exe -NoProfile -File "$PSScriptRoot\remove-live-certificates.ps1" `
+                -OwnershipDirectory $unicodeOwnership -JobId $job -Attempt 1
+            Assert-True ($LASTEXITCODE -eq 0) 'Windows PowerShell misread the UTF-8 ownership journal.'
+            Assert-True (-not (Test-Path -LiteralPath $directory)) 'The interrupted PFX/directory remains.'
+        }
+        finally {
+            & "$PSScriptRoot\remove-live-certificates.ps1" -OwnershipDirectory $unicodeOwnership -JobId $job -Attempt 1
+            Remove-Item -LiteralPath $recordPath
+            Remove-Item -LiteralPath $unicodeOwnership
+        }
     }
     Test-Case 'A key shared with another certificate is not deleted' {
         $fixture = New-Fixture
@@ -354,9 +392,9 @@ finally {
     # Only records and fixtures created under this test's unique directory are eligible.
     if (Test-Path -LiteralPath $ownership) {
         foreach ($file in Get-ChildItem -LiteralPath $ownership -Filter '*.json') {
-            $record = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            $record = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
             try { Cleanup $record.JobId } catch { Write-Warning $_.Exception.Message }
-            $remaining = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            $remaining = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
             if (@($remaining.Entries | Where-Object { -not $_.Complete }).Count -eq 0 -and
                 @($remaining.TemporaryDirectories | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) {
                 Remove-Item -LiteralPath $file.FullName

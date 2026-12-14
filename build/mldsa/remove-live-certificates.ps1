@@ -15,12 +15,13 @@ Invoke-LiveCertificateLock {
     foreach ($entry in $record.Entries) {
         if ($entry.Complete) { continue }
         try {
+            $deletionOwner = "$JobId-$Attempt"
             if (-not $entry.Owned) {
                 $identity = [MsalLiveCredentials.KeyIdentity]::new()
                 foreach ($name in @('Name', 'Provider', 'Machine', 'ProviderType')) { $identity.$name = $entry.Key.$name }
-                [MsalLiveCredentials.Store]::Borrow($identity, "$JobId-$Attempt", $false)
+                $deletionOwner = [MsalLiveCredentials.Store]::Borrow($identity, "$JobId-$Attempt", $false)
             }
-            else {
+            if ($deletionOwner) {
                 if ($entry.Thumbprint -notmatch '\A[0-9A-Fa-f]{40}\z' -or
                     $entry.StoreLocation -notin @('CurrentUser', 'LocalMachine') -or
                     $entry.Key.Name -notmatch '\Amsal-live-[0-9a-f]{32}\z' -or
@@ -30,7 +31,14 @@ Invoke-LiveCertificateLock {
                 }
                 $exists = [MsalLiveCredentials.Store]::Exists($entry.Key.Name, $entry.Key.Machine)
                 if ($exists) {
-                    [MsalLiveCredentials.Store]::RequireUnshared($entry.Key.Name, $entry.Key.Machine, "$JobId-$Attempt")
+                    if ($entry.Owned -and -not [MsalLiveCredentials.Store]::RequestDeletion(
+                        $entry.Key.Name, $entry.Key.Machine, $deletionOwner)) {
+                        $entry | Add-Member -NotePropertyName DeletionDeferred -NotePropertyValue $true -Force
+                        Save-LiveCertificateRecord $record $recordPath
+                        Write-Output "Deferred cleanup for $($entry.Thumbprint) to its last borrowing job."
+                        continue
+                    }
+                    [MsalLiveCredentials.Store]::RequireUnshared($entry.Key.Name, $entry.Key.Machine, $deletionOwner)
                     Assert-LiveCertificateKeyNotShared $entry
                 }
                 $certificate = Get-LiveCertificate $entry.StoreLocation $entry.Thumbprint
@@ -56,6 +64,7 @@ Invoke-LiveCertificateLock {
                 finally { if ($remaining) { $remaining.Dispose() } }
             }
             $entry.Complete = $true
+            if ($entry.PSObject.Properties['DeletionDeferred']) { $entry.DeletionDeferred = $false }
             Save-LiveCertificateRecord $record $recordPath
         }
         catch {

@@ -609,6 +609,55 @@ namespace Microsoft.Identity.Test.Unit
 
         [TestMethod]
         [TestCategory("MlDsaProvider")]
+        [DataRow("NotSupported", MsalError.PlatformNotSupported)]
+        [DataRow("PlatformNotSupported", MsalError.PlatformNotSupported)]
+        [DataRow("NteNotSupported", MsalError.CryptographicError)]
+        public async Task UnsupportedNativeSigningDoesNotExportOrPostAsync(string failureKind, string expectedCode)
+        {
+            // Arrange
+            RequireMlDsaSupport();
+            Exception cause = failureKind switch
+            {
+                "NotSupported" => new NotSupportedException(),
+                "PlatformNotSupported" => new PlatformNotSupportedException(),
+                _ => new CryptographicException(unchecked((int)0x80090029))
+            };
+            using (var harness = CreateTestHarness())
+            using (var fixture = new MlDsaCertificateFixture("2.16.840.1.101.3.4.3.17", "ML-DSA-44"))
+            {
+                var signer = new KeySigningFailureSigner(cause);
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithHttpManager(harness.HttpManager)
+                    .WithInstanceDiscovery(false)
+                    .WithPlatformProxy(new ConfidentialClientWithCertTests.TestCryptographyPlatformProxy(
+                        new KeyAccessFailureManager(signer)))
+                    .WithCertificate(fixture.Certificate)
+                    .Build();
+                int posts = 0;
+                harness.HttpManager.AddMockHandler(new MockHttpMessageHandler
+                {
+                    ExpectedMethod = System.Net.Http.HttpMethod.Post,
+                    ResponseMessage = MockHelpers.CreateSuccessfulClientCredentialTokenResponseMessage(),
+                    AdditionalRequestValidation = _ => posts++
+                });
+
+                // Act
+                var error = await Assert.ThrowsExactlyAsync<MsalClientException>(() =>
+                    app.AcquireTokenForClient(TestConstants.s_scope).ExecuteAsync()).ConfigureAwait(false);
+
+                // Assert
+                Assert.AreEqual(expectedCode, error.ErrorCode);
+                Assert.AreSame(cause, error.InnerException);
+                Assert.AreEqual(1, signer.SigningAttempts);
+                Assert.AreEqual(0, signer.PrivateExports);
+                Assert.AreEqual(0, posts);
+                Assert.AreEqual(1, harness.HttpManager.QueueSize);
+                harness.HttpManager.ClearQueue();
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("MlDsaProvider")]
         [DataRow(false)]
         [DataRow(true)]
         public async Task PublicNonPiiLoggingDoesNotMaskNativeSigningFailureAsync(bool throwingLogger)
@@ -744,12 +793,19 @@ namespace Microsoft.Identity.Test.Unit
 
         private sealed class KeySigningFailureSigner : MlDsaCertificateSigner
         {
+            private readonly Exception _failure;
             private PolicyTestKey _key;
             internal int SigningAttempts => _key?.SignAttempts ?? 0;
+            internal int PrivateExports => _key?.PrivateExports ?? 0;
+
+            internal KeySigningFailureSigner(Exception failure = null)
+            {
+                _failure = failure ?? new SensitiveSigningException();
+            }
 
             internal override MLDsa GetPrivateKey(X509Certificate2 certificate)
             {
-                _key = new PolicyTestKey(new SensitiveSigningException());
+                _key = new PolicyTestKey(_failure);
                 return _key;
             }
         }
@@ -792,8 +848,16 @@ namespace Microsoft.Identity.Test.Unit
                 PrivateExports++;
                 throw new InvalidOperationException("The native signing path must not export a key.");
             }
-            protected override void ExportMLDsaPrivateSeedCore(Span<byte> destination) => throw new NotSupportedException();
-            protected override bool TryExportPkcs8PrivateKeyCore(Span<byte> destination, out int bytesWritten) => throw new NotSupportedException();
+            protected override void ExportMLDsaPrivateSeedCore(Span<byte> destination)
+            {
+                PrivateExports++;
+                throw new NotSupportedException();
+            }
+            protected override bool TryExportPkcs8PrivateKeyCore(Span<byte> destination, out int bytesWritten)
+            {
+                PrivateExports++;
+                throw new NotSupportedException();
+            }
             protected override bool VerifyDataCore(ReadOnlySpan<byte> data, ReadOnlySpan<byte> context, ReadOnlySpan<byte> signature) => throw new NotSupportedException();
             protected override void SignPreHashCore(ReadOnlySpan<byte> hash, ReadOnlySpan<byte> context, string hashAlgorithmOid, Span<byte> destination) => throw new NotSupportedException();
             protected override bool VerifyPreHashCore(ReadOnlySpan<byte> hash, ReadOnlySpan<byte> context, string hashAlgorithmOid, ReadOnlySpan<byte> signature) => throw new NotSupportedException();

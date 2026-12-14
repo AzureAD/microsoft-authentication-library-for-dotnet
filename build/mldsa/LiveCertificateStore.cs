@@ -39,6 +39,7 @@ namespace MsalLiveCredentials
         public const string Provider = "Microsoft Software Key Storage Provider";
         private const string OwnerProperty = "MSAL.LiveCertificate.Owner.v1";
         private const string BorrowersProperty = "MSAL.LiveCertificate.Borrowers.v1";
+        private const string DeletionRequestedProperty = "MSAL.LiveCertificate.DeletionRequested.v1";
 
         // Preflight never persists keys. Persist only one validated leaf under a fresh,
         // journaled name: an opaque persistent PFX import cannot be recovered safely.
@@ -227,17 +228,32 @@ namespace MsalLiveCredentials
 
         // Store leases on our own keys, not just in an agent-local directory: another
         // job/agent may reuse the same certificate. Never modify externally provisioned keys.
-        public static void Borrow(KeyIdentity identity, string job, bool acquire)
+        public static string Borrow(KeyIdentity identity, string job, bool acquire)
         {
-            if (identity == null || identity.ProviderType != 0 || identity.Provider != Provider) { return; }
-            if (!acquire && !Exists(identity.Name, identity.Machine)) { return; }
+            if (identity == null || identity.ProviderType != 0 || identity.Provider != Provider) { return null; }
+            if (!acquire && !Exists(identity.Name, identity.Machine)) { return null; }
             using (CngKey key = Open(identity.Name, identity.Machine))
             {
-                if (GetText(key, OwnerProperty).Length == 0) { return; }
+                string owner = GetText(key, OwnerProperty);
+                if (owner.Length == 0) { return null; }
                 var borrowers = GetText(key, BorrowersProperty).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
                 borrowers.RemoveAll(value => value == job);
                 if (acquire) { borrowers.Add(job); }
                 SetText(key, BorrowersProperty, string.Join("\n", borrowers.ToArray()));
+                return !acquire && borrowers.Count == 0 && GetText(key, DeletionRequestedProperty) == owner
+                    ? owner : null;
+            }
+        }
+
+        // The last borrower can finish cleanup even after the owner's agent-local journal is gone.
+        public static bool RequestDeletion(string name, bool machine, string owner)
+        {
+            using (CngKey key = Open(name, machine))
+            {
+                if (GetText(key, OwnerProperty) != owner)
+                { throw new InvalidOperationException("The key has a different owner."); }
+                SetText(key, DeletionRequestedProperty, owner);
+                return GetText(key, BorrowersProperty).Length == 0;
             }
         }
 

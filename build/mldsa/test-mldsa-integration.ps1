@@ -44,6 +44,7 @@ try {
                 Algorithm = $_.Algorithm; Authority = $env:MLDSA_AUTHORITY
                 ClientId = $env:MLDSA_CLIENT_ID; Scopes = @($env:MLDSA_SCOPE)
                 CredentialId = $_.CredentialId; SendX5C = $env:MLDSA_X5C -eq 'true'
+                DataCenter = $_.DataCenter
                 PfxPath = $_.PfxPath; Thumbprint = $_.Thumbprint; StoreLocation = 'LocalMachine'
                 PasswordEnvironmentVariable = 'MSAL_MLDSA_LIVE_PASSWORD'; LoadingFlags = 'EphemeralKeySet'
                 Commit = $manifest.commit; PackageSha256 = $manifest.sha256
