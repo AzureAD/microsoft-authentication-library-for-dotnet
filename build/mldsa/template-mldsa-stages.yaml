@@ -74,6 +74,7 @@ stages:
     - job: MlDsaWindows${{ layer }}
       displayName: Required Windows ${{ layer }} cases
       timeoutInMinutes: 60
+      cancelTimeoutInMinutes: 10
       variables:
         runCodesignValidationInjection: false
         Codeql.SkipTaskAutoInjection: true
@@ -121,7 +122,8 @@ stages:
       - ${{ if and(eq(layer, 'E2E'), eq(parameters.mldsaE2ECredentialSource, 'keyVault')) }}:
         - template: ../template-install-keyvault-secrets.yaml
           parameters:
-            additionalSecrets: ',MSAL-ECC-E2E-P256-20261204,MSAL-ECC-E2E-P384-20261204,MSAL-PQC-E2E-MLDSA87-20261204'
+            includeLabAuth: false
+            additionalSecrets: 'MSAL-ECC-E2E-P256-20261204,MSAL-ECC-E2E-P384-20261204,MSAL-PQC-E2E-MLDSA87-20261204'
             additionalCertificates:
             - name: MSAL-ECC-E2E-P256-20261204
               algorithm: ES256
@@ -147,6 +149,7 @@ stages:
             dotnet restore tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj -p:INCLUDE_MOBILE_AND_LEGACY_TFM=
             if ($LASTEXITCODE) { throw 'Provider restore failed.' }
             ./build/mldsa/test-mldsa.ps1 -TargetFramework net48,net8.0,net10.0 -ResultsDirectory '$(Agent.TempDirectory)\mldsa-provider-$(Build.BuildId)'
+            ./build/mldsa/test-live-certificate-cleanup.ps1 -ResultsPath '$(Agent.TempDirectory)\mldsa-provider-$(Build.BuildId)\credential-cleanup.json'
           displayName: Required Windows provider regressions
       - ${{ if and(eq(layer, 'E2E'), eq(parameters.mldsaE2ECredentialSource, 'secureFile')) }}:
         - task: DownloadSecureFile@1
@@ -175,6 +178,13 @@ stages:
                 [{"CredentialId":"MSAL-ECC-E2E-P256-20261204","Algorithm":"ES256","Thumbprint":"225E83F1E571D8310FC3ECF66D7EE996078F1397"},
                 {"CredentialId":"MSAL-ECC-E2E-P384-20261204","Algorithm":"ES384","Thumbprint":"5DB83FD9D71214EEDD8A9C4C481DA3E3774AA830"},
                 {"CredentialId":"MSAL-PQC-E2E-MLDSA87-20261204","Algorithm":"ML-DSA-87","Thumbprint":"A9311315CEE477CC38FF58C76BA40678EEB81780"}]
+      - ${{ if and(eq(layer, 'E2E'), eq(parameters.mldsaE2ECredentialSource, 'keyVault')) }}:
+        - powershell: |
+            ./build/mldsa/remove-live-certificates.ps1 `
+              -OwnershipDirectory '$(Agent.TempDirectory)\msal-live-credentials' `
+              -JobId '$(System.JobId)' -Attempt $(System.JobAttempt)
+          displayName: Remove job-owned live certificates and private keys
+          condition: always()
       - task: PublishTestResults@2
         condition: always()
         inputs:

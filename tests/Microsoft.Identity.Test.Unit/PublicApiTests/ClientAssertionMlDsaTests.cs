@@ -296,11 +296,14 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
-        public void MlDsaSubjectKeyParametersMustBeAbsent()
+        [DataRow("2.16.840.1.101.3.4.3.17")]
+        [DataRow("2.16.840.1.101.3.4.3.18")]
+        [DataRow("2.16.840.1.101.3.4.3.19")]
+        public void MlDsaSubjectKeyParametersMustBeAbsent(string oid)
         {
             // Arrange
             using (X509Certificate2 certificate = CreatePublicCertificate(
-                "2.16.840.1.101.3.4.3.17", new byte[1312], new byte[] { 5, 0 }))
+                oid, new byte[1312], new byte[] { 5, 0 }))
             {
                 // Act
                 MsalClientException error = Assert.ThrowsExactly<MsalClientException>(() => ClientAssertionSigningProfile.Resolve(certificate, true));
@@ -310,21 +313,123 @@ namespace Microsoft.Identity.Test.Unit
             }
         }
 
+        public static IEnumerable<object[]> MlDsaKeyUsageCases
+        {
+            get
+            {
+                foreach (var algorithm in new[]
+                {
+                    (Oid: "2.16.840.1.101.3.4.3.17", Name: "ML-DSA-44", Size: 1312),
+                    (Oid: "2.16.840.1.101.3.4.3.18", Name: "ML-DSA-65", Size: 1952),
+                    (Oid: "2.16.840.1.101.3.4.3.19", Name: "ML-DSA-87", Size: 2592)
+                })
+                {
+                    foreach (X509KeyUsageFlags? usage in new X509KeyUsageFlags?[]
+                    {
+                        null,
+                        X509KeyUsageFlags.DigitalSignature,
+                        X509KeyUsageFlags.NonRepudiation,
+                        X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation,
+                        X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyCertSign,
+                        X509KeyUsageFlags.NonRepudiation | X509KeyUsageFlags.CrlSign,
+                        X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation |
+                            X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign
+                    })
+                    {
+                        yield return new object[] { algorithm.Oid, algorithm.Name, algorithm.Size, usage, true };
+                    }
+                    foreach (X509KeyUsageFlags usage in new[]
+                    {
+                        X509KeyUsageFlags.None,
+                        X509KeyUsageFlags.KeyCertSign,
+                        X509KeyUsageFlags.CrlSign,
+                        X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign,
+                        X509KeyUsageFlags.KeyEncipherment,
+                        X509KeyUsageFlags.DataEncipherment,
+                        X509KeyUsageFlags.KeyAgreement,
+                        X509KeyUsageFlags.EncipherOnly,
+                        X509KeyUsageFlags.DecipherOnly,
+                        X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,
+                        X509KeyUsageFlags.NonRepudiation | X509KeyUsageFlags.KeyAgreement
+                    })
+                    {
+                        yield return new object[] { algorithm.Oid, algorithm.Name, algorithm.Size, usage, false };
+                    }
+                }
+            }
+        }
+
         [TestMethod]
-        [DataRow(X509KeyUsageFlags.None)]
-        [DataRow(X509KeyUsageFlags.KeyAgreement)]
-        [DataRow(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment)]
-        public void MlDsaKeyUsageMustBeSignatureOnly(X509KeyUsageFlags usage)
+        [DynamicData(nameof(MlDsaKeyUsageCases))]
+        public void MlDsaKeyUsagePermitsAssertionSigning(
+            string oid, string algorithm, int publicKeySize, X509KeyUsageFlags? usage, bool accepted)
         {
             // Arrange
-            using (X509Certificate2 certificate = CreatePublicCertificate(
-                "2.16.840.1.101.3.4.3.17", new byte[1312], usage: usage))
+            using (X509Certificate2 certificate = CreatePublicCertificate(oid, new byte[publicKeySize], usage: usage))
             {
+                var crypto = new RecordingCryptographyManager();
+                var jwt = new JsonWebToken(crypto, TestConstants.ClientId, "aud");
+                if (accepted)
+                {
+                    // Act
+                    jwt.Sign(certificate, false, true);
+
+                    // Assert
+                    Assert.AreEqual(algorithm, crypto.Algorithm);
+                    Assert.AreEqual(1, crypto.SigningAttempts);
+                    return;
+                }
+
+                // Act / Assert: no private key or native ML-DSA support is needed.
+                var error = Assert.ThrowsExactly<MsalClientException>(() => jwt.Sign(certificate, false, true));
+                Assert.AreEqual(MsalError.InvalidClientAssertion, error.ErrorCode);
+                Assert.AreEqual(0, crypto.SigningAttempts);
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("MlDsaProvider")]
+        [DataRow(X509KeyUsageFlags.KeyCertSign)]
+        [DataRow(X509KeyUsageFlags.CrlSign)]
+        [DataRow(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign)]
+        public async Task CaOnlyUsageFailsBeforeSigningOrTokenHttpAsync(X509KeyUsageFlags usage)
+        {
+            RequireMlDsaSupport();
+            foreach (var algorithm in new[]
+            {
+                (Oid: "2.16.840.1.101.3.4.3.17", Name: "ML-DSA-44"),
+                (Oid: "2.16.840.1.101.3.4.3.18", Name: "ML-DSA-65"),
+                (Oid: "2.16.840.1.101.3.4.3.19", Name: "ML-DSA-87")
+            })
+            using (var harness = CreateTestHarness())
+            using (var fixture = new MlDsaCertificateFixture(algorithm.Oid, algorithm.Name, usage: usage))
+            {
+                // Arrange
+                var crypto = new RecordingCryptographyManager();
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithHttpManager(harness.HttpManager)
+                    .WithInstanceDiscovery(false)
+                    .WithPlatformProxy(new ConfidentialClientWithCertTests.TestCryptographyPlatformProxy(crypto))
+                    .WithCertificate(fixture.Certificate)
+                    .Build();
+                int posts = 0;
+                harness.HttpManager.AddMockHandler(new MockHttpMessageHandler
+                {
+                    ExpectedMethod = System.Net.Http.HttpMethod.Post,
+                    ResponseMessage = MockHelpers.CreateSuccessfulClientCredentialTokenResponseMessage(),
+                    AdditionalRequestValidation = _ => posts++
+                });
+
                 // Act
-                MsalClientException error = Assert.ThrowsExactly<MsalClientException>(() => ClientAssertionSigningProfile.Resolve(certificate, true));
+                MsalClientException error = await Assert.ThrowsExactlyAsync<MsalClientException>(
+                    () => app.AcquireTokenForClient(TestConstants.s_scope).ExecuteAsync()).ConfigureAwait(false);
 
                 // Assert
                 Assert.AreEqual(MsalError.InvalidClientAssertion, error.ErrorCode);
+                Assert.AreEqual(0, crypto.SigningAttempts);
+                Assert.AreEqual(0, posts);
+                Assert.AreEqual(1, harness.HttpManager.QueueSize);
+                harness.HttpManager.ClearQueue();
             }
         }
 
@@ -726,7 +831,7 @@ namespace Microsoft.Identity.Test.Unit
         {
             private readonly CngKey _persistedKey;
 
-            public MlDsaCertificateFixture(string oid, string algorithm, bool exportable = false)
+            public MlDsaCertificateFixture(string oid, string algorithm, bool exportable = false, X509KeyUsageFlags? usage = null)
             {
                 try
                 {
@@ -753,7 +858,7 @@ namespace Microsoft.Identity.Test.Unit
                             _ => throw new ArgumentException("Unknown test algorithm.", nameof(algorithm))
                         });
                     }
-                    using (X509Certificate2 publicCertificate = CreatePublicCertificate(oid, Key.ExportMLDsaPublicKey()))
+                    using (X509Certificate2 publicCertificate = CreatePublicCertificate(oid, Key.ExportMLDsaPublicKey(), usage: usage))
                     {
                         Certificate = publicCertificate.CopyWithPrivateKey(Key);
                     }
