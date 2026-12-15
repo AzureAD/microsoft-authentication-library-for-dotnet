@@ -11,6 +11,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
     internal static class BenchConstants
     {
         public const string AuthorityHost = "https://login.microsoftonline.com/";
+        public const string FakeClientId = "00000000-0000-4000-8000-0000000000c1";
 
         // Single-tenant ("non-tenantized") requests use this tenant through the application authority.
         public const string HomeTenant = "00000000-0000-4000-8000-0000000000a1";

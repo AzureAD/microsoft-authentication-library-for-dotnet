@@ -28,14 +28,16 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
         private readonly HttpClient _httpClient;
         private readonly TimeSpan _latency;
         private readonly int _expiresInSeconds;
+        private readonly int? _refreshInSeconds;
         private long _tokenCalls;
         private long _discoveryCalls;
         private long _unexpectedCalls;
 
-        public FakeEsts(TimeSpan latency, int expiresInSeconds = BenchConstants.DefaultExpiresInSeconds)
+        public FakeEsts(TimeSpan latency, int expiresInSeconds = BenchConstants.DefaultExpiresInSeconds, int? refreshInSeconds = null)
         {
             _latency = latency;
             _expiresInSeconds = expiresInSeconds;
+            _refreshInSeconds = refreshInSeconds;
             _httpClient = new HttpClient(this, disposeHandler: false);
         }
 
@@ -70,9 +72,12 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
                 }
 
                 string token = FakeTokens.Create(tenant, audience, clientId, DateTimeOffset.UtcNow, _expiresInSeconds);
+                string refreshIn = _refreshInSeconds.HasValue
+                    ? string.Create(CultureInfo.InvariantCulture, $",\"refresh_in\":{_refreshInSeconds.Value}")
+                    : string.Empty;
                 string json = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{{\"token_type\":\"Bearer\",\"expires_in\":{_expiresInSeconds},\"ext_expires_in\":{_expiresInSeconds},\"access_token\":\"{token}\"}}");
+                    $"{{\"token_type\":\"Bearer\",\"expires_in\":{_expiresInSeconds},\"ext_expires_in\":{_expiresInSeconds}{refreshIn},\"access_token\":\"{token}\"}}");
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
             }
 

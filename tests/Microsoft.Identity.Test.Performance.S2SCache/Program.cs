@@ -56,7 +56,9 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
             Console.WriteLine("Usage:");
             Console.WriteLine("  run   [--scenarios cold,mixed,warm,race] [--modes MsalInMemory,MsalSnapshotsOn,MsalSnapshotsOff,ExternalCache]");
             Console.WriteLine("        [--smoke] [--cpus 4] [--no-pin] [--out dir]");
-            Console.WriteLine("        [--callers 1,8,64] [--requests N] [--tenants 1,100] [--latency-ms 5] [--warmup-seconds 2] [--measure-seconds 10]");
+            Console.WriteLine("        [--callers 1,8,64] [--requests N] [--tenants 1,100] [--keys 16] [--entries 1000,10000]");
+            Console.WriteLine("        [--instances 20] [--refresh-in-seconds 60] [--latency-ms 5] [--l2-latencies-ms 0,15,200]");
+            Console.WriteLine("        [--warmup-seconds 2] [--measure-seconds 10]");
             Console.WriteLine("  child --scenario <name> --mode <mode> [same scenario options]   (one scenario and mode in this process)");
             Console.WriteLine("  bdn   [--short] [BenchmarkDotNet options, e.g. --filter *WarmHit*]");
         }
@@ -257,6 +259,22 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
             Table(sb, results, "race", "Race: token endpoint calls while the token is cached (expires_in 3600)",
                 new[] { "Variant", "Callers", "Mode", "requests", "refetches", "requests per refetch", "req/s", "p99 ms", "max ms", "errors" },
                 r => new[] { r.Variant, I(r.Callers), r.Mode, I(r.Requests), I(r.Refetches), r.RequestsPerRefetch.HasValue ? F(r.RequestsPerRefetch.Value, 0) : "-", F(r.Throughput, 0), F(r.P99Ms, 3), F(r.MaxMs, 2), Errors(r) });
+
+            Table(sb, results, "same-key", "Same-key burst: callers released together for each new tenant",
+                new[] { "Keys x callers/key", "Mode", "requests", "token calls/key", "requests/call", "p50 ms", "p99 ms", "errors" },
+                r => new[] { r.Variant, r.Mode, I(r.Requests), F(r.TokenCallsPerKey ?? 0, 2), r.RequestsPerRefetch.HasValue ? F(r.RequestsPerRefetch.Value, 1) : "-", F(r.P50Ms, 3), F(r.P99Ms, 3), Errors(r) });
+
+            Table(sb, results, "l2", "L2 delay: warm L1 hits (only IdentityWebL1L2 accesses the fake L2)",
+                new[] { "L2 delay", "Callers", "Mode", "req/s", "p50 ms", "p99 ms", "L2 reads", "L2 writes", "L2 refreshes", "errors" },
+                r => new[] { r.Variant, I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.P50Ms, 3), F(r.P99Ms, 3), I(r.L2Reads), I(r.L2Writes), I(r.L2Refreshes), Errors(r) });
+
+            Table(sb, results, "fleet", "Fleet refresh: instances sharing Identity.Web L1+L2 after refresh_in",
+                new[] { "Instances", "requests", "ESTS calls", "requests/call", "L2 reads", "L2 writes", "L2 refreshes", "p50 ms", "p99 ms", "errors" },
+                r => new[] { r.Variant, I(r.Requests), I(r.EstsCalls), r.RequestsPerRefetch.HasValue ? F(r.RequestsPerRefetch.Value, 1) : "-", I(r.L2Reads), I(r.L2Writes), I(r.L2Refreshes), F(r.P50Ms, 3), F(r.P99Ms, 3), Errors(r) });
+
+            Table(sb, results, "memory", "Memory: retained bytes after full compacting GC (fake L2 payload bytes excluded)",
+                new[] { "Tokens", "Mode", "Cache entries", "Retained bytes", "bytes/token", "L2 payload bytes", "ESTS calls" },
+                r => new[] { I(r.Requests), r.Mode, I(r.CacheEntries), I(r.RetainedBytes), F(r.RetainedBytesPerToken, 1), I(r.L2StoredBytes), I(r.EstsCalls) });
 
             List<PhaseResult> withErrors = results.Where(r => r.FirstError != null || r.UnexpectedHttpCalls > 0).ToList();
             if (withErrors.Count > 0)

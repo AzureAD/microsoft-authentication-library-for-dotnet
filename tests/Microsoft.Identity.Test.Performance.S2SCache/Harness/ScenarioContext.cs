@@ -30,7 +30,8 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
 
         public TimeSpan EstsLatency => TimeSpan.FromMilliseconds(Options.GetDouble("latency-ms", 5));
 
-        public ITokenSource CreateSource(FakeEsts ests) => TokenSourceFactory.Create(Mode, ests);
+        public ITokenSource CreateSource(FakeEsts ests, double l2LatencyMs = 0, FakeDistributedCache sharedL2 = null) =>
+            TokenSourceFactory.Create(Mode, ests, l2LatencyMs, sharedL2);
 
         public void Emit(PhaseResult result)
         {

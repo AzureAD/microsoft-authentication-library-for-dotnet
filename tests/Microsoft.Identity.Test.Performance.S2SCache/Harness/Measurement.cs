@@ -50,6 +50,13 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
         public double GcPauseMs { get; set; }
         public long LockContentions { get; set; }
         public int CacheEntries { get; set; }
+        public long L2Reads { get; set; }
+        public long L2Writes { get; set; }
+        public long L2Refreshes { get; set; }
+        public long L2StoredBytes { get; set; }
+        public long RetainedBytes { get; set; }
+        public double RetainedBytesPerToken { get; set; }
+        public double? TokenCallsPerKey { get; set; }
         public double TaskDelay5Ms { get; set; }
     }
 
@@ -102,8 +109,11 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
         private readonly long _lockContentions;
         private readonly long _estsCalls;
         private readonly long _unexpected;
+        private readonly long _l2Reads;
+        private readonly long _l2Writes;
+        private readonly long _l2Refreshes;
 
-        private Measurement(FakeEsts ests)
+        private Measurement(FakeEsts ests, ITokenSource source)
         {
             _ests = ests;
             _cpu = ProcessorTime();
@@ -115,14 +125,17 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
             _lockContentions = Monitor.LockContentionCount;
             _estsCalls = ests.TokenCalls;
             _unexpected = ests.UnexpectedCalls + ests.DiscoveryCalls;
+            _l2Reads = source?.L2Reads ?? 0;
+            _l2Writes = source?.L2Writes ?? 0;
+            _l2Refreshes = source?.L2Refreshes ?? 0;
         }
 
-        public static Measurement Start(FakeEsts ests)
+        public static Measurement Start(FakeEsts ests, ITokenSource source = null)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
-            return new Measurement(ests);
+            return new Measurement(ests, source);
         }
 
         public PhaseResult Complete(ScenarioContext context, string scenario, string variant, int callers, LoadResult load, ITokenSource source)
@@ -162,6 +175,10 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
                 GcPauseMs = (GC.GetTotalPauseDuration() - _pause).TotalMilliseconds,
                 LockContentions = Monitor.LockContentionCount - _lockContentions,
                 CacheEntries = source.CacheEntries,
+                L2Reads = source.L2Reads - _l2Reads,
+                L2Writes = source.L2Writes - _l2Writes,
+                L2Refreshes = source.L2Refreshes - _l2Refreshes,
+                L2StoredBytes = source.L2StoredBytes,
             };
         }
 

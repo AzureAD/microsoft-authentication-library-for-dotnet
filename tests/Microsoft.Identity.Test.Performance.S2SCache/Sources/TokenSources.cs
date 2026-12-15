@@ -39,6 +39,11 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
 
         /// <summary>One MemoryCache entry per token outside MSAL, single-flight on misses; MSAL only fetches tokens.</summary>
         ExternalCache,
+
+#if USE_IDENTITY_WEB
+        /// <summary>Identity.Web's distributed adapter with an in-process fake L2 and its real MemoryCache L1.</summary>
+        IdentityWebL1L2,
+#endif
     }
 
     internal interface ITokenSource : IDisposable
@@ -49,22 +54,42 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
 
         /// <summary>Entries in the cache layer outside MSAL, or -1 when MSAL owns the cache.</summary>
         int CacheEntries { get; }
+
+        long L2Reads { get; }
+        long L2Writes { get; }
+        long L2Refreshes { get; }
+        long L2StoredBytes { get; }
     }
 
     internal static class TokenSourceFactory
     {
-        public static ITokenSource Create(CacheMode mode, FakeEsts ests) => mode switch
+        public static ITokenSource Create(
+            CacheMode mode,
+            FakeEsts ests,
+            double l2LatencyMs = 0,
+            FakeDistributedCache sharedL2 = null) => mode switch
         {
             CacheMode.MsalInMemory => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), l1: null),
             CacheMode.MsalSnapshotsOn => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: true)),
             CacheMode.MsalSnapshotsOff => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: false)),
             CacheMode.ExternalCache => new ExternalCacheTokenSource(CreateApp(ests, disableInternalCache: true)),
+#if USE_IDENTITY_WEB
+            CacheMode.IdentityWebL1L2 => CreateIdentityWebSource(ests, l2LatencyMs, sharedL2),
+#endif
             _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
 
+#if USE_IDENTITY_WEB
+        private static ITokenSource CreateIdentityWebSource(FakeEsts ests, double l2LatencyMs, FakeDistributedCache sharedL2)
+        {
+            var provider = new IdentityWebL1L2Provider(TimeSpan.FromMilliseconds(l2LatencyMs), sharedL2);
+            return new MsalTokenSource(CreateApp(ests, disableInternalCache: false), provider);
+        }
+#endif
+
         private static IConfidentialClientApplication CreateApp(FakeEsts ests, bool disableInternalCache)
         {
-            var builder = ConfidentialClientApplicationBuilder.Create(Guid.NewGuid().ToString())
+            var builder = ConfidentialClientApplicationBuilder.Create(BenchConstants.FakeClientId)
                 .WithAuthority(BenchConstants.AuthorityHost + BenchConstants.HomeTenant)
                 .WithClientSecret(BenchConstants.FakeClientSecret)
                 .WithHttpClientFactory(ests)
@@ -112,6 +137,9 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
     {
         private readonly IConfidentialClientApplication _app;
         private readonly PartitionedL1Provider _l1;
+#if USE_IDENTITY_WEB
+        private readonly IdentityWebL1L2Provider _identityWeb;
+#endif
 
         public MsalTokenSource(IConfidentialClientApplication app, PartitionedL1Provider l1)
         {
@@ -120,7 +148,32 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
             _l1?.Attach(app.AppTokenCache);
         }
 
+#if USE_IDENTITY_WEB
+        public MsalTokenSource(IConfidentialClientApplication app, IdentityWebL1L2Provider identityWeb)
+        {
+            _app = app;
+            _identityWeb = identityWeb;
+            _identityWeb.Attach(app.AppTokenCache);
+        }
+#endif
+
+#if USE_IDENTITY_WEB
+        public int CacheEntries => _l1?.Count ?? _identityWeb?.DistributedCache.Count ?? -1;
+#else
         public int CacheEntries => _l1?.Count ?? -1;
+#endif
+
+#if USE_IDENTITY_WEB
+        public long L2Reads => _identityWeb?.DistributedCache.Reads ?? 0;
+        public long L2Writes => _identityWeb?.DistributedCache.Writes ?? 0;
+        public long L2Refreshes => _identityWeb?.DistributedCache.Refreshes ?? 0;
+        public long L2StoredBytes => _identityWeb?.DistributedCache.StoredBytes ?? 0;
+#else
+        public long L2Reads => 0;
+        public long L2Writes => 0;
+        public long L2Refreshes => 0;
+        public long L2StoredBytes => 0;
+#endif
 
         public async ValueTask<string> GetTokenAsync(string tenant, int audience, CancellationToken cancellationToken)
         {
@@ -134,7 +187,13 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
             return result.AccessToken;
         }
 
-        public void Dispose() => _l1?.Dispose();
+        public void Dispose()
+        {
+            _l1?.Dispose();
+#if USE_IDENTITY_WEB
+            _identityWeb?.Dispose();
+#endif
+        }
     }
 
     /// <summary>
@@ -220,6 +279,10 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
         }
 
         public int CacheEntries => _cache.Count;
+        public long L2Reads => 0;
+        public long L2Writes => 0;
+        public long L2Refreshes => 0;
+        public long L2StoredBytes => 0;
 
         public ValueTask<string> GetTokenAsync(string tenant, int audience, CancellationToken cancellationToken)
         {

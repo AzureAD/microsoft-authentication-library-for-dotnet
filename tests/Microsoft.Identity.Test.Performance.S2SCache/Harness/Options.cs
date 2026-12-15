@@ -50,6 +50,11 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
                 ? value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => int.Parse(v, CultureInfo.InvariantCulture)).ToArray()
                 : defaultValue;
 
+        public double[] GetDoubles(string name, double[] defaultValue) =>
+            _values.TryGetValue(name, out string value)
+                ? value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray()
+                : defaultValue;
+
         public string[] GetList(string name, string[] defaultValue) =>
             _values.TryGetValue(name, out string value) ? value.Split(',', StringSplitOptions.RemoveEmptyEntries) : defaultValue;
     }
