@@ -194,7 +194,7 @@ namespace Microsoft.Identity.Test.Unit
             // Arrange
             using (ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
             using (X509Certificate2 original = CreateCertificate(key))
-            using (var certificate = new X509Certificate2(original.RawData))
+            using (var certificate = X509CertificateLoader.LoadCertificate(original.RawData))
             {
                 var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, "aud");
 

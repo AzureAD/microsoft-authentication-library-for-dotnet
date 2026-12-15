@@ -92,7 +92,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
 
             // Re-import as PFX so the private key is persisted and usable across TFMs
             var pfx = ephemeral.Export(X509ContentType.Pfx, "");
-            return new X509Certificate2(
+            return X509CertificateLoader.LoadPkcs12(
                 pfx,
                 "",
                 X509KeyStorageFlags.Exportable | X509KeyStorageFlags.PersistKeySet);
@@ -395,7 +395,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
             {
                 // Create a cert WITH key, then strip the key by exporting only the public part
                 using var withKey = CreateSelfSignedWithKey("CN=" + guid, TimeSpan.FromDays(2));
-                using var pubOnly = new X509Certificate2(withKey.Export(X509ContentType.Cert)); // public-only
+                using var pubOnly = X509CertificateLoader.LoadCertificate(withKey.Export(X509ContentType.Cert)); // public-only
                 Assert.IsFalse(pubOnly.HasPrivateKey, "Test setup must produce a public-only cert.");
 
                 // Write should no-op from a usability standpoint (read won't return it)
@@ -908,7 +908,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
                 RSASignaturePadding.Pkcs1);
             // Create a cert without associating the private key (CopyWithPrivateKey not called)
             using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(14));
-            using var publicOnlyCert = new X509Certificate2(cert.Export(X509ContentType.Cert));
+            using var publicOnlyCert = X509CertificateLoader.LoadCertificate(cert.Export(X509ContentType.Cert));
 
             // Act — public-only RSA cert: GetRSAPrivateKey() returns null, GetRSAPublicKey() succeeds
             bool result = MtlsBindingCache.IsCertKeyOrphaned(publicOnlyCert, null);

@@ -291,7 +291,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.HttpTests
             // Arrange
             var factory = new SimpleHttpClientFactory();
             var firstCertificate = CertHelper.GetOrCreateTestCert();
-            using var secondCertificate = new X509Certificate2(firstCertificate.Export(X509ContentType.Cert));
+            using var secondCertificate = X509CertificateLoader.LoadCertificate(firstCertificate.Export(X509ContentType.Cert));
             Assert.AreEqual(firstCertificate.Thumbprint, secondCertificate.Thumbprint);
 
             // Act
@@ -350,7 +350,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.HttpTests
         {
             // Arrange
             var firstCertificate = CertHelper.GetOrCreateTestCert();
-            using var secondCertificate = new X509Certificate2(firstCertificate.Export(X509ContentType.Cert));
+            using var secondCertificate = X509CertificateLoader.LoadCertificate(firstCertificate.Export(X509ContentType.Cert));
             int creationCount = 0;
             var cache = new ConditionalWeakTable<X509Certificate2, Lazy<HttpClient>>();
             HttpClient CreateClient(X509Certificate2 cert)
