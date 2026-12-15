@@ -3,8 +3,7 @@
 
 param(
     [Parameter(Mandatory)][string] $OutputDirectory,
-    [Parameter(Mandatory)][string] $Version,
-    [switch] $WithoutSymCrypt
+    [Parameter(Mandatory)][string] $Version
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -14,7 +13,6 @@ New-Item -ItemType Directory "$output\feed", "$output\consumer", "$output\build"
 $project = Join-Path $root 'src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj'
 $arguments = @('pack', $project, '-c', 'Release', "--no-restore", '-p:INCLUDE_MOBILE_AND_LEGACY_TFM=',
     "-p:MicrosoftIdentityClientVersion=$Version", '-o', "$output\feed")
-if (-not $WithoutSymCrypt) { $arguments += "-p:MsalSymCryptValidationAssets=$root\artifacts\symcrypt" }
 & dotnet @arguments
 if ($LASTEXITCODE) { throw 'MSAL validation pack failed.' }
 $package = Get-Item "$output\feed\Microsoft.Identity.Client.$Version.nupkg"
@@ -22,7 +20,9 @@ $package = Get-Item "$output\feed\Microsoft.Identity.Client.$Version.nupkg"
     commit = (& git -C $root rev-parse HEAD); version = $Version; package = $package.Name
     workingTreeDirty = [bool](& git -C $root status --porcelain)
     sha256 = (Get-FileHash $package.FullName -Algorithm SHA256).Hash
-    nonshipping = $true; symCryptRelease = 'v103.13.0'; symCryptAssets = -not $WithoutSymCrypt
+    packageSizeBytes = $package.Length
+    sdk = (& dotnet --version)
+    runtime = (& dotnet --list-runtimes | Select-String 'Microsoft.NETCore.App 10\.0\.' | Select-Object -First 1).ToString().Trim()
 } | ConvertTo-Json | Set-Content "$output\package-evidence.json"
 Get-ChildItem (Join-Path $root 'tests\devapps\MlDsaValidation') -File |
     Where-Object { $_.Extension -in '.cs', '.csproj', '.props', '.manifest' } |

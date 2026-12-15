@@ -24,7 +24,7 @@ namespace Microsoft.Identity.Client.KeyAttestation.Attestation
         {
             try
             {
-                // Preserve MAA's existing dependency search; SymCrypt requests restricted flags.
+                // Preserve MAA's existing dependency search.
                 return WindowsNativeLibrary.Load(path, 0);
             }
             catch (Win32Exception error)

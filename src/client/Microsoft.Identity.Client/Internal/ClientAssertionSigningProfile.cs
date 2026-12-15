@@ -65,14 +65,18 @@ namespace Microsoft.Identity.Client.Internal
                     "The ML-DSA certificate is invalid: subject public-key AlgorithmIdentifier parameters must be absent. Obtain a correctly encoded ML-DSA certificate; do not remove its subject or public key.");
             }
 
-            const X509KeyUsageFlags allowed = X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation |
-                X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign;
+            const X509KeyUsageFlags assertionSigningUsages =
+                X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation;
+            const X509KeyUsageFlags allowed =
+                assertionSigningUsages | X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign;
             foreach (X509Extension extension in certificate.Extensions)
             {
                 if (extension is X509KeyUsageExtension usage &&
-                    ((usage.KeyUsages & allowed) == 0 || (usage.KeyUsages & ~allowed) != 0))
+                    ((usage.KeyUsages & assertionSigningUsages) == 0 || (usage.KeyUsages & ~allowed) != 0))
                 {
-                    throw new MsalClientException(MsalError.InvalidClientAssertion, "Obtain an ML-DSA certificate with signature-only key usage.");
+                    throw new MsalClientException(
+                        MsalError.InvalidClientAssertion,
+                        "The ML-DSA certificate key usage does not permit client assertion signing.");
                 }
             }
 

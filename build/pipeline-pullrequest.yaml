@@ -4,8 +4,8 @@ trigger: none
 parameters:
 - name: mldsaE2ECredentialSource
   type: string
-  default: store
-  values: [store, secureFile]
+  default: keyVault
+  values: [keyVault, store, secureFile]
 
 pr:
   autoCancel: false
