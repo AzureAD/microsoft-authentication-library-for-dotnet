@@ -146,13 +146,9 @@ namespace Microsoft.Identity.Client
         {
             Validate();
             CommonParameters.ApiId = CalculateApiEventId();
-            if (CommonParameters.IdJagAudience is not null &&
-                (!ServiceBundle.Config.IsConfidentialClient ||
-                 (CommonParameters.ApiId != ApiEvent.ApiIds.AcquireTokenByAuthorizationCode &&
-                  CommonParameters.ApiId != ApiEvent.ApiIds.AcquireTokenOnBehalfOf &&
-                  CommonParameters.ApiId != ApiEvent.ApiIds.AcquireTokenSilent)))
+            if (CommonParameters.IdJagAudience is not null && !ServiceBundle.Config.IsConfidentialClient)
             {
-                throw new InvalidOperationException("ID-JAG requires confidential-client authorization code, OBO, or silent acquisition.");
+                throw new InvalidOperationException("ID-JAG requires confidential-client token acquisition.");
             }
 
             CommonParameters.CorrelationId = CommonParameters.UseCorrelationIdFromUser ? CommonParameters.UserProvidedCorrelationId : Guid.NewGuid();

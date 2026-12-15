@@ -392,6 +392,10 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             Assert.Throws<ArgumentException>(() => app.AcquireTokenByAuthorizationCode(s_scopes, "code").WithIdJag(audience));
             Assert.Throws<ArgumentException>(() => app.AcquireTokenOnBehalfOf(s_scopes, new UserAssertion("assertion")).WithIdJag(audience));
             Assert.Throws<ArgumentException>(() => app.AcquireTokenSilent(s_scopes, (IAccount)null).WithIdJag(audience));
+            Assert.Throws<ArgumentException>(() => ((IByUsernameAndPassword)app)
+                .AcquireTokenByUsernamePassword(s_scopes, "user@example.test", Guid.NewGuid().ToString("N")).WithIdJag(audience));
+            Assert.Throws<ArgumentException>(() => ((IByUserFederatedIdentityCredential)app)
+                .AcquireTokenByUserFederatedIdentityCredential(s_scopes, "user@example.test", "test-assertion").WithIdJag(audience));
         }
 
         [TestMethod]
@@ -424,15 +428,16 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         [TestMethod]
-        public async Task UnsupportedClientsAndGrantsAreRejectedAsync()
+        public async Task PublicClientsAreRejectedAndInputValidationIsPreservedAsync()
         {
             // Arrange
             using var httpManager = new MockHttpManager();
             var app = BuildApp(httpManager);
 
             // Act / Assert
-            await Assert.ThrowsAsync<InvalidOperationException>(() => ((ILongRunningWebApi)app)
+            var missingSession = await Assert.ThrowsAsync<MsalClientException>(() => ((ILongRunningWebApi)app)
                 .AcquireTokenInLongRunningProcess(s_scopes, "session-key").WithIdJag(Audience).ExecuteAsync()).ConfigureAwait(false);
+            Assert.AreEqual(MsalError.OboCacheKeyNotInCacheError, missingSession.ErrorCode);
             var publicApp = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithExperimentalFeatures().WithHttpManager(httpManager).Build();
             await Assert.ThrowsAsync<InvalidOperationException>(() => publicApp.AcquireTokenSilent(s_scopes, (IAccount)null)
@@ -443,6 +448,111 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             var error = Assert.Throws<MsalClientException>(() => nonExperimental
                 .AcquireTokenByAuthorizationCode(s_scopes, "code").WithIdJag(Audience));
             Assert.AreEqual(MsalError.ExperimentalFeature, error.ErrorCode);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void ConfidentialTestGrantsRequireOptInAndValidResource(bool userFic)
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            var nonExperimental = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithClientSecret(TestConstants.ClientSecret).Build();
+            string credential = Guid.NewGuid().ToString("N");
+            Action<IConfidentialClientApplication, string> configure = (client, resource) =>
+            {
+                if (userFic)
+                {
+                    ((IByUserFederatedIdentityCredential)client)
+                        .AcquireTokenByUserFederatedIdentityCredential(s_scopes, "user@example.test", credential).WithIdJag(Audience, resource);
+                }
+                else
+                {
+                    ((IByUsernameAndPassword)client)
+                        .AcquireTokenByUsernamePassword(s_scopes, "user@example.test", credential).WithIdJag(Audience, resource);
+                }
+            };
+
+            Assert.Throws<ArgumentException>(() => configure(app, " "));
+            var error = Assert.Throws<MsalClientException>(() => configure(nonExperimental, Resource));
+            Assert.AreEqual(MsalError.ExperimentalFeature, error.ErrorCode);
+        }
+
+        [TestMethod]
+        public async Task LongRunningOboUsesIdJagSessionCacheAsync()
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            string sessionKey = Guid.NewGuid().ToString("N");
+            AddTokenResponse(httpManager, CreateResponse("long-running-ordinary", Guid.NewGuid().ToString("N")),
+                new Dictionary<string, string> { ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer" }, idJag: false);
+            await ((ILongRunningWebApi)app).InitiateLongRunningProcessInWebApi(s_scopes, "user-assertion", ref sessionKey)
+                .ExecuteAsync().ConfigureAwait(false);
+            AddTokenResponse(httpManager, CreateResponse("long-running-grant", Guid.NewGuid().ToString("N")),
+                new Dictionary<string, string>
+                {
+                    ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                    ["assertion"] = "user-assertion",
+                    ["requested_token_use"] = "on_behalf_of"
+                }, resource: Resource);
+
+            var result = await ((ILongRunningWebApi)app)
+                .InitiateLongRunningProcessInWebApi(s_scopes, "user-assertion", ref sessionKey)
+                .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+            var cached = await ((ILongRunningWebApi)app).AcquireTokenInLongRunningProcess(s_scopes, sessionKey)
+                .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+
+            Assert.AreEqual("long-running-grant", result.AccessToken);
+            Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(result.AccessToken, cached.AccessToken);
+            Assert.AreEqual(TelemetryTokenTypeConstants.IdJag, cached.AuthenticationResultMetadata.TelemetryTokenType);
+            var ordinary = await ((ILongRunningWebApi)app).AcquireTokenInLongRunningProcess(s_scopes, sessionKey)
+                .ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual("long-running-ordinary", ordinary.AccessToken);
+            Assert.HasCount(2, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens(sessionKey));
+            await app.StopLongRunningProcessInWebApiAsync(sessionKey).ConfigureAwait(false);
+            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllAccessTokens(sessionKey));
+            Assert.IsEmpty(app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens(sessionKey));
+        }
+
+        [TestMethod]
+        [DataRow("password")]
+        [DataRow("user_fic")]
+        [DataRow("user_fic_oid")]
+        public async Task ConfidentialTestGrantsIssueAndCacheIdJagAsync(string grant)
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            string credential = Guid.NewGuid().ToString("N");
+            Guid userObjectId = Guid.NewGuid();
+            var expected = new Dictionary<string, string>
+            {
+                ["grant_type"] = grant == "password" ? "password" : "user_fic"
+            };
+            expected[grant == "password" ? "password" : "user_federated_identity_credential"] = credential;
+            expected[grant == "user_fic_oid" ? "user_id" : "username"] = grant == "user_fic_oid" ? userObjectId.ToString() : "user@example.test";
+            AddTokenResponse(httpManager, CreateResponse("test-grant", Guid.NewGuid().ToString("N")), expected, resource: Resource);
+
+            AuthenticationResult result;
+            if (grant == "password")
+            {
+                result = await ((IByUsernameAndPassword)app).AcquireTokenByUsernamePassword(s_scopes, "user@example.test", credential)
+                    .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                var request = grant == "user_fic_oid"
+                    ? ((IByUserFederatedIdentityCredential)app).AcquireTokenByUserFederatedIdentityCredential(s_scopes, userObjectId, credential)
+                    : ((IByUserFederatedIdentityCredential)app).AcquireTokenByUserFederatedIdentityCredential(s_scopes, "user@example.test", credential);
+                result = await request.WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+            }
+
+            Assert.AreEqual("test-grant", result.AccessToken);
+            Assert.AreEqual(TelemetryTokenTypeConstants.IdJag, result.AuthenticationResultMetadata.TelemetryTokenType);
+            var cached = await app.AcquireTokenSilent(s_scopes, result.Account).WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(result.AccessToken, cached.AccessToken);
         }
 
         [TestMethod]
@@ -1049,13 +1159,20 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
         [TestMethod]
         [TestCategory("IdJagFunctional")]
-        [DataRow(false)]
-        [DataRow(true)]
-        public async Task CachedGrantsAreReusedWithoutMatchingOrdinaryTokensAsync(bool useObo)
+        [DataRow(false, false)]
+        [DataRow(true, false)]
+        [DataRow(false, true)]
+        [DataRow(true, true)]
+        public async Task CachedGrantsAreReusedWithoutMatchingOrdinaryTokensAsync(bool useObo, bool sharedCache)
         {
             // Arrange
             using var httpManager = new MockHttpManager();
             IConfidentialClientApplication app = BuildApp(httpManager);
+            if (sharedCache)
+            {
+                app.UserTokenCache.SetCacheOptions(CacheOptions.EnableSharedCacheOptions);
+                ((ConfidentialClientApplication)app).UserTokenCacheInternal.Accessor.Clear();
+            }
             var assertion = new UserAssertion("validated-incoming-access-token");
             AddTokenResponse(httpManager, CreateResponse("ordinary-at", "initial-rt", 3600),
                 new Dictionary<string, string>
@@ -1084,6 +1201,16 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
             Assert.AreEqual("cached-grant", cached.AccessToken);
             Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+            var accessor = (Microsoft.Identity.Client.PlatformsCommon.Shared.InMemoryPartitionedUserTokenCacheAccessor)
+                ((ConfidentialClientApplication)app).UserTokenCacheInternal.Accessor;
+            Assert.AreEqual(1, accessor.AccessTokenCacheDictionary.Sum(partition => partition.Value.Count),
+                "ID-JAG entries must not populate ordinary access-token partitions.");
+            Assert.AreEqual(1, accessor.IdJagAccessTokenCacheDictionary.Sum(partition => partition.Value.Count));
+            string partitionKey = useObo ? assertion.AssertionHash : session.Account.HomeAccountId.Identifier;
+            Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: false));
+            Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: true));
+            Assert.HasCount(2, accessor.GetAllAccessTokens(partitionKey));
+            Assert.HasCount(2, accessor.GetAllAccessTokens());
             var ordinary = useObo
                 ? await app.AcquireTokenOnBehalfOf(s_scopes, assertion).ExecuteAsync().ConfigureAwait(false)
                 : await app.AcquireTokenSilent(s_scopes, session.Account).ExecuteAsync().ConfigureAwait(false);
@@ -1123,6 +1250,79 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 : await app.AcquireTokenSilent(s_scopes, session.Account).WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
             Assert.AreEqual("replacement-grant", retainedGrant.AccessToken);
             Assert.AreEqual(TokenSource.Cache, retainedGrant.AuthenticationResultMetadata.TokenSource);
+            if (sharedCache)
+            {
+                accessor.Clear();
+                Assert.IsEmpty(accessor.GetAllAccessTokens());
+                Assert.AreEqual(0, accessor.EntryCount);
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("IdJagFunctional")]
+        public async Task IdJagPartitionsPreservePersistenceSnapshotsAndRemovalAsync()
+        {
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            var externalKeys = new List<string>();
+            app.UserTokenCache.SetAfterAccess(args =>
+            {
+                if (args.HasStateChanged)
+                {
+                    externalKeys.Add(args.SuggestedCacheKey);
+                }
+            });
+            AddTokenResponse(httpManager, CreateResponse("ordinary-at", Guid.NewGuid().ToString("N")),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" }, idJag: false);
+            var ordinary = await app.AcquireTokenByAuthorizationCode(s_scopes, "ordinary-code").ExecuteAsync().ConfigureAwait(false);
+            AddTokenResponse(httpManager, CreateResponse("id-jag", null),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" }, resource: Resource);
+            await app.AcquireTokenByAuthorizationCode(s_scopes, "grant-code")
+                .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+            Assert.HasCount(2, externalKeys);
+            Assert.IsTrue(externalKeys.All(key => key == ordinary.Account.HomeAccountId.Identifier));
+
+            byte[] serialized = ((ITokenCacheSerializer)app.UserTokenCache).SerializeMsalV3();
+            var snapshot = ((ITokenCacheSnapshotProvider)app.UserTokenCache).CreateSnapshot();
+            foreach (bool useSnapshot in new[] { false, true })
+            {
+                var restored = BuildApp(httpManager);
+                if (useSnapshot)
+                {
+                    ((ITokenCacheSnapshotProvider)restored.UserTokenCache).RestoreSnapshot(snapshot);
+                }
+                else
+                {
+                    ((ITokenCacheSerializer)restored.UserTokenCache).DeserializeMsalV3(serialized, shouldClearExistingCache: true);
+                }
+                var accessor = (Microsoft.Identity.Client.PlatformsCommon.Shared.InMemoryPartitionedUserTokenCacheAccessor)
+                    restored.UserTokenCacheInternal.Accessor;
+                string partitionKey = ordinary.Account.HomeAccountId.Identifier;
+                Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: false));
+                Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: true));
+                Assert.HasCount(1, accessor.GetAllRefreshTokens(partitionKey));
+                Assert.AreEqual(2, accessor.EntryCount);
+                var cached = await restored.AcquireTokenSilent(s_scopes, ordinary.Account)
+                    .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+                Assert.AreEqual("id-jag", cached.AccessToken);
+                Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+                await restored.RemoveAsync(ordinary.Account).ConfigureAwait(false);
+                Assert.IsEmpty(accessor.GetAllAccessTokens());
+                Assert.IsEmpty(accessor.GetAllRefreshTokens());
+                Assert.AreEqual(0, accessor.EntryCount);
+
+                ((ITokenCacheSnapshotProvider)restored.UserTokenCache).RestoreSnapshot(snapshot);
+                accessor.DeleteAccessToken(accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: false).Single());
+                foreach (var refreshToken in accessor.GetAllRefreshTokens())
+                {
+                    accessor.DeleteRefreshToken(refreshToken);
+                }
+                Assert.IsTrue(accessor.HasAccessOrRefreshTokens());
+                accessor.Clear();
+                Assert.IsFalse(accessor.HasAccessOrRefreshTokens());
+                Assert.IsEmpty(accessor.GetAllAccessTokens());
+                Assert.AreEqual(0, accessor.EntryCount);
+            }
         }
 
         [TestMethod]

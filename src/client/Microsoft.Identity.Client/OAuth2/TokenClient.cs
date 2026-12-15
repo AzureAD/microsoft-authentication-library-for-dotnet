@@ -186,6 +186,7 @@ namespace Microsoft.Identity.Client.OAuth2
 
             if (_requestParams.IsIdJagRequest)
             {
+                _oAuth2Client.AddBodyParameter(OAuth2Parameter.Scope, scopes);
                 _oAuth2Client.AddBodyParameter(OAuth2Parameter.RequestedTokenType, Constants.IdJagTokenType);
                 _oAuth2Client.AddBodyParameter(OAuth2Parameter.IdJagScope, _requestParams.Scope.AsSingleString());
                 _oAuth2Client.AddBodyParameter(OAuth2Parameter.IdJagResource, _requestParams.IdJagResource);

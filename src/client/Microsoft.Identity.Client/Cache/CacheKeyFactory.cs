@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Identity.Client.Cache.Items;
+using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.Internal.Requests;
 using Microsoft.Identity.Client.TelemetryCore.Internal.Events;
 using Microsoft.Identity.Client.Utils;
@@ -20,6 +21,11 @@ namespace Microsoft.Identity.Client.Cache
     /// </summary>
     internal static class CacheKeyFactory
     {
+        public static bool UsesIdJagAccessTokenPartition(IDictionary<string, string> cacheKeyComponents)
+        {
+            return cacheKeyComponents is not null && cacheKeyComponents.ContainsKey(Constants.IdJagAudienceCacheKey);
+        }
+
         public static string GetKeyFromRequest(AuthenticationRequestParameters requestParameters)
         {
             if (GetOboOrAppKey(requestParameters, out string key))
