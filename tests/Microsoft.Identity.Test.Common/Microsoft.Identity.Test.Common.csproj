@@ -27,4 +27,9 @@
     <ProjectReference Include="..\..\src\client\Microsoft.Identity.Lab.Api\Microsoft.Identity.Lab.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Reference implementation from the msal-agent-long-running-obo skill, compiled here so unit and integration tests exercise the published file. -->
+    <Compile Include="..\..\.github\skills\msal-agent-long-running-obo\AgentLongRunningOboClient.cs" Link="AgentIdentity\AgentLongRunningOboClient.cs" />
+  </ItemGroup>
+
 </Project>

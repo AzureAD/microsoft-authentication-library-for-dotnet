@@ -144,12 +144,13 @@ Copilot will automatically reference and describe:
 - `@msal-auth-code-flow` - Authorization Code Flow
 - `@msal-client-credentials` - Client Credentials Flow
 - `@msal-obo-flow` - On-Behalf-Of Flow
+- `@msal-agent-long-running-obo` - Long-running On-Behalf-Of Flow for agent identities
 
 ---
 
 ## 📚 Available Skills Overview
 
-This repository contains **one repository-wide review skill plus six authentication and domain skills**:
+This repository contains **one repository-wide review skill plus seven authentication and domain skills**:
 
 | Skill | Purpose | Best For |
 |-------|---------|----------|
@@ -160,6 +161,7 @@ This repository contains **one repository-wide review skill plus six authenticat
 | **@msal-auth-code-flow** | Authorization Code Flow for web apps | User sign-in with server-side backend |
 | **@msal-client-credentials** | Client Credentials Flow for daemons | Service-to-service, no user context |
 | **@msal-obo-flow** | On-Behalf-Of Flow for multi-tier APIs | Propagating user identity through API chain |
+| **@msal-agent-long-running-obo** | Long-running On-Behalf-Of Flow for agent identities, with the blueprint as the credential | Agent work for users that outlasts the user token |
 
 ---
 

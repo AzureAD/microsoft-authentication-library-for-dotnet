@@ -19,13 +19,14 @@ GitHub Copilot Agent Skills are specialized knowledge modules that help Copilot 
 
 ### 1. Confidential Client Authentication
 
-Three individual skills for confidential client authentication patterns in MSAL.NET, with reusable credential setup patterns in `msal-shared/`.
+Four individual skills for confidential client authentication patterns in MSAL.NET, with reusable credential setup patterns in `msal-shared/`.
 
 #### Authentication Flows
 
 - **[Authorization Code Flow](msal-auth-code-flow/SKILL.md)** - Web applications with user sign-in
 - **[On-Behalf-Of (OBO) Flow](msal-obo-flow/SKILL.md)** - Multi-tier services acting on behalf of users  
 - **[Client Credentials Flow](msal-client-credentials/SKILL.md)** - Service-to-service daemon applications
+- **[Agent Identity Long-Running OBO](msal-agent-long-running-obo/SKILL.md)** - Agent identities working on behalf of users after the user token expires
 
 #### Shared Resources (DRY Principle)
 
@@ -63,6 +64,7 @@ For each flow, agents can help with:
 - **Web Application with User Sign-In** → Authorization Code Flow
 - **Multi-Tier Service (API calling another API)** → On-Behalf-Of Flow
 - **Daemon/Background Service** → Client Credentials Flow
+- **Agent identity doing long-running work for a user** → Agent Identity Long-Running OBO
 
 ---
 
@@ -148,6 +150,7 @@ Specialized skills for mTLS PoP authentication with Managed Identity and Confide
 | Web app with user sign-in | [Authorization Code Flow](msal-auth-code-flow/SKILL.md) |
 | API acting on behalf of user | [On-Behalf-Of Flow](msal-obo-flow/SKILL.md) |
 | Daemon/background service | [Client Credentials Flow](msal-client-credentials/SKILL.md) |
+| Agent identity working for a user after the user token expires | [Agent Identity Long-Running OBO](msal-agent-long-running-obo/SKILL.md) |
 | Direct mTLS PoP token (MSI/SNI) | [Vanilla mTLS PoP](msal-mtls-pop-vanilla/SKILL.md) |
 | FIC token exchange with mTLS PoP | [FIC Two-Leg mTLS PoP](msal-mtls-pop-fic-two-leg/SKILL.md) |
 
