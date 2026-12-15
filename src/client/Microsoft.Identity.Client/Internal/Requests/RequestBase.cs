@@ -509,7 +509,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
             AuthenticationRequestParameters.RequestContext.Logger.Info("Saving token response to cache..");
 
-            var tuple = await CacheManager.SaveTokenResponseAsync(msalTokenResponse).ConfigureAwait(false);
+            var tuple = await SaveTokenResponseAsync(msalTokenResponse).ConfigureAwait(false);
             var atItem = tuple.Item1;
             var idtItem = tuple.Item2;
             Account account = tuple.Item3;
@@ -548,6 +548,14 @@ namespace Microsoft.Identity.Client.Internal.Requests
         protected virtual void ValidateAccountIdentifiers(ClientInfo fromServer)
         {
             //No Op
+        }
+
+        /// <summary>
+        /// Saves a token response. By default, writes it to the token cache used by the request.
+        /// </summary>
+        protected virtual Task<Tuple<MsalAccessTokenCacheItem, MsalIdTokenCacheItem, Account>> SaveTokenResponseAsync(MsalTokenResponse msalTokenResponse)
+        {
+            return CacheManager.SaveTokenResponseAsync(msalTokenResponse);
         }
 
         protected Task ResolveAuthorityAsync()

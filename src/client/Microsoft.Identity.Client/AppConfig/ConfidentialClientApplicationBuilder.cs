@@ -474,6 +474,23 @@ namespace Microsoft.Identity.Client
             return this;           
         }       
 
+        /// <summary>
+        /// Experimental. Caches tokens acquired with <see cref="IConfidentialClientApplication.AcquireTokenForClient(IEnumerable{string})"/>
+        /// in an app token store instead of the app token cache. See <see cref="AppTokenStoreOptions"/>.
+        /// Requires <c>WithExperimentalFeatures()</c>.
+        /// </summary>
+        /// <param name="options">Options for the store.</param>
+        /// <returns>The builder to chain the .With methods.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="options"/> is <c>null</c>.</exception>
+        /// <exception cref="MsalClientException">At build time, when experimental features are not enabled
+        /// (<see cref="MsalError.ExperimentalFeature"/>), or when combined with <see cref="CacheOptions.UseSharedCache"/> or
+        /// <see cref="CacheOptions.DisableInternalCacheOptions"/> (<see cref="MsalError.AppTokenStoreIncompatibleConfiguration"/>).</exception>
+        public ConfidentialClientApplicationBuilder WithAppTokenStore(AppTokenStoreOptions options)
+        {
+            Config.AppTokenStoreOptions = options ?? throw new ArgumentNullException(nameof(options));
+            return this;
+        }
+
         internal ConfidentialClientApplicationBuilder WithAppTokenCacheInternalForTest(ITokenCacheInternal tokenCacheInternal)
         {
             Config.AppTokenCacheInternalForTest = tokenCacheInternal;
@@ -496,6 +513,18 @@ namespace Microsoft.Identity.Client
             }
 
             ValidateAndUpdateRegion();
+
+            if (Config.AppTokenStoreOptions is not null)
+            {
+                ValidateUseOfExperimentalFeature(nameof(WithAppTokenStore));
+
+                if (Config.AccessorOptions?.UseSharedCache == true || CacheOptions.IsDisabledFor(Config.AccessorOptions))
+                {
+                    throw new MsalClientException(
+                        MsalError.AppTokenStoreIncompatibleConfiguration,
+                        MsalErrorMessage.AppTokenStoreWithCacheOptions);
+                }
+            }
 
             // SendCertificateOverMtls is only supported with certificate-based credentials
             // (both static WithCertificate(X509Certificate2, ...) and dynamic WithCertificate(Func<...>, ...)).

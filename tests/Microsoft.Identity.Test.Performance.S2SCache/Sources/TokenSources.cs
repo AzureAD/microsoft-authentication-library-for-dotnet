@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Test.Performance.S2SCache.Harness;
@@ -44,6 +45,14 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
         /// <summary>Identity.Web's distributed adapter with an in-process fake L2 and its real MemoryCache L1.</summary>
         IdentityWebL1L2,
 #endif
+
+#if MSAL_APP_TOKEN_STORE
+        /// <summary>MSAL's experimental app token store (WithAppTokenStore), in memory only.</summary>
+        MsalAppTokenStore,
+
+        /// <summary>MSAL's experimental app token store with the in-process fake L2 as its distributed store.</summary>
+        MsalAppTokenStoreL2,
+#endif
     }
 
     internal interface ITokenSource : IDisposable
@@ -68,16 +77,30 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
             FakeEsts ests,
             double l2LatencyMs = 0,
             FakeDistributedCache sharedL2 = null) => mode switch
-        {
-            CacheMode.MsalInMemory => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), l1: null),
-            CacheMode.MsalSnapshotsOn => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: true)),
-            CacheMode.MsalSnapshotsOff => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: false)),
-            CacheMode.ExternalCache => new ExternalCacheTokenSource(CreateApp(ests, disableInternalCache: true)),
+            {
+                CacheMode.MsalInMemory => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), l1: null),
+                CacheMode.MsalSnapshotsOn => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: true)),
+                CacheMode.MsalSnapshotsOff => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: false)),
+                CacheMode.ExternalCache => new ExternalCacheTokenSource(CreateApp(ests, disableInternalCache: true)),
 #if USE_IDENTITY_WEB
             CacheMode.IdentityWebL1L2 => CreateIdentityWebSource(ests, l2LatencyMs, sharedL2),
 #endif
-            _ => throw new ArgumentOutOfRangeException(nameof(mode)),
-        };
+#if MSAL_APP_TOKEN_STORE
+                CacheMode.MsalAppTokenStore => new AppTokenStoreTokenSource(ests, l2: null),
+                CacheMode.MsalAppTokenStoreL2 => new AppTokenStoreTokenSource(ests, sharedL2 ?? new FakeDistributedCache(TimeSpan.FromMilliseconds(l2LatencyMs))),
+#endif
+                _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+            };
+
+        /// <summary>Whether instances of this mode can share a distributed cache.</summary>
+        public static bool HasL2(CacheMode mode) =>
+#if USE_IDENTITY_WEB
+            mode == CacheMode.IdentityWebL1L2 ||
+#endif
+#if MSAL_APP_TOKEN_STORE
+            mode == CacheMode.MsalAppTokenStoreL2 ||
+#endif
+            false;
 
 #if USE_IDENTITY_WEB
         private static ITokenSource CreateIdentityWebSource(FakeEsts ests, double l2LatencyMs, FakeDistributedCache sharedL2)
@@ -88,6 +111,11 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
 #endif
 
         private static IConfidentialClientApplication CreateApp(FakeEsts ests, bool disableInternalCache)
+        {
+            return CreateBuilder(ests, disableInternalCache).Build();
+        }
+
+        internal static ConfidentialClientApplicationBuilder CreateBuilder(FakeEsts ests, bool disableInternalCache)
         {
             var builder = ConfidentialClientApplicationBuilder.Create(BenchConstants.FakeClientId)
                 .WithAuthority(BenchConstants.AuthorityHost + BenchConstants.HomeTenant)
@@ -101,7 +129,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
                 builder = builder.WithCacheOptions(CacheOptions.DisableInternalCacheOptions);
             }
 
-            return builder.Build();
+            return builder;
         }
     }
 
@@ -263,6 +291,68 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
         }
     }
 
+#if MSAL_APP_TOKEN_STORE
+    /// <summary>MSAL's experimental app token store, optionally with the fake L2 as its distributed store.</summary>
+    internal sealed class AppTokenStoreTokenSource : ITokenSource
+    {
+        // Large enough to hold as many tokens as the other modes' entry limit (BenchConstants.CacheSizeLimit).
+        private const long SizeLimitInBytes = BenchConstants.CacheSizeLimit * 8L * 1024;
+
+        private readonly IConfidentialClientApplication _app;
+        private readonly FakeDistributedCache _l2;
+
+        public AppTokenStoreTokenSource(FakeEsts ests, FakeDistributedCache l2)
+        {
+            _l2 = l2;
+            var options = new AppTokenStoreOptions
+            {
+                SizeLimitInBytes = SizeLimitInBytes,
+                DistributedStore = l2 is null ? null : new DistributedCacheAppTokenStore(l2),
+            };
+            _app = TokenSourceFactory.CreateBuilder(ests, disableInternalCache: false)
+                .WithExperimentalFeatures()
+                .WithAppTokenStore(options)
+                .Build();
+        }
+
+        public int CacheEntries => -1;
+        public long L2Reads => _l2?.Reads ?? 0;
+        public long L2Writes => _l2?.Writes ?? 0;
+        public long L2Refreshes => _l2?.Refreshes ?? 0;
+        public long L2StoredBytes => _l2?.StoredBytes ?? 0;
+
+        public async ValueTask<string> GetTokenAsync(string tenant, int audience, CancellationToken cancellationToken)
+        {
+            var builder = _app.AcquireTokenForClient(Audiences.Scopes[audience]);
+            if (tenant != null)
+            {
+                builder = builder.WithTenantId(tenant);
+            }
+
+            AuthenticationResult result = await builder.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+            return result.AccessToken;
+        }
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class DistributedCacheAppTokenStore : IAppTokenDistributedStore
+        {
+            private readonly IDistributedCache _cache;
+
+            public DistributedCacheAppTokenStore(IDistributedCache cache)
+            {
+                _cache = cache;
+            }
+
+            public Task<byte[]> GetAsync(string key, CancellationToken cancellationToken) => _cache.GetAsync(key, cancellationToken);
+
+            public Task SetAsync(string key, byte[] value, DateTimeOffset absoluteExpiration, CancellationToken cancellationToken) =>
+                _cache.SetAsync(key, value, new DistributedCacheEntryOptions { AbsoluteExpiration = absoluteExpiration }, cancellationToken);
+        }
+    }
+#endif
     /// <summary>
     /// Token cache outside MSAL: one MemoryCache entry per (tenant, audience), served until half of the token lifetime has
     /// elapsed; concurrent misses for the same key share one MSAL call. MSAL's internal cache is disabled.

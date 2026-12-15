@@ -17,8 +17,8 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Scenarios
     /// </summary>
     internal static class S2SScenarios
     {
-#if USE_IDENTITY_WEB
-        public static readonly string[] All = { "warm", "mixed", "race", "same-key", "l2", "fleet", "memory", "cold" };
+#if USE_IDENTITY_WEB || MSAL_APP_TOKEN_STORE
+        public static readonly string[] All = { "warm", "mixed", "race", "same-key", "l2", "fleet", "fleet-steady", "memory", "cold" };
 #else
         public static readonly string[] All = { "warm", "mixed", "race", "same-key", "l2", "memory", "cold" };
 #endif
@@ -34,8 +34,9 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Scenarios
             "race" => RaceAsync(context),
             "same-key" => SameKeyAsync(context),
             "l2" => L2Async(context),
-#if USE_IDENTITY_WEB
+#if USE_IDENTITY_WEB || MSAL_APP_TOKEN_STORE
             "fleet" => FleetRefreshAsync(context),
+            "fleet-steady" => FleetSteadyAsync(context),
 #endif
             "memory" => MemoryAsync(context),
             _ => throw new ArgumentException($"Unknown scenario '{scenario}'. Known: {string.Join(", ", All)}."),
@@ -355,118 +356,186 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Scenarios
             }
         }
 
-#if USE_IDENTITY_WEB
-            private static async Task FleetRefreshAsync(ScenarioContext context)
+#if USE_IDENTITY_WEB || MSAL_APP_TOKEN_STORE
+        private static async Task FleetRefreshAsync(ScenarioContext context)
+        {
+            if (!TokenSourceFactory.HasL2(context.Mode))
             {
-                int instanceCount = context.Options.GetInt("instances", context.Smoke ? 3 : 20);
-                int refreshInSeconds = context.Options.GetInt("refresh-in-seconds", context.Smoke ? 5 : 60);
-                int refreshWaitSeconds = context.Options.GetInt(
-                    "refresh-wait-seconds",
-                    context.Smoke ? 2 : refreshInSeconds + 302);
-                int expiresInSeconds = Math.Max(refreshInSeconds + 300, 600);
-                const string tenant = "00000000-0000-4000-8000-00000000f1ee";
-                string expected = FakeTokens.Signature(tenant, 0);
-
-                using var ests = new FakeEsts(TimeSpan.Zero, expiresInSeconds, refreshInSeconds);
-                using var sharedL2 = new FakeDistributedCache(TimeSpan.Zero);
-                ITokenSource[] instances = Enumerable.Range(0, instanceCount)
-                    .Select(_ => context.CreateSource(ests, sharedL2: sharedL2))
-                    .ToArray();
-                try
-                {
-                    for (int i = 0; i < instances.Length; i++)
-                    {
-                        string token = await instances[i].GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
-                        if (!FakeTokens.Matches(token, expected))
-                        {
-                            throw new InvalidOperationException("Fleet warm-up returned a token for the wrong key.");
-                        }
-                    }
-
-                    await Task.Delay(TimeSpan.FromSeconds(refreshWaitSeconds)).ConfigureAwait(false);
-                    var measurement = Measurement.Start(ests, instances[0]);
-                    long callsBeforeRefresh = ests.TokenCalls;
-                    var burstTimer = Stopwatch.StartNew();
-                    LoadResult load = await SynchronizedFleetBurstAsync(instances, tenant, expected).ConfigureAwait(false);
-                    if (!context.Smoke)
-                    {
-                        var refreshTimer = Stopwatch.StartNew();
-                        while (ests.TokenCalls < callsBeforeRefresh + instanceCount && refreshTimer.Elapsed < TimeSpan.FromSeconds(15))
-                        {
-                            await Task.Delay(20).ConfigureAwait(false);
-                        }
-
-                        await Task.Delay(200).ConfigureAwait(false);
-                    }
-
-                    load.Elapsed = burstTimer.Elapsed;
-                    PhaseResult result = measurement.Complete(
-                        context, "fleet", $"{instanceCount} instances, refresh_in {refreshInSeconds} s, wait {refreshWaitSeconds} s", instanceCount, load, instances[0]);
-                    result.Tenants = 1;
-                    result.Refetches = result.EstsCalls;
-                    result.RequestsPerRefetch = result.EstsCalls > 0 ? result.Requests / (double)result.EstsCalls : null;
-                    context.Emit(result);
-                }
-                finally
-                {
-                    foreach (ITokenSource instance in instances)
-                    {
-                        instance.Dispose();
-                    }
-                }
+                context.Log("fleet skipped: this mode has no distributed cache.");
+                return;
             }
 
-            private static async Task<LoadResult> SynchronizedFleetBurstAsync(ITokenSource[] instances, string tenant, string expected)
+            int instanceCount = context.Options.GetInt("instances", context.Smoke ? 3 : 20);
+            int refreshInSeconds = context.Options.GetInt("refresh-in-seconds", context.Smoke ? 5 : 60);
+            int refreshWaitSeconds = context.Options.GetInt(
+                "refresh-wait-seconds",
+                context.Smoke ? 2 : refreshInSeconds + 302);
+            int expiresInSeconds = Math.Max(refreshInSeconds + 300, 600);
+            const string tenant = "00000000-0000-4000-8000-00000000f1ee";
+            string expected = FakeTokens.Signature(tenant, 0);
+
+            using var ests = new FakeEsts(TimeSpan.Zero, expiresInSeconds, refreshInSeconds);
+            using var sharedL2 = new FakeDistributedCache(TimeSpan.Zero);
+            ITokenSource[] instances = Enumerable.Range(0, instanceCount)
+                .Select(_ => context.CreateSource(ests, sharedL2: sharedL2))
+                .ToArray();
+            try
             {
-                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                var outcomes = new Task<BurstOutcome>[instances.Length];
                 for (int i = 0; i < instances.Length; i++)
                 {
-                    int instance = i;
-                    outcomes[i] = ExecuteAsync(instance);
-                }
-
-                var elapsed = Stopwatch.StartNew();
-                gate.SetResult();
-                BurstOutcome[] results = await Task.WhenAll(outcomes).ConfigureAwait(false);
-                var load = new LoadResult { ByCategory = new[] { new LatencyHistogram() }, Elapsed = elapsed.Elapsed };
-                foreach (BurstOutcome outcome in results)
-                {
-                    if (outcome.Error is not null)
+                    string token = await instances[i].GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
+                    if (!FakeTokens.Matches(token, expected))
                     {
-                        load.Errors++;
-                        load.FirstError ??= outcome.Error;
-                    }
-                    else if (outcome.Category == LoadGenerator.WrongToken)
-                    {
-                        load.WrongTokens++;
-                    }
-                    else
-                    {
-                        load.All.Record(outcome.ElapsedNanoseconds);
-                        load.ByCategory[0].Record(outcome.ElapsedNanoseconds);
+                        throw new InvalidOperationException("Fleet warm-up returned a token for the wrong key.");
                     }
                 }
 
-                return load;
-
-                async Task<BurstOutcome> ExecuteAsync(int index)
+                await Task.Delay(TimeSpan.FromSeconds(refreshWaitSeconds)).ConfigureAwait(false);
+                var measurement = Measurement.Start(ests, instances[0]);
+                long callsBeforeRefresh = ests.TokenCalls;
+                var burstTimer = Stopwatch.StartNew();
+                LoadResult load = await SynchronizedFleetBurstAsync(instances, tenant, expected).ConfigureAwait(false);
+                if (!context.Smoke)
                 {
-                    await gate.Task.ConfigureAwait(false);
-                    long started = Stopwatch.GetTimestamp();
-                    try
+                    var refreshTimer = Stopwatch.StartNew();
+                    while (ests.TokenCalls < callsBeforeRefresh + instanceCount && refreshTimer.Elapsed < TimeSpan.FromSeconds(15))
                     {
-                        string token = await instances[index].GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
-                        long duration = (long)((Stopwatch.GetTimestamp() - started) * (1_000_000_000.0 / Stopwatch.Frequency));
-                        int category = FakeTokens.Matches(token, expected) ? 0 : LoadGenerator.WrongToken;
-                        return new BurstOutcome(duration, category, null);
+                        await Task.Delay(20).ConfigureAwait(false);
                     }
-                    catch (Exception ex)
-                    {
-                        return new BurstOutcome(0, LoadGenerator.WrongToken, ex.GetType().Name + ": " + ex.Message);
-                    }
+
+                    await Task.Delay(200).ConfigureAwait(false);
+                }
+
+                load.Elapsed = burstTimer.Elapsed;
+                PhaseResult result = measurement.Complete(
+                    context, "fleet", $"{instanceCount} instances, refresh_in {refreshInSeconds} s, wait {refreshWaitSeconds} s", instanceCount, load, instances[0]);
+                result.Tenants = 1;
+                result.Refetches = result.EstsCalls;
+                result.RequestsPerRefetch = result.EstsCalls > 0 ? result.Requests / (double)result.EstsCalls : null;
+                context.Emit(result);
+            }
+            finally
+            {
+                foreach (ITokenSource instance in instances)
+                {
+                    instance.Dispose();
                 }
             }
+        }
+
+        /// <summary>
+        /// Every instance keeps calling across a refresh window, as a service under steady traffic does. Instances that
+        /// share a distributed cache should refresh the token about once between them; instances that only consult their
+        /// own in-memory cache on a hit each refresh it themselves.
+        /// </summary>
+        private static async Task FleetSteadyAsync(ScenarioContext context)
+        {
+            if (!TokenSourceFactory.HasL2(context.Mode))
+            {
+                context.Log("fleet-steady skipped: this mode has no distributed cache.");
+                return;
+            }
+
+            int instanceCount = context.Options.GetInt("instances", context.Smoke ? 3 : 20);
+            int refreshInSeconds = context.Options.GetInt("refresh-in-seconds", context.Smoke ? 4 : 330);
+            int durationSeconds = context.Options.GetInt("duration-seconds", context.Smoke ? 6 : 300);
+            int intervalMs = context.Options.GetInt("interval-ms", 100);
+            const string tenant = "00000000-0000-4000-8000-00000000f1ef";
+            string expected = FakeTokens.Signature(tenant, 0);
+
+            using var ests = new FakeEsts(TimeSpan.Zero, BenchConstants.DefaultExpiresInSeconds, refreshInSeconds);
+            using var sharedL2 = new FakeDistributedCache(TimeSpan.Zero);
+            ITokenSource[] instances = Enumerable.Range(0, instanceCount)
+                .Select(_ => context.CreateSource(ests, sharedL2: sharedL2))
+                .ToArray();
+            try
+            {
+                foreach (ITokenSource instance in instances)
+                {
+                    await instance.GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
+                }
+
+                var measurement = Measurement.Start(ests, instances[0]);
+                LoadResult load = await LoadGenerator.ClosedLoopAsync(
+                    instanceCount,
+                    1,
+                    0,
+                    TimeSpan.FromSeconds(durationSeconds),
+                    async sequence =>
+                    {
+                        string token = await instances[sequence % instanceCount].GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
+                        await Task.Delay(intervalMs).ConfigureAwait(false);
+                        return FakeTokens.Matches(token, expected) ? 0 : LoadGenerator.WrongToken;
+                    }).ConfigureAwait(false);
+                await Task.Delay(500).ConfigureAwait(false);
+
+                PhaseResult result = measurement.Complete(
+                    context, "fleet-steady", $"{instanceCount} instances, refresh_in {refreshInSeconds} s, {durationSeconds} s of traffic", instanceCount, load, instances[0]);
+                result.Tenants = 1;
+                result.Refetches = result.EstsCalls;
+                result.RequestsPerRefetch = result.EstsCalls > 0 ? result.Requests / (double)result.EstsCalls : null;
+                context.Emit(result);
+            }
+            finally
+            {
+                foreach (ITokenSource instance in instances)
+                {
+                    instance.Dispose();
+                }
+            }
+        }
+
+        private static async Task<LoadResult> SynchronizedFleetBurstAsync(ITokenSource[] instances, string tenant, string expected)
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var outcomes = new Task<BurstOutcome>[instances.Length];
+            for (int i = 0; i < instances.Length; i++)
+            {
+                int instance = i;
+                outcomes[i] = ExecuteAsync(instance);
+            }
+
+            var elapsed = Stopwatch.StartNew();
+            gate.SetResult();
+            BurstOutcome[] results = await Task.WhenAll(outcomes).ConfigureAwait(false);
+            var load = new LoadResult { ByCategory = new[] { new LatencyHistogram() }, Elapsed = elapsed.Elapsed };
+            foreach (BurstOutcome outcome in results)
+            {
+                if (outcome.Error is not null)
+                {
+                    load.Errors++;
+                    load.FirstError ??= outcome.Error;
+                }
+                else if (outcome.Category == LoadGenerator.WrongToken)
+                {
+                    load.WrongTokens++;
+                }
+                else
+                {
+                    load.All.Record(outcome.ElapsedNanoseconds);
+                    load.ByCategory[0].Record(outcome.ElapsedNanoseconds);
+                }
+            }
+
+            return load;
+
+            async Task<BurstOutcome> ExecuteAsync(int index)
+            {
+                await gate.Task.ConfigureAwait(false);
+                long started = Stopwatch.GetTimestamp();
+                try
+                {
+                    string token = await instances[index].GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
+                    long duration = (long)((Stopwatch.GetTimestamp() - started) * (1_000_000_000.0 / Stopwatch.Frequency));
+                    int category = FakeTokens.Matches(token, expected) ? 0 : LoadGenerator.WrongToken;
+                    return new BurstOutcome(duration, category, null);
+                }
+                catch (Exception ex)
+                {
+                    return new BurstOutcome(0, LoadGenerator.WrongToken, ex.GetType().Name + ": " + ex.Message);
+                }
+            }
+        }
 #endif
 
         public static int[] MemoryEntryCounts(Options options) =>

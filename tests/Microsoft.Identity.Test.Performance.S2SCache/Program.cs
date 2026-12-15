@@ -54,7 +54,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
         private static void PrintUsage()
         {
             Console.WriteLine("Usage:");
-            Console.WriteLine("  run   [--scenarios warm,mixed,race,same-key,l2,fleet,memory,cold] [--modes MsalInMemory,MsalSnapshotsOn,MsalSnapshotsOff,ExternalCache]");
+            Console.WriteLine("  run   [--scenarios warm,mixed,race,same-key,l2,fleet,fleet-steady,memory,cold] [--modes MsalInMemory,MsalSnapshotsOn,MsalSnapshotsOff,ExternalCache,MsalAppTokenStore,MsalAppTokenStoreL2]");
             Console.WriteLine("        [--smoke] [--cpus 4] [--no-pin] [--out dir]");
             Console.WriteLine("        [--callers 1,8,64] [--requests N] [--tenants 1,100] [--keys 16] [--entries 1000,10000]");
             Console.WriteLine("        [--instances 20] [--refresh-in-seconds 60] [--latency-ms 5] [--l2-latencies-ms 0,15,200]");
@@ -289,13 +289,17 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
                 new[] { "Keys", "Callers per key", "Mode", "Requests", "Token requests per key (ideal: 1)", "Median ms", "p99 ms", "Errors" },
                 r => new[] { I(r.Tenants), I(r.Callers), r.Mode, I(r.Requests), F(r.TokenCallsPerKey ?? 0, 1), F(r.P50Ms, 3), F(r.P99Ms, 3), Errors(r) });
 
-            Table(sb, results, "l2", "Slow L2: cache hits while the distributed cache has latency (only IdentityWebL1L2 uses L2)",
+            Table(sb, results, "l2", "Slow L2: cache hits while the distributed cache has latency (only IdentityWebL1L2 and MsalAppTokenStoreL2 use L2)",
                 new[] { "L2 latency", "Concurrent callers", "Mode", "Hits/s", "Median ms", "p99 ms", "L2 reads", "L2 writes", "L2 refreshes", "Peak working set MB", "Errors" },
                 r => new[] { r.Variant, I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.P50Ms, 3), F(r.P99Ms, 3), I(r.L2Reads), I(r.L2Writes), I(r.L2Refreshes), Mb(r.PeakWorkingSetBytes), Errors(r) });
 
             Table(sb, results, "fleet", "Fleet refresh: app instances sharing one L2 request a token after its refresh time",
-                new[] { "Setup", "Requests", "Token requests", "L2 reads", "L2 writes", "L2 refreshes", "Median ms", "p99 ms", "Errors" },
-                r => new[] { r.Variant, I(r.Requests), I(r.EstsCalls), I(r.L2Reads), I(r.L2Writes), I(r.L2Refreshes), F(r.P50Ms, 3), F(r.P99Ms, 3), Errors(r) });
+                new[] { "Setup", "Mode", "Requests", "Token requests", "L2 reads", "L2 writes", "L2 refreshes", "Median ms", "p99 ms", "Errors" },
+                r => new[] { r.Variant, r.Mode, I(r.Requests), I(r.EstsCalls), I(r.L2Reads), I(r.L2Writes), I(r.L2Refreshes), F(r.P50Ms, 3), F(r.P99Ms, 3), Errors(r) });
+
+            Table(sb, results, "fleet-steady", "Fleet under steady traffic: app instances sharing one L2 keep calling across the refresh time",
+                new[] { "Setup", "Mode", "Requests", "Token requests (ideal: about 1 per refresh)", "L2 reads", "L2 writes", "Errors" },
+                r => new[] { r.Variant, r.Mode, I(r.Requests), I(r.EstsCalls), I(r.L2Reads), I(r.L2Writes), Errors(r) });
 
             Table(sb, results, "memory", "Memory: managed heap retained by the cache (one process per token count)",
                 new[] { "Tokens cached", "Mode", "Retained MB", "Bytes per token", "Fake L2 bytes (excluded)" },

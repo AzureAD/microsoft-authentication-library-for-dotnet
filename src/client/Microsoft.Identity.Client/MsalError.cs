@@ -1300,5 +1300,14 @@ namespace Microsoft.Identity.Client
         /// or use another interactive flow, as appropriate for your application.
         /// </summary>
         public const string InternalCacheDisabled = "internal_cache_disabled";
+
+        /// <summary>
+        /// <para>What happened?</para> The experimental app token store was combined with a configuration it does not support:
+        /// app token cache serialization callbacks, <see cref="CacheOptions.UseSharedCache"/>, or
+        /// <see cref="CacheOptions.DisableInternalCacheOptions"/>.
+        /// <para>Mitigation</para> Remove the conflicting configuration. To share tokens between application instances, use
+        /// <see cref="AppTokenStoreOptions.DistributedStore"/> instead of serialization callbacks.
+        /// </summary>
+        public const string AppTokenStoreIncompatibleConfiguration = "app_token_store_incompatible_configuration";
     }
 }

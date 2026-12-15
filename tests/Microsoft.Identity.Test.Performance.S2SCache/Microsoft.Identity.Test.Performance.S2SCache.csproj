@@ -19,6 +19,12 @@
   -->
   <PropertyGroup Condition="'$(MsalProjectPath)' == ''">
     <MsalProjectPath>..\..\src\client\Microsoft.Identity.Client\Microsoft.Identity.Client.csproj</MsalProjectPath>
+    <MsalProjectIsThisRepo>true</MsalProjectIsThisRepo>
+  </PropertyGroup>
+
+  <!-- The experimental app token store exists only in this repo's MSAL source. -->
+  <PropertyGroup Condition="'$(MsalProjectIsThisRepo)' == 'true' and '$(MsalVersion)' == '' and '$(UseIdentityWeb)' != 'true'">
+    <DefineConstants>$(DefineConstants);MSAL_APP_TOKEN_STORE</DefineConstants>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(UseIdentityWeb)' == 'true' and '$(MsalVersion)' == ''">
