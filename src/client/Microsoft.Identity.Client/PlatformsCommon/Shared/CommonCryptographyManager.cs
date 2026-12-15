@@ -126,6 +126,10 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         internal virtual byte[] SignClientAssertionInput(
             string input, X509Certificate2 certificate, ClientAssertionSigningProfile profile)
         {
+            if (profile.IsComposite)
+            {
+                return CompositeMlDsaCertificateSigner.SignCertificate(input, certificate, profile.Algorithm);
+            }
             if (profile.RsaPadding is not null)
             {
                 return SignWithRsa(input, certificate, profile.RsaPadding);

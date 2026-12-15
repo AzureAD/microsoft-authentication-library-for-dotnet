@@ -135,7 +135,7 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
         /// <param name="cancellationToken">Cancellation token for the async operation.</param>
         /// <returns>The X509Certificate2 to use for signing or transport binding.</returns>
         /// <exception cref="MsalClientException">
-        /// Thrown if the certificate provider returns null or a certificate without a private key.
+        /// Thrown if the provider returns null or a certificate without a private key.
         /// In <see cref="CredentialTransportProtocol.Mtls"/> mode, a null certificate is reported as
         /// <see cref="MsalError.MtlsCertificateNotProvided"/>; otherwise as
         /// <see cref="MsalError.InvalidClientAssertion"/>.
@@ -175,7 +175,7 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
         }
 
         /// <summary>
-        /// Validates that the certificate is non-null and has an accessible private key.
+        /// Validates that the certificate is non-null and has a private key.
         /// </summary>
         /// <param name="certificate">The certificate returned by the provider.</param>
         /// <param name="nullErrorCode">

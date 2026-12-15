@@ -67,7 +67,7 @@ namespace Microsoft.Identity.Client.Extensibility
         /// After reacquiring the private-key handle, return a new certificate object instance even when the certificate
         /// thumbprint is unchanged. This allows MSAL to create a new transport handler for the refreshed handle.</para>
         /// <para>The certificate returned by the callback will be used to sign the client assertion (JWT) for that token request.</para>
-        /// <para>RSA and named NIST P-256, P-384 and P-521 ECDSA signing certificates are recognized automatically.
+        /// <para>RSA and named P-256, P-384, P-521 and secp256k1 ECDSA signing certificates are recognized automatically.
         /// The identity provider must support the selected credential and algorithm, and the matching private key must be accessible
         /// through the platform certificate provider. A callback can return a replacement EC certificate without changing this API.</para>
         /// <para>The callback can perform async operations such as fetching certificates from Azure Key Vault or other secret management systems.</para>
@@ -83,8 +83,7 @@ namespace Microsoft.Identity.Client.Extensibility
                 throw new ArgumentNullException(nameof(certificateProvider));
             }
             
-            // Create a DynamicCertificateClientCredential with the certificate provider
-            // The certificate will be resolved dynamically via the provider in ResolveCertificateAsync
+            // Resolve the current certificate before each network request.
             builder.Config.ClientCredential = new DynamicCertificateClientCredential(
                 certificateProvider: certificateProvider);
 
