@@ -268,14 +268,18 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
             sb.AppendLine("Latency is the time for one `AcquireTokenForClient` call: median, and p99 (99% of calls were faster). " +
                 "\"Token requests\" are calls to the in-process fake token endpoint; nothing goes over the network. " +
                 "\"Unneeded token requests\" are token requests for a token that was already cached.");
+            sb.AppendLine();
+            sb.AppendLine("Memory footprint, sampled every 50 ms during the phase: *peak working set* is the physical memory used by the " +
+                "whole process (runtime and benchmark included); *peak managed heap* is the .NET heap including garbage not yet " +
+                "collected; *live heap after GC* is what survives a full garbage collection at the end of the phase.");
 
             Table(sb, results, "warm", "Cache hits: every token is already cached",
-                new[] { "Tokens cached", "Concurrent callers", "Mode", "Hits/s", "Median ms", "p99 ms", "CPU µs per hit", "KB allocated per hit", "Unneeded token requests", "Errors" },
-                r => new[] { r.Variant, I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.P50Ms, 4), F(r.P99Ms, 3), F(r.CpuUsPerRequest, 2), F(r.AllocatedBytesPerRequest / 1024, 2), I(r.Refetches), Errors(r) });
+                new[] { "Tokens cached", "Concurrent callers", "Mode", "Hits/s", "Median ms", "p99 ms", "CPU µs per hit", "KB allocated per hit", "Peak working set MB", "Peak managed heap MB", "Live heap after GC MB", "Unneeded token requests", "Errors" },
+                r => new[] { r.Variant, I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.P50Ms, 4), F(r.P99Ms, 3), F(r.CpuUsPerRequest, 2), F(r.AllocatedBytesPerRequest / 1024, 2), Mb(r.PeakWorkingSetBytes), Mb(r.PeakManagedHeapBytes), Mb(r.LiveHeapAfterBytes), I(r.Refetches), Errors(r) });
 
             Table(sb, results, "mixed", "Hits during misses: half the requests hit 10 cached tenants, half are new tenants",
-                new[] { "Concurrent callers", "Mode", "Requests/s", "Cached tenant median ms", "Cached tenant p99 ms", "New tenant median ms", "New tenant p99 ms", "Unneeded token requests", "Errors" },
-                r => new[] { I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.WarmP50Ms, 3), F(r.WarmP99Ms, 3), F(r.ColdP50Ms, 3), F(r.ColdP99Ms, 3), I(r.Refetches), Errors(r) });
+                new[] { "Concurrent callers", "Mode", "Requests/s", "Cached tenant median ms", "Cached tenant p99 ms", "New tenant median ms", "New tenant p99 ms", "Peak working set MB", "Peak managed heap MB", "Live heap after GC MB", "Unneeded token requests", "Errors" },
+                r => new[] { I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.WarmP50Ms, 3), F(r.WarmP99Ms, 3), F(r.ColdP50Ms, 3), F(r.ColdP99Ms, 3), Mb(r.PeakWorkingSetBytes), Mb(r.PeakManagedHeapBytes), Mb(r.LiveHeapAfterBytes), I(r.Refetches), Errors(r) });
 
             Table(sb, results, "race", "Lookup race: cached tokens valid for an hour, so every token request is unneeded",
                 new[] { "Tenants", "Concurrent callers", "Mode", "Requests", "Unneeded token requests", "One unneeded request every N requests", "Requests/s", "Errors" },
@@ -286,8 +290,8 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
                 r => new[] { I(r.Tenants), I(r.Callers), r.Mode, I(r.Requests), F(r.TokenCallsPerKey ?? 0, 1), F(r.P50Ms, 3), F(r.P99Ms, 3), Errors(r) });
 
             Table(sb, results, "l2", "Slow L2: cache hits while the distributed cache has latency (only IdentityWebL1L2 uses L2)",
-                new[] { "L2 latency", "Concurrent callers", "Mode", "Hits/s", "Median ms", "p99 ms", "L2 reads", "L2 writes", "L2 refreshes", "Errors" },
-                r => new[] { r.Variant, I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.P50Ms, 3), F(r.P99Ms, 3), I(r.L2Reads), I(r.L2Writes), I(r.L2Refreshes), Errors(r) });
+                new[] { "L2 latency", "Concurrent callers", "Mode", "Hits/s", "Median ms", "p99 ms", "L2 reads", "L2 writes", "L2 refreshes", "Peak working set MB", "Errors" },
+                r => new[] { r.Variant, I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.P50Ms, 3), F(r.P99Ms, 3), I(r.L2Reads), I(r.L2Writes), I(r.L2Refreshes), Mb(r.PeakWorkingSetBytes), Errors(r) });
 
             Table(sb, results, "fleet", "Fleet refresh: app instances sharing one L2 request a token after its refresh time",
                 new[] { "Setup", "Requests", "Token requests", "L2 reads", "L2 writes", "L2 refreshes", "Median ms", "p99 ms", "Errors" },
@@ -298,8 +302,8 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
                 r => new[] { I(r.Requests), r.Mode, F(r.RetainedBytes / (1024.0 * 1024.0), 1), F(r.RetainedBytesPerToken, 0), I(r.L2StoredBytes) });
 
             Table(sb, results, "cold", "Cache misses under load: every request is a new tenant (network-bound in production)",
-                new[] { "Concurrent callers", "Mode", "Requests/s", "Median ms", "p99 ms", "CPU µs per request", "KB allocated per request", "Lock contentions", "Errors" },
-                r => new[] { I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.P50Ms, 3), F(r.P99Ms, 3), F(r.CpuUsPerRequest, 1), F(r.AllocatedBytesPerRequest / 1024, 1), I(r.LockContentions), Errors(r) });
+                new[] { "Concurrent callers", "Mode", "Requests/s", "Median ms", "p99 ms", "CPU µs per request", "KB allocated per request", "Peak working set MB", "Peak managed heap MB", "Live heap after GC MB", "Lock contentions", "Errors" },
+                r => new[] { I(r.Callers), r.Mode, F(r.Throughput, 0), F(r.P50Ms, 3), F(r.P99Ms, 3), F(r.CpuUsPerRequest, 1), F(r.AllocatedBytesPerRequest / 1024, 1), Mb(r.PeakWorkingSetBytes), Mb(r.PeakManagedHeapBytes), Mb(r.LiveHeapAfterBytes), I(r.LockContentions), Errors(r) });
 
             List<PhaseResult> withErrors = results.Where(r => r.FirstError != null || r.UnexpectedHttpCalls > 0).ToList();
             if (withErrors.Count > 0)
@@ -339,6 +343,8 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
         }
 
         private static string Errors(PhaseResult r) => I(r.Errors + r.WrongTokens);
+
+        private static string Mb(long bytes) => F(bytes / (1024.0 * 1024.0), 0);
 
         private static string I(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 

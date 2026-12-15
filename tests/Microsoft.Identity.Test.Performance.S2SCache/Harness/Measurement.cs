@@ -56,6 +56,9 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
         public long L2StoredBytes { get; set; }
         public long RetainedBytes { get; set; }
         public double RetainedBytesPerToken { get; set; }
+        public long PeakWorkingSetBytes { get; set; }
+        public long PeakManagedHeapBytes { get; set; }
+        public long LiveHeapAfterBytes { get; set; }
         public double? TokenCallsPerKey { get; set; }
         public double TaskDelay5Ms { get; set; }
     }
@@ -99,6 +102,8 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
     /// </summary>
     internal sealed class Measurement
     {
+        private const int MemorySampleIntervalMs = 50;
+
         private readonly FakeEsts _ests;
         private readonly TimeSpan _cpu;
         private readonly long _allocated;
@@ -112,6 +117,10 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
         private readonly long _l2Reads;
         private readonly long _l2Writes;
         private readonly long _l2Refreshes;
+        private readonly Thread _memorySampler;
+        private volatile bool _stopSampling;
+        private long _peakWorkingSet;
+        private long _peakManagedHeap;
 
         private Measurement(FakeEsts ests, ITokenSource source)
         {
@@ -128,6 +137,19 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
             _l2Reads = source?.L2Reads ?? 0;
             _l2Writes = source?.L2Writes ?? 0;
             _l2Refreshes = source?.L2Refreshes ?? 0;
+
+            // A dedicated thread so sampling continues while the thread pool is saturated.
+            SampleMemory();
+            _memorySampler = new Thread(() =>
+            {
+                while (!_stopSampling)
+                {
+                    Thread.Sleep(MemorySampleIntervalMs);
+                    SampleMemory();
+                }
+            })
+            { IsBackground = true, Name = "memory sampler" };
+            _memorySampler.Start();
         }
 
         public static Measurement Start(FakeEsts ests, ITokenSource source = null)
@@ -145,6 +167,15 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
             long requests = load.All.Count;
             double perRequest = Math.Max(1, requests);
             long estsCalls = _ests.TokenCalls - _estsCalls;
+            int gen0 = GC.CollectionCount(0) - _gen0;
+            int gen1 = GC.CollectionCount(1) - _gen1;
+            int gen2 = GC.CollectionCount(2) - _gen2;
+            double gcPauseMs = (GC.GetTotalPauseDuration() - _pause).TotalMilliseconds;
+            long lockContentions = Monitor.LockContentionCount - _lockContentions;
+
+            _stopSampling = true;
+            _memorySampler.Join();
+            SampleMemory();
 
             return new PhaseResult
             {
@@ -169,17 +200,41 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
                 UnexpectedHttpCalls = _ests.UnexpectedCalls + _ests.DiscoveryCalls - _unexpected,
                 CpuUsPerRequest = cpu.TotalMicroseconds / perRequest,
                 AllocatedBytesPerRequest = allocated / perRequest,
-                Gen0 = GC.CollectionCount(0) - _gen0,
-                Gen1 = GC.CollectionCount(1) - _gen1,
-                Gen2 = GC.CollectionCount(2) - _gen2,
-                GcPauseMs = (GC.GetTotalPauseDuration() - _pause).TotalMilliseconds,
-                LockContentions = Monitor.LockContentionCount - _lockContentions,
+                Gen0 = gen0,
+                Gen1 = gen1,
+                Gen2 = gen2,
+                GcPauseMs = gcPauseMs,
+                LockContentions = lockContentions,
                 CacheEntries = source.CacheEntries,
                 L2Reads = source.L2Reads - _l2Reads,
                 L2Writes = source.L2Writes - _l2Writes,
                 L2Refreshes = source.L2Refreshes - _l2Refreshes,
                 L2StoredBytes = source.L2StoredBytes,
+                PeakWorkingSetBytes = Interlocked.Read(ref _peakWorkingSet),
+                PeakManagedHeapBytes = Interlocked.Read(ref _peakManagedHeap),
+                LiveHeapAfterBytes = GC.GetTotalMemory(forceFullCollection: true),
             };
+        }
+
+        private void SampleMemory()
+        {
+            InterlockedMax(ref _peakWorkingSet, Environment.WorkingSet);
+            InterlockedMax(ref _peakManagedHeap, GC.GetTotalMemory(forceFullCollection: false));
+        }
+
+        private static void InterlockedMax(ref long target, long value)
+        {
+            long current = Interlocked.Read(ref target);
+            while (value > current)
+            {
+                long previous = Interlocked.CompareExchange(ref target, value, current);
+                if (previous == current)
+                {
+                    return;
+                }
+
+                current = previous;
+            }
         }
 
         private static TimeSpan ProcessorTime()

@@ -92,6 +92,10 @@ To benchmark another MSAL version:
   and merged.
 - Per phase: a full GC, then process CPU time, allocated bytes, GC counts and pause time, monitor lock contentions, and
   token endpoint calls are captured as deltas.
+- Memory footprint per phase: a dedicated thread samples the process working set and the managed heap (including
+  uncollected garbage) every 50 ms and records the peaks; at the end of the phase a full GC records the live heap. All
+  three include the runtime and the benchmark itself, which are the same for every cache mode. With Server GC the
+  managed heap can grow well beyond live data before a collection, so allocation rate shows up in the peaks.
 - `same-key` releases all callers for a key together and waits for that batch to complete before moving to the next key.
   This distinguishes single-flight behavior from the `cold` scenario, where every request has a unique key.
 - `fleet` waits until every instance's cached token is past its refresh time, then releases one request per instance.
