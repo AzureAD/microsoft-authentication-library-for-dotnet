@@ -18,9 +18,9 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Scenarios
     internal static class S2SScenarios
     {
 #if USE_IDENTITY_WEB
-        public static readonly string[] All = { "cold", "mixed", "warm", "race", "same-key", "l2", "fleet", "memory" };
+        public static readonly string[] All = { "warm", "mixed", "race", "same-key", "l2", "fleet", "memory", "cold" };
 #else
-        public static readonly string[] All = { "cold", "mixed", "warm", "race", "same-key", "l2", "memory" };
+        public static readonly string[] All = { "warm", "mixed", "race", "same-key", "l2", "memory", "cold" };
 #endif
 
         // Scenarios pinned to a fixed CPU budget so throughput is CPU-bound and comparable across machines.
@@ -236,124 +236,124 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Scenarios
             }
         }
 
-            private static async Task SameKeyAsync(ScenarioContext context)
-            {
-                int[] callersPerKey = context.Options.GetInts("callers", context.Smoke ? new[] { 8, 64 } : new[] { 8, 64, 512 });
-                int keyCount = context.Options.GetInt("keys", context.Smoke ? 2 : 16);
+        private static async Task SameKeyAsync(ScenarioContext context)
+        {
+            int[] callersPerKey = context.Options.GetInts("callers", context.Smoke ? new[] { 8, 64 } : new[] { 8, 64, 512 });
+            int keyCount = context.Options.GetInt("keys", context.Smoke ? 2 : 16);
 
-                foreach (int callers in callersPerKey)
+            foreach (int callers in callersPerKey)
+            {
+                string[] tenants = Tenants.Range(0xD000 + callers, keyCount);
+                string[] expected = tenants.Select(t => FakeTokens.Signature(t, 0)).ToArray();
+                using var ests = new FakeEsts(context.EstsLatency);
+                using ITokenSource source = context.CreateSource(ests);
+                var measurement = Measurement.Start(ests, source);
+                LoadResult load = await SynchronizedSameKeyBurstAsync(source, tenants, expected, callers).ConfigureAwait(false);
+                PhaseResult result = measurement.Complete(
+                    context, "same-key", $"{keyCount} keys", callers, load, source);
+                result.Tenants = keyCount;
+                result.Refetches = result.EstsCalls;
+                result.TokenCallsPerKey = result.EstsCalls / (double)keyCount;
+                result.RequestsPerRefetch = result.EstsCalls > 0 ? result.Requests / (double)result.EstsCalls : null;
+                context.Emit(result);
+            }
+        }
+
+        private static async Task<LoadResult> SynchronizedSameKeyBurstAsync(
+            ITokenSource source,
+            string[] tenants,
+            string[] expected,
+            int callersPerKey)
+        {
+            var load = new LoadResult { ByCategory = new[] { new LatencyHistogram() } };
+            var elapsed = Stopwatch.StartNew();
+            for (int key = 0; key < tenants.Length; key++)
+            {
+                var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                int tenantIndex = key;
+                var callers = new Task<BurstOutcome>[callersPerKey];
+                for (int caller = 0; caller < callersPerKey; caller++)
                 {
-                    string[] tenants = Tenants.Range(0xD000 + callers, keyCount);
-                    string[] expected = tenants.Select(t => FakeTokens.Signature(t, 0)).ToArray();
-                    using var ests = new FakeEsts(context.EstsLatency);
-                    using ITokenSource source = context.CreateSource(ests);
+                    callers[caller] = ExecuteAsync(tenantIndex, start.Task);
+                }
+
+                start.SetResult();
+                BurstOutcome[] outcomes = await Task.WhenAll(callers).ConfigureAwait(false);
+                foreach (BurstOutcome outcome in outcomes)
+                {
+                    if (outcome.Error is not null)
+                    {
+                        load.Errors++;
+                        load.FirstError ??= outcome.Error;
+                    }
+                    else if (outcome.Category == LoadGenerator.WrongToken)
+                    {
+                        load.WrongTokens++;
+                    }
+                    else
+                    {
+                        load.All.Record(outcome.ElapsedNanoseconds);
+                        load.ByCategory[0].Record(outcome.ElapsedNanoseconds);
+                    }
+                }
+            }
+
+            load.Elapsed = elapsed.Elapsed;
+            return load;
+
+            async Task<BurstOutcome> ExecuteAsync(int tenantIndex, Task startSignal)
+            {
+                await startSignal.ConfigureAwait(false);
+                long started = Stopwatch.GetTimestamp();
+                try
+                {
+                    string token = await source.GetTokenAsync(tenants[tenantIndex], 0, default).ConfigureAwait(false);
+                    long duration = (long)((Stopwatch.GetTimestamp() - started) * (1_000_000_000.0 / Stopwatch.Frequency));
+                    int category = FakeTokens.Matches(token, expected[tenantIndex]) ? 0 : LoadGenerator.WrongToken;
+                    return new BurstOutcome(duration, category, null);
+                }
+                catch (Exception ex)
+                {
+                    return new BurstOutcome(0, LoadGenerator.WrongToken, ex.GetType().Name + ": " + ex.Message);
+                }
+            }
+        }
+
+        private static async Task L2Async(ScenarioContext context)
+        {
+            double[] latencies = context.Options.GetDoubles("l2-latencies-ms", new[] { 0d, 15d, 200d });
+            int[] callersLevels = context.Options.GetInts("callers", context.Smoke ? new[] { 1, 8 } : new[] { 1, 8, 64 });
+            TimeSpan measure = TimeSpan.FromSeconds(context.Options.GetDouble("measure-seconds", context.Smoke ? 0.3 : 2));
+            const string tenant = "00000000-0000-4000-8000-00000000d00d";
+            string expected = FakeTokens.Signature(tenant, 0);
+
+            foreach (double latency in latencies)
+            {
+                using var ests = new FakeEsts(TimeSpan.Zero);
+                using ITokenSource source = context.CreateSource(ests, latency);
+                string warmToken = await source.GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
+                if (!FakeTokens.Matches(warmToken, expected))
+                {
+                    throw new InvalidOperationException("Warm-up returned a token for the wrong key.");
+                }
+
+                foreach (int callers in callersLevels)
+                {
+                    var operation = new Func<long, ValueTask<int>>(async _ =>
+                    {
+                        string token = await source.GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
+                        return FakeTokens.Matches(token, expected) ? 0 : LoadGenerator.WrongToken;
+                    });
+                    await LoadGenerator.ClosedLoopAsync(callers, 1, 0, TimeSpan.FromMilliseconds(100), operation).ConfigureAwait(false);
                     var measurement = Measurement.Start(ests, source);
-                    LoadResult load = await SynchronizedSameKeyBurstAsync(source, tenants, expected, callers).ConfigureAwait(false);
+                    LoadResult load = await LoadGenerator.ClosedLoopAsync(callers, 1, 0, measure, operation).ConfigureAwait(false);
                     PhaseResult result = measurement.Complete(
-                        context, "same-key", $"{keyCount} distinct keys x {callers} callers/key", callers, load, source);
-                    result.Tenants = keyCount;
+                        context, "l2", $"L2 delay {latency:F0} ms", callers, load, source);
                     result.Refetches = result.EstsCalls;
-                    result.TokenCallsPerKey = result.EstsCalls / (double)keyCount;
-                    result.RequestsPerRefetch = result.EstsCalls > 0 ? result.Requests / (double)result.EstsCalls : null;
                     context.Emit(result);
                 }
             }
-
-            private static async Task<LoadResult> SynchronizedSameKeyBurstAsync(
-                ITokenSource source,
-                string[] tenants,
-                string[] expected,
-                int callersPerKey)
-            {
-                var load = new LoadResult { ByCategory = new[] { new LatencyHistogram() } };
-                var elapsed = Stopwatch.StartNew();
-                for (int key = 0; key < tenants.Length; key++)
-                {
-                    var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    int tenantIndex = key;
-                    var callers = new Task<BurstOutcome>[callersPerKey];
-                    for (int caller = 0; caller < callersPerKey; caller++)
-                    {
-                        callers[caller] = ExecuteAsync(tenantIndex, start.Task);
-                    }
-
-                    start.SetResult();
-                    BurstOutcome[] outcomes = await Task.WhenAll(callers).ConfigureAwait(false);
-                    foreach (BurstOutcome outcome in outcomes)
-                    {
-                        if (outcome.Error is not null)
-                        {
-                            load.Errors++;
-                            load.FirstError ??= outcome.Error;
-                        }
-                        else if (outcome.Category == LoadGenerator.WrongToken)
-                        {
-                            load.WrongTokens++;
-                        }
-                        else
-                        {
-                            load.All.Record(outcome.ElapsedNanoseconds);
-                            load.ByCategory[0].Record(outcome.ElapsedNanoseconds);
-                        }
-                    }
-                }
-
-                load.Elapsed = elapsed.Elapsed;
-                return load;
-
-                async Task<BurstOutcome> ExecuteAsync(int tenantIndex, Task startSignal)
-                {
-                    await startSignal.ConfigureAwait(false);
-                    long started = Stopwatch.GetTimestamp();
-                    try
-                    {
-                        string token = await source.GetTokenAsync(tenants[tenantIndex], 0, default).ConfigureAwait(false);
-                        long duration = (long)((Stopwatch.GetTimestamp() - started) * (1_000_000_000.0 / Stopwatch.Frequency));
-                        int category = FakeTokens.Matches(token, expected[tenantIndex]) ? 0 : LoadGenerator.WrongToken;
-                        return new BurstOutcome(duration, category, null);
-                    }
-                    catch (Exception ex)
-                    {
-                        return new BurstOutcome(0, LoadGenerator.WrongToken, ex.GetType().Name + ": " + ex.Message);
-                    }
-                }
-            }
-
-            private static async Task L2Async(ScenarioContext context)
-            {
-                double[] latencies = context.Options.GetDoubles("l2-latencies-ms", new[] { 0d, 15d, 200d });
-                int[] callersLevels = context.Options.GetInts("callers", context.Smoke ? new[] { 1, 8 } : new[] { 1, 8, 64 });
-                TimeSpan measure = TimeSpan.FromSeconds(context.Options.GetDouble("measure-seconds", context.Smoke ? 0.3 : 2));
-                const string tenant = "00000000-0000-4000-8000-00000000d00d";
-                string expected = FakeTokens.Signature(tenant, 0);
-
-                foreach (double latency in latencies)
-                {
-                    using var ests = new FakeEsts(TimeSpan.Zero);
-                    using ITokenSource source = context.CreateSource(ests, latency);
-                    string warmToken = await source.GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
-                    if (!FakeTokens.Matches(warmToken, expected))
-                    {
-                        throw new InvalidOperationException("Warm-up returned a token for the wrong key.");
-                    }
-
-                    foreach (int callers in callersLevels)
-                    {
-                        var operation = new Func<long, ValueTask<int>>(async _ =>
-                        {
-                            string token = await source.GetTokenAsync(tenant, 0, default).ConfigureAwait(false);
-                            return FakeTokens.Matches(token, expected) ? 0 : LoadGenerator.WrongToken;
-                        });
-                        await LoadGenerator.ClosedLoopAsync(callers, 1, 0, TimeSpan.FromMilliseconds(100), operation).ConfigureAwait(false);
-                        var measurement = Measurement.Start(ests, source);
-                        LoadResult load = await LoadGenerator.ClosedLoopAsync(callers, 1, 0, measure, operation).ConfigureAwait(false);
-                        PhaseResult result = measurement.Complete(
-                            context, "l2", $"L2 delay {latency:F0} ms", callers, load, source);
-                        result.Refetches = result.EstsCalls;
-                        context.Emit(result);
-                    }
-                }
-            }
+        }
 
 #if USE_IDENTITY_WEB
             private static async Task FleetRefreshAsync(ScenarioContext context)
@@ -469,50 +469,52 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Scenarios
             }
 #endif
 
-            private static async Task MemoryAsync(ScenarioContext context)
+        public static int[] MemoryEntryCounts(Options options) =>
+            options.GetInts("entries", options.Flag("smoke") ? new[] { 100 } : new[] { 1000, 10000, 20000 });
+
+        private static async Task MemoryAsync(ScenarioContext context)
+        {
+            foreach (int count in MemoryEntryCounts(context.Options))
             {
-                int[] entryCounts = context.Options.GetInts("entries", context.Smoke ? new[] { 100 } : new[] { 1000, 10000, 20000 });
-                foreach (int count in entryCounts)
+                using var ests = new FakeEsts(TimeSpan.Zero);
+                using ITokenSource source = context.CreateSource(ests);
+                CollectFullGc();
+                long before = GC.GetTotalMemory(forceFullCollection: true);
+
+                string[] tenants = Tenants.Range(0xE000 + count % 0x1000, count);
+                for (int i = 0; i < tenants.Length; i++)
                 {
-                    using var ests = new FakeEsts(TimeSpan.Zero);
-                    using ITokenSource source = context.CreateSource(ests);
-                    CollectFullGc();
-                    long before = GC.GetTotalMemory(forceFullCollection: true);
-
-                    string[] tenants = Tenants.Range(0xE000 + count % 0x1000, count);
-                    for (int i = 0; i < tenants.Length; i++)
-                    {
-                        await source.GetTokenAsync(tenants[i], 0, default).ConfigureAwait(false);
-                    }
-
-                    CollectFullGc();
-                    long after = GC.GetTotalMemory(forceFullCollection: true);
-                    long retainedBytes = Math.Max(0, after - before - source.L2StoredBytes);
-                    var result = new PhaseResult
-                    {
-                        Scenario = "memory",
-                        Variant = $"{count} tokens",
-                        Mode = context.Mode.ToString(),
-                        Requests = count,
-                        Tenants = count,
-                        CacheEntries = source.CacheEntries,
-                        RetainedBytes = retainedBytes,
-                        RetainedBytesPerToken = retainedBytes / (double)count,
-                        L2StoredBytes = source.L2StoredBytes,
-                        EstsCalls = ests.TokenCalls,
-                        EstsCallsPerRequest = ests.TokenCalls / (double)count,
-                    };
-                    context.Emit(result);
+                    await source.GetTokenAsync(tenants[i], 0, default).ConfigureAwait(false);
                 }
-            }
 
-            private static void CollectFullGc()
-            {
-                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-                GC.WaitForPendingFinalizers();
-                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                CollectFullGc();
+                long after = GC.GetTotalMemory(forceFullCollection: true);
+                long retainedBytes = Math.Max(0, after - before - source.L2StoredBytes);
+                var result = new PhaseResult
+                {
+                    Scenario = "memory",
+                    Variant = $"{count} tokens",
+                    Mode = context.Mode.ToString(),
+                    Requests = count,
+                    Tenants = count,
+                    CacheEntries = source.CacheEntries,
+                    RetainedBytes = retainedBytes,
+                    RetainedBytesPerToken = retainedBytes / (double)count,
+                    L2StoredBytes = source.L2StoredBytes,
+                    EstsCalls = ests.TokenCalls,
+                    EstsCallsPerRequest = ests.TokenCalls / (double)count,
+                };
+                context.Emit(result);
             }
+        }
 
-            private readonly record struct BurstOutcome(long ElapsedNanoseconds, int Category, string Error);
+        private static void CollectFullGc()
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        }
+
+        private readonly record struct BurstOutcome(long ElapsedNanoseconds, int Category, string Error);
     }
 }

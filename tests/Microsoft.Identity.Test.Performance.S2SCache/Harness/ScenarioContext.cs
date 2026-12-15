@@ -38,7 +38,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
             result.TaskDelay5Ms = Environment.TaskDelay5MsActualMs;
             Log(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{result.Scenario} [{result.Variant}] callers={result.Callers}: {result.Throughput:F0} req/s, p50={result.P50Ms:F3} ms, p99={result.P99Ms:F3} ms, ESTS/req={result.EstsCallsPerRequest:F3}, CPU={result.CpuUsPerRequest:F1} us/req, alloc={result.AllocatedBytesPerRequest / 1024:F1} KB/req, errors={result.Errors + result.WrongTokens}"));
+                $"{result.Scenario} [{result.Variant}] callers={result.Callers}: {result.Throughput:F0} req/s, p50={result.P50Ms:F3} ms, p99={result.P99Ms:F3} ms, token calls/req={result.EstsCallsPerRequest:F3}, CPU={result.CpuUsPerRequest:F1} us/req, alloc={result.AllocatedBytesPerRequest / 1024:F1} KB/req, errors={result.Errors + result.WrongTokens}"));
             _emit(result);
         }
 

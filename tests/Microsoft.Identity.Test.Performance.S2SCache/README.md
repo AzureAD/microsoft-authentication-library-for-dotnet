@@ -3,9 +3,11 @@
 Measures `AcquireTokenForClient` (service-to-service app tokens) under load with different token cache configurations.
 Everything runs in-process against a fake token endpoint; no network calls are made.
 
-The headline scenario is **acquisition under load** (`cold`): every request targets a tenant that no other request
-uses, so each request is a cache miss that must reach the token endpoint. Because requests are distinct, future
-request coalescing cannot merge them and inflate results.
+The headline scenarios are **cache hits** (`warm`), **hits while other requests miss** (`mixed`) and **unneeded token
+requests for cached tokens** (`race`): in production almost every request is a cache hit, so cache overhead there matters
+most. Cache misses (`cold`) are reported last. In production a miss is dominated by the network round trip to the token
+endpoint, so `cold` is mainly useful for the miss path's CPU, allocations and lock contention (for example, a startup
+burst across many tenants). It uses a distinct tenant per request so future request coalescing cannot merge requests.
 
 ## Cache modes
 
@@ -29,14 +31,14 @@ token requests and results reflect cache cost.
 
 | Scenario | Shape | Defaults |
 |---|---|---|
-| `cold` | Every request is a first-time tenant; reports throughput, latency, CPU and allocations per request, token endpoint calls per request (expected 1.0). | callers 1/8/64/512/2048; 20,000 requests per level (1,000 for 1 caller); 4 CPUs |
-| `mixed` | 50% of requests hit 10 cached tenants, 50% are first-time tenants. Reports warm and new-tenant latency separately and *warm refetches* (token endpoint calls for tenants that were already cached). | callers 8/64/512; 20,000 requests; 4 CPUs |
 | `warm` | All tokens cached (3 audiences per tenant); 2 s warm-up, then a 10 s timed closed loop. Any token endpoint call is a refetch. | tenants 1 and 100; callers 1/8/64/512/2048; 4 CPUs |
-| `race` | Warm cache, tokens valid for an hour. Counts token endpoint calls while the token is cached and reports "requests per refetch". | callers 1/8/64 x tenants 1/16; 200,000 requests (20,000 for 1 caller); all CPUs |
+| `mixed` | 50% of requests hit 10 cached tenants, 50% are first-time tenants. Reports cached-tenant and new-tenant latency separately and *unneeded token requests* (token endpoint calls for tenants that were already cached). | callers 8/64/512; 20,000 requests; 4 CPUs |
+| `race` | Warm cache, tokens valid for an hour. Counts token endpoint calls while the token is cached and reports how often one happens. | callers 1/8/64 x tenants 1/16; 200,000 requests (20,000 for 1 caller); all CPUs |
 | `same-key` | Synchronized callers request the same new key; each batch then moves to a distinct new key. Reports token endpoint calls per key and latency. | 16 keys; 8/64/512 callers per key |
-| `l2` | Warm L1 hit under fake L2 latency. Only `IdentityWebL1L2` touches L2; other modes are controls. | L2 0/15/200 ms; callers 1/8/64 |
-| `fleet` | Identity.Web only: several app instances share one L2, then request the same token after `refresh_in` plus MSAL's 300 s refresh jitter. Counts ESTS and L2 operations. | 20 instances; `refresh_in` 60 s; ~6 minutes |
-| `memory` | Retained managed heap after full compacting GC for N distinct tokens; the fake L2 payload bytes are excluded. | 1k/10k/20k tokens |
+| `l2` | Cache hits under fake L2 latency. Only `IdentityWebL1L2` touches L2; other modes are controls. | L2 0/15/200 ms; callers 1/8/64 |
+| `fleet` | Identity.Web only: several app instances share one L2, then request the same token after `refresh_in` plus MSAL's 300 s refresh jitter. Counts token endpoint and L2 operations. | 20 instances; `refresh_in` 60 s; ~6 minutes |
+| `memory` | Retained managed heap after full compacting GC for N distinct tokens, one process per N; the fake L2 payload bytes are excluded. | 1k/10k/20k tokens |
+| `cold` | Every request is a first-time tenant; reports throughput, latency, CPU and allocations per request. Network-bound in production; see above. | callers 1/8/64/512/2048; 20,000 requests per level (1,000 for 1 caller); 4 CPUs |
 
 ## Build and run
 
@@ -92,12 +94,14 @@ To benchmark another MSAL version:
   token endpoint calls are captured as deltas.
 - `same-key` releases all callers for a key together and waits for that batch to complete before moving to the next key.
   This distinguishes single-flight behavior from the `cold` scenario, where every request has a unique key.
-- `fleet` waits for the configured `refresh_in` duration plus two seconds of real time. Run it in the optional
-  Identity.Web build; its token endpoint and L2 are fakes, but MSAL's token clock is real. MSAL adds up to 300 seconds
-  of jitter to `refresh_in`, so the default wait is `refresh_in + 302 seconds`. `--smoke` shortens the wait to two
-  seconds and only validates scenario wiring.
-- `memory` records process live-heap growth over the post-startup baseline. For the fake L2 mode it subtracts stored
-  serialized payload bytes, but retains dictionary/runtime overhead; use it for relative comparisons, not exact sizing.
+- `fleet` waits until every instance's cached token is past its refresh time, then releases one request per instance.
+  Run it in the optional Identity.Web build; its token endpoint and L2 are fakes, but MSAL's token clock is real. MSAL
+  adds up to 300 seconds of jitter to `refresh_in`, so the default wait is `refresh_in + 302 seconds`. `--smoke`
+  shortens the wait to two seconds and only validates scenario wiring.
+- `memory` records live-heap growth over the post-startup baseline. The orchestrator starts a fresh child process for
+  each token count, because objects from an earlier count in the same process skew the next measurement. For the fake
+  L2 mode it subtracts stored serialized payload bytes, but retains dictionary/runtime overhead; use it for relative
+  comparisons, not exact sizing.
 - Every response is checked against the tenant and audience requested (the fake token's signature segment encodes
   both); mismatches are reported as errors.
 
