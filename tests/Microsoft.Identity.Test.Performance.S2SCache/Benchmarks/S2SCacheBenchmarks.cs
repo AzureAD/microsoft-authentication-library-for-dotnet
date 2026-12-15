@@ -35,9 +35,6 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Benchmarks
             IEnumerable<Summary> summaries = BenchmarkSwitcher.FromAssembly(typeof(BdnEntry).Assembly).Run(arguments.ToArray(), config);
             return summaries.Any(s => s.HasCriticalValidationErrors || s.Reports.Any(r => !r.Success)) ? 1 : 0;
         }
-
-        internal static CredentialKind Credential =>
-            Enum.Parse<CredentialKind>(Environment.GetEnvironmentVariable("S2S_BENCH_CREDENTIAL") ?? nameof(CredentialKind.Certificate), ignoreCase: true);
     }
 
     /// <summary>Single caller, one cached app token.</summary>
@@ -53,7 +50,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Benchmarks
         public async Task SetupAsync()
         {
             _ests = new FakeEsts(TimeSpan.Zero);
-            _source = TokenSourceFactory.Create(Mode, _ests, BdnEntry.Credential);
+            _source = TokenSourceFactory.Create(Mode, _ests);
             await _source.GetTokenAsync(null, 0, default).ConfigureAwait(false);
         }
 
@@ -88,7 +85,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Benchmarks
         {
             _ests = new FakeEsts(TimeSpan.Zero);
             _tenants = Tenants.Range(0xD000, Generation);
-            _source = TokenSourceFactory.Create(Mode, _ests, BdnEntry.Credential);
+            _source = TokenSourceFactory.Create(Mode, _ests);
             _next = 0;
         }
 
@@ -98,7 +95,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Benchmarks
             if (_next == Generation)
             {
                 _source.Dispose();
-                _source = TokenSourceFactory.Create(Mode, _ests, BdnEntry.Credential);
+                _source = TokenSourceFactory.Create(Mode, _ests);
                 _next = 0;
             }
 

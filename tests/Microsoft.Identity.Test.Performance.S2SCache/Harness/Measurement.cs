@@ -18,7 +18,6 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
         public string Scenario { get; set; }
         public string Variant { get; set; }
         public string Mode { get; set; }
-        public string Credential { get; set; }
         public int Callers { get; set; }
         public int Tenants { get; set; }
         public int Audiences { get; set; }
@@ -139,7 +138,6 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
                 Scenario = scenario,
                 Variant = variant,
                 Mode = context.Mode.ToString(),
-                Credential = context.Credential.ToString(),
                 Callers = callers,
                 Requests = requests,
                 Errors = load.Errors,

@@ -1,7 +1,7 @@
 # S2S token cache benchmark results
 
-MSAL built from `main` (`0aef499b9`). Fake token endpoint with 5 ms latency, 4 pinned CPUs, client secret unless
-noted. Single runs. See [README.md](README.md) for the cache modes and how to run.
+MSAL built from `main` (`0aef499b9`). Fake token endpoint with 5 ms latency, 4 pinned CPUs. Single runs. See
+[README.md](README.md) for the cache modes and how to run.
 
 ## Takeaways
 
@@ -19,8 +19,6 @@ noted. Single runs. See [README.md](README.md) for the cache modes and how to ru
 | 64 | 9.6k | 10.4k | 10.3k | 11.3k |
 | 512 | 16.4k (27 ms) | 34.9k (11 ms) | 35.8k (12 ms) | 47.7k (6.4 ms) |
 | 2048 | 16.9k (118 ms) | 30.9k (64 ms) | 29.6k (68 ms) | 49.8k (20 ms) |
-
-With a certificate, every mode tops out at ~3.6–4.9k req/s, which hides the cache differences.
 
 ## Warm hit
 

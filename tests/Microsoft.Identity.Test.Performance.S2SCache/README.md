@@ -21,7 +21,8 @@ caches built on the same callbacks cost at least as much. Identity.Web's distrib
 L1 miss and writes L2 (synchronously by default) inside MSAL's cache lock; that is not modeled here.
 
 All modes use a logger that mirrors Identity.Web's `ILogger` adapter at Warning: only Critical, Error and Warning are
-enabled (`LogAlways` maps to Trace and is disabled).
+enabled (`LogAlways` maps to Trace and is disabled). All modes use a client secret, so no client assertion is signed on
+token requests and results reflect cache cost.
 
 ## Scenarios
 
@@ -44,16 +45,16 @@ $bench = "tests\Microsoft.Identity.Test.Performance.S2SCache\bin\Release\net10.0
 # Quick end-to-end check
 & $bench run --smoke
 
-# Headline only, isolating cache costs from client-assertion signing
-& $bench run --scenarios cold --credential Secret
+# Headline only
+& $bench run --scenarios cold
 
 # BenchmarkDotNet: single-caller warm hit and cold acquisition per mode
 & $bench bdn --short
 ```
 
-Options (`run`): `--scenarios`, `--modes`, `--credential Certificate|Secret` (default `Certificate`), `--cpus 4`,
+Options (`run`): `--scenarios`, `--modes`, `--cpus 4`,
 `--no-pin`, `--out <dir>`, and per-scenario overrides `--callers`, `--requests`, `--tenants`, `--latency-ms` (default 5),
-`--warmup-seconds`, `--measure-seconds`. For BenchmarkDotNet, set `S2S_BENCH_CREDENTIAL=Secret` to change the credential.
+`--warmup-seconds`, `--measure-seconds`.
 
 To benchmark another MSAL version:
 
@@ -81,10 +82,8 @@ To benchmark another MSAL version:
 
 ## Caveats
 
-- CPU per request is in-process CPU only. It includes the fake token endpoint's work on misses (token creation, JSON).
-  With the default certificate credential, MSAL also signs one client assertion per token request; on Windows the
-  private-key operation may run in another process and is then not counted, while still limiting miss throughput. Both
-  are identical across modes; use `--credential Secret` to isolate cache costs. At 1 caller, CPU per request is dominated
-  by idle thread-pool spinning and is not meaningful.
+- CPU per request is in-process CPU only. It includes the fake token endpoint's work on misses (token creation, JSON),
+  which is identical across modes. At 1 caller, CPU per request is dominated by idle thread-pool spinning and is not
+  meaningful.
 - Results are from single runs; repeat runs to judge variance before drawing fine-grained conclusions.
 - Absolute numbers depend on the machine; compare modes and caller levels within one run.

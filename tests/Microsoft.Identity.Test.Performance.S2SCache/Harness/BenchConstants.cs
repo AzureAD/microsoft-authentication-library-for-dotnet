@@ -15,8 +15,9 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
         // Single-tenant ("non-tenantized") requests use this tenant through the application authority.
         public const string HomeTenant = "00000000-0000-4000-8000-0000000000a1";
 
-        // Placeholder only; the fake token endpoint never validates client credentials.
-        public const string FakeClientCredential = "fake-client-credential";
+        // Placeholder only; the fake token endpoint never validates client credentials. A secret keeps client-assertion
+        // signing off the miss path so results reflect cache cost.
+        public const string FakeClientSecret = "fake-client-secret";
 
         public const int DefaultExpiresInSeconds = 86_399;
 

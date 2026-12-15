@@ -11,10 +11,9 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
     {
         private readonly Action<PhaseResult> _emit;
 
-        public ScenarioContext(CacheMode mode, CredentialKind credential, bool smoke, Options options, EnvironmentInfo environment, Action<PhaseResult> emit)
+        public ScenarioContext(CacheMode mode, bool smoke, Options options, EnvironmentInfo environment, Action<PhaseResult> emit)
         {
             Mode = mode;
-            Credential = credential;
             Smoke = smoke;
             Options = options;
             Environment = environment;
@@ -22,8 +21,6 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
         }
 
         public CacheMode Mode { get; }
-
-        public CredentialKind Credential { get; }
 
         public bool Smoke { get; }
 
@@ -33,7 +30,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Harness
 
         public TimeSpan EstsLatency => TimeSpan.FromMilliseconds(Options.GetDouble("latency-ms", 5));
 
-        public ITokenSource CreateSource(FakeEsts ests) => TokenSourceFactory.Create(Mode, ests, Credential);
+        public ITokenSource CreateSource(FakeEsts ests) => TokenSourceFactory.Create(Mode, ests);
 
         public void Emit(PhaseResult result)
         {

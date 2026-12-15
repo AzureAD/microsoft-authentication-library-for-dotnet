@@ -5,8 +5,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Memory;
@@ -43,16 +41,6 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
         ExternalCache,
     }
 
-    /// <summary>Client credential used for the fake token endpoint.</summary>
-    public enum CredentialKind
-    {
-        /// <summary>Self-signed RSA-2048 certificate; MSAL signs a client assertion on every token request.</summary>
-        Certificate,
-
-        /// <summary>Client secret; removes assertion signing from the miss path to isolate cache costs.</summary>
-        Secret,
-    }
-
     internal interface ITokenSource : IDisposable
     {
         /// <param name="tenant">Tenant to request, or null for the application's home tenant (no WithTenantId).</param>
@@ -65,28 +53,23 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
 
     internal static class TokenSourceFactory
     {
-        private static readonly Lazy<X509Certificate2> s_certificate = new(CreateCertificate);
-
-        public static ITokenSource Create(CacheMode mode, FakeEsts ests, CredentialKind credential) => mode switch
+        public static ITokenSource Create(CacheMode mode, FakeEsts ests) => mode switch
         {
-            CacheMode.MsalInMemory => new MsalTokenSource(CreateApp(ests, credential, disableInternalCache: false), l1: null),
-            CacheMode.MsalSnapshotsOn => new MsalTokenSource(CreateApp(ests, credential, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: true)),
-            CacheMode.MsalSnapshotsOff => new MsalTokenSource(CreateApp(ests, credential, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: false)),
-            CacheMode.ExternalCache => new ExternalCacheTokenSource(CreateApp(ests, credential, disableInternalCache: true)),
+            CacheMode.MsalInMemory => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), l1: null),
+            CacheMode.MsalSnapshotsOn => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: true)),
+            CacheMode.MsalSnapshotsOff => new MsalTokenSource(CreateApp(ests, disableInternalCache: false), new PartitionedL1Provider(useSnapshots: false)),
+            CacheMode.ExternalCache => new ExternalCacheTokenSource(CreateApp(ests, disableInternalCache: true)),
             _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
 
-        private static IConfidentialClientApplication CreateApp(FakeEsts ests, CredentialKind credential, bool disableInternalCache)
+        private static IConfidentialClientApplication CreateApp(FakeEsts ests, bool disableInternalCache)
         {
             var builder = ConfidentialClientApplicationBuilder.Create(Guid.NewGuid().ToString())
                 .WithAuthority(BenchConstants.AuthorityHost + BenchConstants.HomeTenant)
+                .WithClientSecret(BenchConstants.FakeClientSecret)
                 .WithHttpClientFactory(ests)
                 .WithLegacyCacheCompatibility(false)
                 .WithLogging(new WarningIdentityLogger(), enablePiiLogging: false);
-
-            builder = credential == CredentialKind.Certificate
-                ? builder.WithCertificate(s_certificate.Value)
-                : builder.WithClientSecret(BenchConstants.FakeClientCredential);
 
             if (disableInternalCache)
             {
@@ -94,14 +77,6 @@ namespace Microsoft.Identity.Test.Performance.S2SCache.Sources
             }
 
             return builder.Build();
-        }
-
-        private static X509Certificate2 CreateCertificate()
-        {
-            using RSA rsa = RSA.Create(2048);
-            var request = new CertificateRequest("CN=msal-s2s-cache-benchmark", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-            using X509Certificate2 ephemeral = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
-            return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pkcs12), password: null, X509KeyStorageFlags.EphemeralKeySet);
         }
     }
 

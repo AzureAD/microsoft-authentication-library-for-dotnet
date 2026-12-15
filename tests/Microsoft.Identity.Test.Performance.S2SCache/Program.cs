@@ -55,7 +55,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
         {
             Console.WriteLine("Usage:");
             Console.WriteLine("  run   [--scenarios cold,mixed,warm,race] [--modes MsalInMemory,MsalSnapshotsOn,MsalSnapshotsOff,ExternalCache]");
-            Console.WriteLine("        [--smoke] [--credential Certificate|Secret] [--cpus 4] [--no-pin] [--out dir]");
+            Console.WriteLine("        [--smoke] [--cpus 4] [--no-pin] [--out dir]");
             Console.WriteLine("        [--callers 1,8,64] [--requests N] [--tenants 1,100] [--latency-ms 5] [--warmup-seconds 2] [--measure-seconds 10]");
             Console.WriteLine("  child --scenario <name> --mode <mode> [same scenario options]   (one scenario and mode in this process)");
             Console.WriteLine("  bdn   [--short] [BenchmarkDotNet options, e.g. --filter *WarmHit*]");
@@ -66,7 +66,6 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
             NativeMethods.EnableHighResolutionTimer();
             string scenario = options.Get("scenario", null) ?? throw new ArgumentException("--scenario is required.");
             CacheMode mode = Enum.Parse<CacheMode>(options.Get("mode", null) ?? throw new ArgumentException("--mode is required."), ignoreCase: true);
-            CredentialKind credential = Enum.Parse<CredentialKind>(options.Get("credential", nameof(CredentialKind.Certificate)), ignoreCase: true);
 
             EnvironmentInfo environment = await EnvironmentInfo.CaptureAsync().ConfigureAwait(false);
             for (int attempt = 1; attempt < 3 && environment.TaskDelay5MsActualMs > MaxTaskDelay5Ms; attempt++)
@@ -85,7 +84,7 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
                 return 3;
             }
 
-            var context = new ScenarioContext(mode, credential, options.Flag("smoke"), options, environment, r => Console.WriteLine(ResultPrefix + JsonSerializer.Serialize(r)));
+            var context = new ScenarioContext(mode, options.Flag("smoke"), options, environment, r => Console.WriteLine(ResultPrefix + JsonSerializer.Serialize(r)));
             await S2SScenarios.WarmUpProcessAsync(context).ConfigureAwait(false);
             await S2SScenarios.RunAsync(scenario, context).ConfigureAwait(false);
             context.Log(string.Create(CultureInfo.InvariantCulture, $"MSAL warning-or-higher log entries: {WarningIdentityLogger.Entries}"));
@@ -236,7 +235,6 @@ namespace Microsoft.Identity.Test.Performance.S2SCache
                 sb.AppendLine(Invariant($"- MSAL: {env.MsalVersion}"));
                 sb.AppendLine(Invariant($"- Machine logical processors: {machineProcessors}"));
                 sb.AppendLine(Invariant($"- Per scenario/mode (CPUs, measured Task.Delay(5)): {string.Join(", ", environments.Select(e => $"{e.Key}={e.Value.ProcessorCount}/{e.Value.TaskDelay5MsActualMs:F1} ms"))}"));
-                sb.AppendLine(Invariant($"- Credential: {results.FirstOrDefault()?.Credential}"));
             }
 
             foreach (string failure in failures)
