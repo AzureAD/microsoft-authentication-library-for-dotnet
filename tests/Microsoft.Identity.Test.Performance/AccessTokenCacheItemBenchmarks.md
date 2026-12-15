@@ -87,6 +87,36 @@ gh workflow run id-jag-cache-benchmarks-manual.yml --repo hossnrabbit/msal-id-ja
 
 The offline smoke entry point compiles the same operation bodies without BenchmarkDotNet and validates every population/scenario using existing SDK binaries. It provides correctness checks, not performance results. The cache-item run and the lookup/storage run are reported separately below.
 
+## Partitioned-Cache Rate Results, 2026-12-15
+
+[Run 49609352094](https://github.com/hossnrabbit/msal-id-jag-benchmarks/actions/runs/49609352094) completed in 19 minutes 59 seconds using harness `f94d355f9fa4ca26da6511eb734ab8a769846ea7`. Baseline source was `c3fd03f44905abd869cc221909cee480ccfbfe61`; the partitioned SDK was `fddc0225dfe189e89dfa369534ea454c7d7c3564`. Both ran on the same Ubuntu 26.04.1 x64 runner, .NET 10.0.16, SDK 10.0.405, Release configuration, with four workers and the identical security dependency updates documented above.
+
+Each cell is **p50 / p90 / p99 cache-execution latency in microseconds**. N is the number of ordinary tokens in one account. Mixed scenarios add N ID-JAG grants, for 2N entries overall; the new internal split selects only the requested token kind's N-entry partition.
+
+| Cache size N | Requests/sec | Baseline: ordinary only | 1. No ID-JAG tokens | 2. Ordinary lookup, mixed cache | 3. ID-JAG lookup, mixed cache |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 100 | 12.26 / 26.28 / 46.17 | 11.65 / 24.03 / 46.72 | 11.33 / 25.28 / 47.25 | 12.98 / 25.04 / 46.71 |
+| 10 | 1000 | 3.74 / 14.12 / 28.62 | 2.62 / 12.57 / 24.91 | 2.34 / 11.40 / 15.28 | 2.42 / 13.21 / 17.02 |
+| 100 | 100 | 25.73 / 30.52 / 47.38 | 25.19 / 29.49 / 46.84 | 25.73 / 30.78 / 47.80 | 27.09 / 32.67 / 49.42 |
+| 100 | 1000 | 13.17 / 26.37 / 36.92 | 13.10 / 26.51 / 34.41 | 12.99 / 26.50 / 35.05 | 11.76 / 28.47 / 39.42 |
+| 1000 | 100 | 127.29 / 149.00 / 172.30 | 139.32 / 162.55 / 185.60 | 138.39 / 164.23 / 200.99 | 129.59 / 159.00 / 196.22 |
+| 1000 | 1000 | 155.66 / 191.06 / 215.64 | 163.30 / 205.50 / 241.05 | 161.88 / 201.60 / 237.39 | 147.32 / 193.58 / 227.36 |
+| 10000 | 100 | 1340.09 / 1380.80 / 1646.38 | 1388.47 / 1531.07 / 1711.66 | 1381.25 / 1522.07 / 1774.79 | 1211.42 / 1259.47 / 1498.26 |
+| 10000 | 1000 | 1928.90 / 2069.63 / 2460.68 | 1857.13 / 1977.98 / 2433.49 | 1960.97 / 2091.57 / 2493.00 | 1748.58 / 1861.69 / 2288.74 |
+
+All 32 windows completed their full scheduled counts: 132,000 baseline and 396,000 feature requests, **528,000 total, zero errors**. All met the configured rate check. Achieved completion throughput was 100 requests/sec for the 100-request windows and approximately 999.997 to 1,000 requests/sec for the 1,000-request windows.
+
+### Timing Boundaries and Validity
+
+- These are individual-request nearest-rank percentiles, not percentiles of iteration means. Every percentile was independently recomputed from the raw samples.
+- The table measures the cache operation from worker start to completion. It excludes scheduling and queue delays, which are retained separately in the artifacts. It does not measure HTTP, public builder overhead, or distributed cache-provider I/O.
+- The 5 ms pacer can batch arrivals. Across all windows, the largest scheduling-delay p99 was 6,062.055 us and the largest queue-delay p99 was 2,257.139 us. Those generator/queue costs must not be presented as SDK lookup latency; scheduled-to-completion distributions are also available.
+- Windows ran sequentially, with five seconds of rate-matched warmup and 30 seconds of measurement each. This is one hosted-runner observation, not a statistical guarantee across machines or an acceptance threshold.
+- The mixed-cache scenarios no longer require copying ordinary and ID-JAG candidates together. However, the data does not show universally lower latency: some feature percentiles remain above baseline. Further investigation is needed before claiming no regression.
+- Do not compare these request-rate percentiles directly with the earlier BenchmarkDotNet means or call their differences a controlled before/after partition-speedup experiment; the harness and sampling method differ.
+
+Artifact `id-jag-cache-comparison-49609352094` (ID `16915620435`) contains per-window summaries and raw execution, scheduling, queue, and scheduled-to-completion samples, plus exact source revisions, runtime information, and dependency manifests.
+
 ## Lookup/storage BenchmarkDotNet result, 2026-12-11
 
 [Run 48905533758](https://github.com/hossnrabbit/msal-id-jag-benchmarks/actions/runs/48905533758) completed all **24 baseline and 72 feature cases** in 25 minutes 34 seconds, including the setup correctness checks. Harness revision: `5fbee0bf4571843fe29140534cf5f5f1b2818ef7`. Baseline/feature source revisions and matched security updates are the same as the item run. Both sides used one Ubuntu 26.04.1 x64 runner with AMD EPYC 7763, .NET 10.0.16, SDK 10.0.405, Release configuration, and BenchmarkDotNet 0.13.12. This is a different machine from the earlier item run; do not compare absolute timings across those runs.
