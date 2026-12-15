@@ -393,9 +393,11 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public async Task AcquireTokenSilent_LegacyPartition_RoundTripMigratesAfterSuccessfulRefresh_Async(bool returnRefreshToken)
+        [DataRow(false, false)]
+        [DataRow(false, true)]
+        [DataRow(true, false)]
+        [DataRow(true, true)]
+        public async Task AcquireTokenSilent_ExistingPartition_RoundTripPreservesPartitionAfterRefresh_Async(bool returnRefreshToken, bool partitionRefreshToken)
         {
             using (var httpManager = new MockHttpManager())
             {
@@ -411,8 +413,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                     .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
                     .WithCachePartitionKey("other", "B", partitionRefreshToken: true)
                     .ExecuteAsync().ConfigureAwait(false);
-                var legacyRefreshToken = original.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
-                Assert.HasCount(2, legacyRefreshToken.AdditionalCacheKeyComponents);
+                var existingRefreshToken = original.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+                Assert.HasCount(2, existingRefreshToken.AdditionalCacheKeyComponents);
                 byte[] serializedCache = ((ITokenCacheSerializer)original.UserTokenCache).SerializeMsalV3();
 
                 var restarted = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
@@ -434,7 +436,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 handler.ExpectedPostData = new Dictionary<string, string>
                 {
                     { OAuth2Parameter.GrantType, OAuth2GrantType.RefreshToken },
-                    { OAuth2Parameter.RefreshToken, legacyRefreshToken.Secret }
+                    { OAuth2Parameter.RefreshToken, existingRefreshToken.Secret }
                 };
                 var response = JsonNode.Parse(await handler.ResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false)).AsObject();
                 if (returnRefreshToken)
@@ -450,35 +452,46 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 // Act
                 var refreshed = await restarted.AcquireTokenSilent(TestConstants.s_scope, result.Account)
-                    .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                    .WithCachePartitionKey("session", "A", partitionRefreshToken: partitionRefreshToken)
                     .WithCachePartitionKey("other", "B")
                     .WithForceRefresh(true)
                     .ExecuteAsync().ConfigureAwait(false);
 
                 // Assert
                 Assert.AreEqual(TokenSource.IdentityProvider, refreshed.AuthenticationResultMetadata.TokenSource);
-                var migrated = restarted.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
-                Assert.HasCount(1, migrated.AdditionalCacheKeyComponents);
-                Assert.AreEqual("A", migrated.AdditionalCacheKeyComponents["session"]);
-                Assert.AreEqual(returnRefreshToken ? "rotated-refresh-token" : legacyRefreshToken.Secret, migrated.Secret);
+                var retained = restarted.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+                Assert.HasCount(2, retained.AdditionalCacheKeyComponents);
+                Assert.AreEqual("A", retained.AdditionalCacheKeyComponents["session"]);
+                Assert.AreEqual("B", retained.AdditionalCacheKeyComponents["other"]);
+                Assert.AreEqual(existingRefreshToken.CacheKey, retained.CacheKey);
+                Assert.AreEqual(returnRefreshToken ? "rotated-refresh-token" : existingRefreshToken.Secret, retained.Secret);
                 ((ITokenCacheSerializer)original.UserTokenCache).DeserializeMsalV3(serializedCache, shouldClearExistingCache: true);
-                Assert.AreEqual(migrated.CacheKey, original.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().CacheKey);
+                Assert.AreEqual(existingRefreshToken.CacheKey, original.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().CacheKey);
 
-                var nextHandler = httpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
-                nextHandler.ExpectedPostData = new Dictionary<string, string> { { OAuth2Parameter.RefreshToken, migrated.Secret } };
-                await restarted.AcquireTokenSilent(TestConstants.s_scope, result.Account)
+                var mismatch = await AssertException.TaskThrowsAsync<MsalUiRequiredException>(() => restarted
+                    .AcquireTokenSilent(TestConstants.s_scope, result.Account)
                     .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
                     .WithCachePartitionKey("other", "C")
                     .WithForceRefresh(true)
+                    .ExecuteAsync()).ConfigureAwait(false);
+                Assert.AreEqual(MsalError.NoTokensFoundError, mismatch.ErrorCode);
+
+                var nextHandler = httpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
+                nextHandler.ExpectedPostData = new Dictionary<string, string> { { OAuth2Parameter.RefreshToken, retained.Secret } };
+                await restarted.AcquireTokenSilent(TestConstants.s_scope, result.Account)
+                    .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                    .WithCachePartitionKey("other", "B", partitionRefreshToken: true)
+                    .WithForceRefresh(true)
                     .ExecuteAsync().ConfigureAwait(false);
                 Assert.HasCount(1, restarted.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
+                Assert.AreEqual(existingRefreshToken.CacheKey, restarted.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().CacheKey);
             }
         }
 
         [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
-        public async Task AcquireTokenSilent_CorrectedPartition_PreferredOverLegacy_Async(bool reverseOrder)
+        public async Task AcquireTokenSilent_SelectedPartition_PreferredOverFullPartition_Async(bool reverseOrder)
         {
             using (var httpManager = new MockHttpManager())
             {
@@ -490,21 +503,21 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                     .WithInstanceDiscovery(false)
                     .BuildConcrete();
                 AuthenticationResult result = null;
-                foreach (bool legacy in reverseOrder ? new[] { false, true } : new[] { true, false })
+                foreach (bool fullPartition in reverseOrder ? new[] { false, true } : new[] { true, false })
                 {
                     var handler = httpManager.AddSuccessTokenResponseMockHandlerForPost();
                     var response = JsonNode.Parse(await handler.ResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false)).AsObject();
-                    response[OAuth2Parameter.RefreshToken] = legacy ? "legacy-rt" : "corrected-rt";
+                    response[OAuth2Parameter.RefreshToken] = fullPartition ? "full-partition-rt" : "selected-partition-rt";
                     handler.ResponseMessage.Content.Dispose();
                     handler.ResponseMessage.Content = new StringContent(response.ToJsonString());
                     result = await app.AcquireTokenByAuthorizationCode(TestConstants.s_scope, TestConstants.DefaultAuthorizationCode)
                         .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
-                        .WithCachePartitionKey("other", "B", partitionRefreshToken: legacy)
+                        .WithCachePartitionKey("other", "B", partitionRefreshToken: fullPartition)
                         .ExecuteAsync().ConfigureAwait(false);
                 }
                 Assert.HasCount(2, app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
                 var refreshHandler = httpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
-                refreshHandler.ExpectedPostData = new Dictionary<string, string> { { OAuth2Parameter.RefreshToken, "corrected-rt" } };
+                    refreshHandler.ExpectedPostData = new Dictionary<string, string> { { OAuth2Parameter.RefreshToken, "selected-partition-rt" } };
 
                 // Act
                 await app.AcquireTokenSilent(TestConstants.s_scope, result.Account)
@@ -515,7 +528,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 // Assert
                 Assert.HasCount(2, app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens());
-                Assert.AreEqual("legacy-rt", app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens()
+                Assert.AreEqual("full-partition-rt", app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens()
                     .Single(item => item.AdditionalCacheKeyComponents.Count == 2).Secret);
             }
         }
@@ -528,7 +541,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [DataRow("account")]
         [DataRow("client")]
         [DataRow("environment")]
-        public async Task AcquireTokenSilent_LegacyPartition_RejectsNonMatchingIdentity_Async(string mismatch)
+        public async Task AcquireTokenSilent_ExistingPartition_RejectsNonMatchingIdentity_Async(string mismatch)
         {
             using (var httpManager = new MockHttpManager())
             {
@@ -583,7 +596,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        public async Task AcquireTokenSilent_LegacyPartition_FailedRefreshDoesNotMigrate_Async()
+        public async Task AcquireTokenSilent_ExistingPartition_FailedRefreshLeavesCacheUnchanged_Async()
         {
             using (var httpManager = new MockHttpManager())
             {
@@ -599,9 +612,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                     .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
                     .WithCachePartitionKey("other", "B", partitionRefreshToken: true)
                     .ExecuteAsync().ConfigureAwait(false);
-                var legacy = app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+                var existing = app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
                 var handler = httpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
-                handler.ExpectedPostData = new Dictionary<string, string> { { OAuth2Parameter.RefreshToken, legacy.Secret } };
+                handler.ExpectedPostData = new Dictionary<string, string> { { OAuth2Parameter.RefreshToken, existing.Secret } };
                 handler.ResponseMessage = MockHelpers.CreateFailureTokenResponseMessage("invalid_grant");
 
                 // Act
@@ -612,7 +625,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                     .ExecuteAsync()).ConfigureAwait(false);
 
                 // Assert
-                Assert.AreEqual(legacy.CacheKey, app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().CacheKey);
+                Assert.AreEqual(existing.CacheKey, app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().CacheKey);
                 Assert.HasCount(2, app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().AdditionalCacheKeyComponents);
             }
         }

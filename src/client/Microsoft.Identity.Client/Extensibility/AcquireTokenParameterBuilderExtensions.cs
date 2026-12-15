@@ -86,6 +86,7 @@ namespace Microsoft.Identity.Client.Extensibility
         /// partitioning for this key or undo an earlier opt-in for the same key.
         /// </param>
         /// <returns>The builder to chain .With methods.</returns>
+        /// <remarks>Existing cached refresh tokens retain their partition components when refreshed.</remarks>
         public static T WithCachePartitionKey<T>(
             this BaseAbstractAcquireTokenParameterBuilder<T> builder,
             string key,

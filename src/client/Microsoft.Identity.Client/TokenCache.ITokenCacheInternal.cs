@@ -263,12 +263,6 @@ namespace Microsoft.Identity.Client
                     {
                         logger.Info("[SaveTokenResponseAsync] Saving RT in cache...");
                         Accessor.SaveRefreshToken(msalRefreshTokenCacheItem);
-                        if (requestParams.LegacyRefreshToken is not null &&
-                            !string.Equals(requestParams.LegacyRefreshToken.CacheKey, msalRefreshTokenCacheItem.CacheKey, StringComparison.Ordinal))
-                        {
-                            Accessor.DeleteRefreshToken(requestParams.LegacyRefreshToken);
-                            requestParams.LegacyRefreshToken = null;
-                        }
                     }
 
                     UpdateAppMetadata(
@@ -890,7 +884,6 @@ namespace Microsoft.Identity.Client
             AuthenticationRequestParameters requestParams,
             string familyId)
         {
-            requestParams.LegacyRefreshToken = null;
             if (requestParams.Authority == null)
             {
                 return null;
@@ -931,13 +924,7 @@ namespace Microsoft.Identity.Client
 
                 if (refreshTokens.Count > 0)
                 {
-                    var refreshToken = refreshTokens[0];
-                    if (string.IsNullOrEmpty(familyId) && requestParams.PartitionRefreshToken &&
-                        !MatchesRefreshTokenPartition(refreshToken, requestParams.RefreshTokenCacheKeyComponents))
-                    {
-                        requestParams.LegacyRefreshToken = refreshToken;
-                    }
-                    return refreshToken;
+                    return refreshTokens.FirstOrDefault();
                 }
             }
             else
