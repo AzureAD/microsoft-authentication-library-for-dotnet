@@ -204,7 +204,7 @@ namespace Microsoft.Identity.Test.Unit
         {
             // Arrange
             using var generated = CreateEcdsaCertificate(bits);
-            using var certificate = new X509Certificate2(generated.Export(X509ContentType.Pfx),
+            using var certificate = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx),
                 string.Empty, X509KeyStorageFlags.EphemeralKeySet);
             var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, TestConstants.AuthorityTenant);
 
@@ -353,7 +353,7 @@ namespace Microsoft.Identity.Test.Unit
         {
             // Arrange
             using var certificate = CreateEcdsaCertificate(256);
-            using var publicOnly = new X509Certificate2(certificate.RawData);
+            using var publicOnly = X509CertificateLoader.LoadCertificate(certificate.RawData);
             using var harness = CreateTestHarness();
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityTenant).WithInstanceDiscovery(false)
@@ -425,7 +425,7 @@ namespace Microsoft.Identity.Test.Unit
                 using var stillUsable = certificate.GetECDsaPrivateKey();
                 Assert.Throws<CryptographicException>(() => stillUsable.ExportParameters(true));
                 Assert.AreEqual(0, rsaSpy.Calls);
-                using var publicOnly = new X509Certificate2(certificate.RawData);
+                using var publicOnly = X509CertificateLoader.LoadCertificate(certificate.RawData);
                 Assert.AreEqual(MsalError.CertWithoutPrivateKey,
                     Assert.ThrowsExactly<MsalClientException>(() =>
                         ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId).WithCertificate(publicOnly)).ErrorCode);
@@ -441,7 +441,7 @@ namespace Microsoft.Identity.Test.Unit
             foreach (var fixture in fixtures.RootElement.EnumerateArray())
             {
                 int bits = fixture.GetProperty("Bits").GetInt32();
-                using var certificate = new X509Certificate2(Convert.FromBase64String(fixture.GetProperty("Certificate").GetString()));
+                using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(fixture.GetProperty("Certificate").GetString()));
                 byte[] expected = Convert.FromBase64String(fixture.GetProperty("Signature").GetString());
                 string message = fixture.GetProperty("Message").GetString();
                 Assert.IsTrue(expected[0] == 0 || expected[expected.Length / 2] == 0);

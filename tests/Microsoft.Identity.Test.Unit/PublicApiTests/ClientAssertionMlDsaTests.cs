@@ -970,7 +970,7 @@ namespace Microsoft.Identity.Test.Unit
 
         private static X509Certificate2 LoadPublicCertificateFixture(string fileName)
         {
-            return new X509Certificate2(ResourceHelper.GetTestResourceRelativePath(Path.Combine("MlDsa", fileName)));
+            return X509CertificateLoader.LoadCertificateFromFile(ResourceHelper.GetTestResourceRelativePath(Path.Combine("MlDsa", fileName)));
         }
 
         internal static X509Certificate2 CreatePublicCertificate(
@@ -1035,7 +1035,7 @@ namespace Microsoft.Identity.Test.Unit
                     certificate.WriteEncodedValue(signatureAlgorithm.Encode());
                     certificate.WriteBitString(issuerKey.SignData(encodedTbs, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
                 }
-                return new X509Certificate2(certificate.Encode());
+                return X509CertificateLoader.LoadCertificate(certificate.Encode());
             }
         }
 
