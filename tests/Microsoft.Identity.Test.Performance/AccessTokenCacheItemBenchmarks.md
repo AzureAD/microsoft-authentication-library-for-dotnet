@@ -9,7 +9,7 @@ This temporary benchmark branch is independent of the ID-JAG feature PR. It does
 - Repository permissions are `contents: read`; checkout does not persist credentials.
 - No lab secrets, Azure credentials, repository writes, PR comments, shared cache updates, or `gh-pages` publishing are used.
 - The job checks out the harness plus two full SDK commit SHAs from `AzureAD/microsoft-authentication-library-for-dotnet` on the same runner, using the same benchmark bodies and pinned SDK version. It can run from a separate fork without copying SDK branches there.
-- `benchmark_suite` selects either the item microbenchmarks or the real cache lookup/storage benchmarks: five warmup iterations, ten measured iterations, and one launch per case.
+- `benchmark_suite` selects item microbenchmarks, cache lookup/storage microbenchmarks, or per-request fixed-rate lookup tests. The two BenchmarkDotNet suites use five warmup iterations, ten measured iterations, and one launch per case.
 - Results, allocation measurements, environment details, and commit identifiers are uploaded as artifacts retained for seven days.
 
 GitHub requires a newly dispatched workflow to exist on the repository's default branch. Pushing this branch alone does not make this new workflow dispatchable. Use a separate reviewed workflow PR, or an explicitly approved fork with the workflow on its default branch. Do not enable the existing workflow to work around that requirement.
@@ -42,7 +42,7 @@ dotnet run --project tests/Microsoft.Identity.Test.Performance/Microsoft.Identit
 
 Select `benchmark_suite=cache-lookup-storage` to run `TokenCacheLookupStorageBenchmarks` instead of the item suite. It calls the real `ITokenCacheInternal.FindAccessTokenAsync` and `SaveTokenResponseAsync` implementations, including scope/component/tenant filtering, cache indexing, the save semaphore, and overlapping-token replacement. Requests and token responses are prepared outside the timed operations. There are no serialization callbacks or external cache providers; any attempted HTTP request throws.
 
-Populations are `(accounts, tokens per account per kind)` = `(1, 10)`, `(1, 1000)`, and `(1000, 10)`. Baseline has ordinary tokens only. The feature adds ordinary requests in a mixed ordinary/ID-JAG cache and ID-JAG requests in that same cache layout. Mixed populations contain twice as many access-token entries; only ordinary-only rows are like-for-like baseline comparisons. Tokens have synthetic approximately 1 KB payloads and an expiry comfortably beyond the cache refresh buffer.
+Current populations are one account with 10, 100, 1,000, or 10,000 tokens per kind. The historical December 11 lookup/storage run below used `(1, 10)`, `(1, 1000)`, and `(1000, 10)` instead. Baseline has ordinary tokens only. The feature adds ordinary requests in a mixed ordinary/ID-JAG cache and ID-JAG requests in that same cache layout. Mixed populations contain twice as many access-token entries; only ordinary-only rows are like-for-like baseline comparisons. Tokens have synthetic approximately 1 KB payloads and an expiry comfortably beyond the cache refresh buffer.
 
 | Operation | Measured behavior |
 | --- | --- |
@@ -55,7 +55,35 @@ Populations are `(accounts, tokens per account per kind)` = `(1, 10)`, `(1, 1000
 | InsertAndRemoveAsync | Save a new scope, then remove that entry; the reported cost intentionally includes both operations |
 | SerializeCache | Serialize the entire populated MSAL V3 cache |
 
-This is 24 baseline and 72 feature cases. Setup verifies hits/misses, scope-case behavior, exact entry counts, replacement isolation between token kinds, successful new insertion/removal, and full-cache serialization round trips. It emits serialized cache footprints in the job log. Cache population is fixed during measurement, so insertions cannot silently turn into replacements or grow the cache indefinitely.
+The current microbenchmark matrix is 32 baseline and 96 feature cases; the historical run below had 24 and 72. Setup verifies hits/misses, scope-case behavior, exact entry counts, replacement isolation between token kinds, successful new insertion/removal, and full-cache serialization round trips. It emits serialized cache footprints in the job log. Cache population is fixed during measurement, so insertions cannot silently turn into replacements or grow the cache indefinitely.
+
+## Fixed-Rate Request Percentiles
+
+Select `benchmark_suite=cache-request-rate` for the requested p50/p90/p99 comparison. This mode is a small .NET timer/channel harness, not a BenchmarkDotNet iteration-percentile report. It reuses the correctness-checked cache setup and performs successful in-memory access-token lookups, without network acquisition or external persistence.
+
+| Dimension | Values |
+| --- | --- |
+| Cache size N | 10, 100, 1,000, 10,000 ordinary tokens in one account |
+| Mixed cache | N ordinary tokens plus N ID-JAG grants |
+| Requested rate | 100 or 1,000 requests/sec |
+| Baseline | Pre-ID-JAG SDK, ordinary tokens only |
+| Feature scenario 1 | Ordinary requests, no ID-JAG tokens |
+| Feature scenario 2 | Ordinary requests, mixed ordinary/ID-JAG cache |
+| Feature scenario 3 | ID-JAG requests, mixed ordinary/ID-JAG cache |
+| Warmup / measurement | 5 seconds / 30 seconds per configuration |
+| Percentiles | Nearest-rank p50/p90/p99 over individual request samples |
+
+There are eight baseline windows and 24 feature windows. At 100 requests/sec each measured window schedules 3,000 requests; at 1,000 requests/sec it schedules 30,000. Warmup samples are excluded. The primary table reports cache-execution latency in microseconds, excluding generator scheduling and worker-queue delays, which are recorded separately.
+
+The producer uses elapsed time to enqueue independently scheduled arrivals on 5 ms pacing ticks. Late ticks catch up rather than silently omit planned requests; injection may therefore occur in small batches rather than at perfectly uniform sub-millisecond intervals. Each worker has its own prepared request context. Raw samples retain execution, scheduling, queue, and scheduled-to-completion times. Reports include actual completion throughput, errors, and the number completed within the requested window. `TargetMet` requires zero errors and at least 98% of scheduled requests completed within that window; it is a rate-attainment check, not a latency acceptance threshold.
+
+The .NET harness uses only existing dependencies. NBomber was considered but not added because its current license requires an organizational license. The short `--smoke` mode checks mechanics at size 10 and 100 requests/sec; it is not the final performance matrix.
+
+The partitioned SDK revision for this comparison is `fddc0225dfe189e89dfa369534ea454c7d7c3564`. It keeps ordinary and ID-JAG access tokens in separate internal maps under the existing account/OBO keys. Full enumeration combines both; refresh-token and external cache keys are unchanged. The ordinary-only baseline remains `c3fd03f44905abd869cc221909cee480ccfbfe61`.
+
+```powershell
+gh workflow run id-jag-cache-benchmarks-manual.yml --repo hossnrabbit/msal-id-jag-benchmarks --ref benchmarks/id-jag-cache-comparison -f baseline_commit=c3fd03f44905abd869cc221909cee480ccfbfe61 -f feature_commit=fddc0225dfe189e89dfa369534ea454c7d7c3564 -f feature_scope_policy=true -f benchmark_suite=cache-request-rate
+```
 
 The offline smoke entry point compiles the same operation bodies without BenchmarkDotNet and validates every population/scenario using existing SDK binaries. It provides correctness checks, not performance results. The cache-item run and the lookup/storage run are reported separately below.
 

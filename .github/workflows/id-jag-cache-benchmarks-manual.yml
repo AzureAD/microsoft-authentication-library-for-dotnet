@@ -24,6 +24,7 @@ on:
         options:
           - cache-items
           - cache-lookup-storage
+          - cache-request-rate
 
 permissions:
   contents: read
@@ -92,7 +93,7 @@ jobs:
             'System.ValueTuple' = '4.6.2'
           }
           foreach ($revision in @('baseline', 'feature')) {
-            foreach ($file in @('AccessTokenCacheItemBenchmarks.cs', 'TokenCacheLookupStorageBenchmarks.cs', 'Program.cs', 'TokenCacheSnapshotBenchmarks.cs', 'Microsoft.Identity.Test.Performance.csproj')) {
+            foreach ($file in @('AccessTokenCacheItemBenchmarks.cs', 'TokenCacheLookupStorageBenchmarks.cs', 'CacheRequestRateTests.cs', 'Program.cs', 'TokenCacheSnapshotBenchmarks.cs', 'Microsoft.Identity.Test.Performance.csproj')) {
               Copy-Item "harness/$project/$file" "$revision/$project/$file"
             }
             $projectPath = (Resolve-Path "$revision/$project/Microsoft.Identity.Test.Performance.csproj").Path
@@ -116,6 +117,7 @@ jobs:
           $filter = switch ($env:BENCHMARK_SUITE) {
             'cache-items' { '*AccessTokenCacheItemBenchmarks*' }
             'cache-lookup-storage' { '*TokenCacheLookupStorageBenchmarks*' }
+            'cache-request-rate' { '' }
             default { throw 'Unsupported benchmark suite.' }
           }
           $artifactRoot = Join-Path $env:GITHUB_WORKSPACE 'comparison-artifacts'
@@ -132,7 +134,12 @@ jobs:
               Copy-Item Directory.Packages.props "$artifactRoot/$revision-Directory.Packages.props"
               dotnet restore tests/Microsoft.Identity.Test.Performance
               if ($LASTEXITCODE -ne 0) { throw "$revision restore failed." }
-              dotnet run --project tests/Microsoft.Identity.Test.Performance --no-restore -c Release -f net10.0 -- --filter $filter --warmupCount 5 --iterationCount 10 --launchCount 1 --exporters json --artifacts "$artifactRoot/$revision"
+              if ($env:BENCHMARK_SUITE -eq 'cache-request-rate') {
+                dotnet run --project tests/Microsoft.Identity.Test.Performance --no-restore -c Release -f net10.0 -- --cache-request-rate "$artifactRoot/$revision"
+              }
+              else {
+                dotnet run --project tests/Microsoft.Identity.Test.Performance --no-restore -c Release -f net10.0 -- --filter $filter --warmupCount 5 --iterationCount 10 --launchCount 1 --exporters json --artifacts "$artifactRoot/$revision"
+              }
               if ($LASTEXITCODE -ne 0) { throw "$revision benchmarks failed." }
             }
             finally { Pop-Location }

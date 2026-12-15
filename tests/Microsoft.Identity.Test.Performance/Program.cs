@@ -20,6 +20,13 @@ namespace Microsoft.Identity.Test.Performance
 
         public static void Main(string[] args)
         {
+#if !USE_IDENTITY_WEB
+            if (args.Contains("--cache-request-rate", StringComparer.Ordinal))
+            {
+                CacheRequestRateTests.RunAsync(args).GetAwaiter().GetResult();
+                return;
+            }
+#endif
             Logger.Log("Started running performance tests.");
 
             try

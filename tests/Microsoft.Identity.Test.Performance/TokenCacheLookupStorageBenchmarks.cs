@@ -45,7 +45,7 @@ namespace Microsoft.Identity.Test.Performance
 #endif
         public (int Accounts, int TokensPerAccount) CacheSize { get; set; } = (1, 10);
 
-        public IEnumerable<(int, int)> CacheSizes => new[] { (1, 10), (1, 1000), (1000, 10) };
+        public IEnumerable<(int, int)> CacheSizes => new[] { (1, 10), (1, 100), (1, 1000), (1, 10000) };
 
 #if BENCHMARK_DOTNET
 #if IDJAG_SCOPE_POLICY
@@ -183,6 +183,12 @@ namespace Microsoft.Identity.Test.Performance
         [Benchmark]
 #endif
         public Task LookupHitAsync() => _cache.FindAccessTokenAsync(_hit);
+
+        internal Func<Task<bool>> CreateLookupOperation()
+        {
+            var request = CreateRequest(0, "Files.Read0", RequestIdJag);
+            return async () => await _cache.FindAccessTokenAsync(request).ConfigureAwait(false) is not null;
+        }
 
 #if BENCHMARK_DOTNET
         [Benchmark]
