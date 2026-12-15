@@ -460,6 +460,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 .ToArray())
             {
                 cacheKeyComponents.Remove(cacheKeyComponent);
+                AuthenticationRequestParameters.RefreshTokenCacheKeyComponents?.Remove(cacheKeyComponent);
             }
         }
 

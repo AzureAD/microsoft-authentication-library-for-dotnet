@@ -81,8 +81,9 @@ namespace Microsoft.Identity.Client.Extensibility
         /// <param name="value">The partition key value.</param>
         /// <param name="partitionRefreshToken">
         /// When <see langword="true"/>, the refresh token is also stored and looked up using
-        /// the partition key. When <see langword="false"/>, only the access token is partitioned
-        /// and the refresh token remains in the shared pool.
+        /// this partition key. Other keys participate in refresh-token partitioning only when
+        /// explicitly enabled. Passing <see langword="false"/> does not enable refresh-token
+        /// partitioning for this key or undo an earlier opt-in for the same key.
         /// </param>
         /// <returns>The builder to chain .With methods.</returns>
         public static T WithCachePartitionKey<T>(
@@ -121,6 +122,11 @@ namespace Microsoft.Identity.Client.Extensibility
             builder.CommonParameters.CacheKeyComponents ??= new SortedList<string, Func<CancellationToken, Task<string>>>();
             string capturedValue = value;
             builder.CommonParameters.CacheKeyComponents[key] = (CancellationToken _) => Task.FromResult(capturedValue);
+            if (partitionRefreshToken)
+            {
+                builder.CommonParameters.RefreshTokenCacheKeyNames ??= new HashSet<string>(StringComparer.Ordinal);
+                builder.CommonParameters.RefreshTokenCacheKeyNames.Add(key);
+            }
             builder.CommonParameters.PartitionRefreshToken |= partitionRefreshToken;
             return (T)builder;
         }
