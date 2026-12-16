@@ -236,7 +236,7 @@ namespace Microsoft.Identity.Client.Http
                     ServerCertificateCustomValidationCallback = validateServerCert
                 });
 #else
-                throw new NotSupportedException("Custom server certificate validation is not supported on this platform.");
+                throw new NotSupportedException("Service Fabric logic does not run on net462 - upgrade to a more recent version of .NET or .NET Framework.");
 #endif
             }
 

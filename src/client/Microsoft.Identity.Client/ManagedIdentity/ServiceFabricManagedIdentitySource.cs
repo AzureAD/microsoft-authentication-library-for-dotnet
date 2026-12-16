@@ -5,15 +5,11 @@ using System;
 using System.Globalization;
 using System.Net.Http;
 using System.Net.Security;
-#if NET
-using System.Security.Cryptography;
-#else
-using System.Runtime.CompilerServices;
-#endif
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
+using Microsoft.Identity.Client.Utils;
 
 namespace Microsoft.Identity.Client.ManagedIdentity
 {
@@ -81,7 +77,7 @@ namespace Microsoft.Identity.Client.ManagedIdentity
                 return false;
             }
 
-            return FixedTimeEquals(certHash, expectedThumbprint);
+            return CoreHelpers.FixedTimeEquals(certHash, expectedThumbprint);
         }
 
         internal static bool TryParseSha1Thumbprint(string thumbprint, out byte[] thumbprintBytes)
@@ -153,29 +149,6 @@ namespace Microsoft.Identity.Client.ManagedIdentity
             }
 
             return -1;
-        }
-
-#if !NET
-        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
-#endif
-        private static bool FixedTimeEquals(byte[] left, byte[] right)
-        {
-#if NET
-            return CryptographicOperations.FixedTimeEquals(left, right);
-#else
-            if (left is null || right is null || left.Length != right.Length)
-            {
-                return false;
-            }
-
-            int diff = 0;
-            for (int i = 0; i < left.Length; i++)
-            {
-                diff |= left[i] ^ right[i];
-            }
-
-            return diff == 0;
-#endif
         }
 
         private ServiceFabricManagedIdentitySource(RequestContext requestContext, Uri endpoint, string identityHeaderValue) : 

@@ -193,7 +193,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             string key = handler.GetHashCode().ToString(CultureInfo.InvariantCulture);
             return s_httpClientPool.GetOrAdd(key, _ => new HttpClient(handler));
 #else
-            throw new NotSupportedException("Custom server certificate validation is not supported on this platform.");
+            throw new NotSupportedException("Service Fabric logic does not run on net462 - upgrade to a more recent version of .NET or .NET Framework.");
 #endif
         }
     }
