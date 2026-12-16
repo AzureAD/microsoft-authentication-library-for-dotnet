@@ -1,10 +1,33 @@
 Unreleased
 ==========
 
+4.94.0
+======
+
+### New Features
+
+- Added .NET 10 support while retaining .NET 8 targets, including Android and iOS. [#6319](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6319)
+- Added automatic ECDSA signing, including ES256K, for client assertions through `WithCertificate(certificate)`. MSAL selects the algorithm based on the certificate key. [#6321](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6321) [#6336](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6336)
+- Added native ML-DSA-44, ML-DSA-65 and ML-DSA-87 signing for client assertions through `WithCertificate(certificate)` on supported platforms. [#6317](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6317) [#6322](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6322) [#6334](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6334)
+- Added composite ML-DSA client assertion signing on Windows through `WithCertificate(certificate)` using Windows CNG. [#6336](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6336)
+
+### Bug Fixes
+
+- Fixed `AuthenticationResult.Account` for cached app-only tokens. When the home account ID is missing or empty, MSAL now returns `null` instead of creating an account with a null `HomeAccountId`. [#6311](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6311)
+
 ### Changes
 
 - Restricted generic OIDC regional-issuer matching to authorities on built-in known Microsoft hosts. Custom authorities now reject regional Microsoft issuers, including valid region names, while continuing to accept non-regional known Microsoft issuers as required by [#5927](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/issues/5927). Regional prefixes remain unrestricted for known Microsoft authority hosts. Authority classification ignores an optional trailing DNS root dot.
-- Disabled tenant-derived CIAM issuer matching for generic OIDC authorities on built-in known Microsoft hosts. Existing CIAM matching for other authority hosts is unchanged.
+- Disabled tenant-derived CIAM issuer matching for generic OIDC authorities on built-in known Microsoft hosts. Existing CIAM matching for other authority hosts is unchanged. [#6249](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6249)
+
+### Dependencies
+
+- Updated `Microsoft.Bcl.Cryptography` to 10.0.16. [#6333](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6333)
+- Updated `Microsoft.Identity.Client.NativeInterop` to 0.20.8. [#6328](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6328)
+
+### Build and Test
+
+- Fixed .NET 10 performance pipeline restore, upgraded unit-test tasks to VSTest v3 for Visual Studio 2026, and switched unit tests to `X509CertificateLoader`. [#6320](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6320) [#6326](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6326) [#6342](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6342)
 
 4.93.0
 ======
