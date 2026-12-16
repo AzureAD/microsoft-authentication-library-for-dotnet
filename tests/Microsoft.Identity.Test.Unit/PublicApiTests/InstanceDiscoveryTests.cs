@@ -126,14 +126,13 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
         [TestMethod]
         [WorkItem(5546)] // https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/issues/5546
-        public async Task HttpErrorsInDiscoveryShouldBeIgnored_AirgappedCould_TestAsync()
+        public async Task RegionalDiscovery_UnknownAuthority_PropagatesNetworkErrorAsync()
         {
             using (var httpManager = new MockHttpManager(disableInternalRetries: true))
             using (new EnvVariableContext())
             {
                 Environment.SetEnvironmentVariable("REGION_NAME", TestConstants.Region);
 
-                // Instance discovery explicitly disabled
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(TestConstants.AuthorityNotKnownTenanted)
                                                               .WithClientSecret(TestConstants.ClientSecret)
@@ -146,14 +145,10 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     {
                         ExceptionToThrow = new HttpRequestException("Simulated network error")
                     });
-                httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
-                // Act
-                var result = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
-                                      .ExecuteAsync(CancellationToken.None)
-                                      .ConfigureAwait(false);
-
-                // Assert happens when httpManager disposes and checks for unconsumed handlers 
+                // Act & Assert
+                await Assert.ThrowsAsync<HttpRequestException>(() =>
+                    app.AcquireTokenForClient(TestConstants.s_scope.ToArray()).ExecuteAsync()).ConfigureAwait(false);
             }
         }
 
@@ -161,7 +156,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         [WorkItem(5804)]
         [DataRow(HttpStatusCode.NotFound)]
         [DataRow(HttpStatusCode.BadGateway)]
-        public async Task FailedInstanceDiscoveryIsCachedForUnknownAuthorityAsync(HttpStatusCode discoveryStatusCode)
+        public async Task FailedInstanceDiscoveryIsNotCachedForUnknownAuthorityAsync(HttpStatusCode discoveryStatusCode)
         {
             using (var httpManager = new MockHttpManager(disableInternalRetries: true))
             {
@@ -171,34 +166,20 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                                                               .WithHttpManager(httpManager)
                                                               .Build();
 
-                AddFailingInstanceDiscoveryMockHandler(httpManager, discoveryStatusCode);
-                httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
-                httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
-
-                // Act
-                AuthenticationResult firstResult = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
-                                                            .ExecuteAsync(CancellationToken.None)
-                                                            .ConfigureAwait(false);
-
-                AuthenticationResult cachedResult = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
-                                                             .ExecuteAsync(CancellationToken.None)
-                                                             .ConfigureAwait(false);
-
-                AuthenticationResult refreshedResult = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
-                                                               .WithForceRefresh(true)
-                                                               .ExecuteAsync(CancellationToken.None)
-                                                               .ConfigureAwait(false);
-
-                // Assert
-                Assert.IsNotNull(firstResult);
-                Assert.IsNotNull(cachedResult);
-                Assert.IsNotNull(refreshedResult);
+                // Both attempts must perform discovery, without a token request in between.
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    AddFailingInstanceDiscoveryMockHandler(httpManager, discoveryStatusCode);
+                    var error = await Assert.ThrowsAsync<MsalServiceException>(() =>
+                        app.AcquireTokenForClient(TestConstants.s_scope.ToArray()).ExecuteAsync()).ConfigureAwait(false);
+                    Assert.AreEqual((int)discoveryStatusCode, error.StatusCode);
+                }
             }
         }
 
         [TestMethod]
         [WorkItem(5805)]
-        public async Task TimedOutInstanceDiscoveryIsCachedForUnknownAuthorityAsync()
+        public async Task TimedOutInstanceDiscoveryStopsForUnknownAuthorityAsync()
         {
             using (var httpManager = new MockHttpManager(disableInternalRetries: true))
             {
@@ -215,27 +196,11 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                         ExpectedUrl = "https://login.microsoftonline.com/common/discovery/instance",
                         ExceptionToThrow = new TaskCanceledException("Simulated instance discovery timeout")
                     });
-                httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
-                httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
-                // Act
-                AuthenticationResult firstResult = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
-                                                            .ExecuteAsync(CancellationToken.None)
-                                                            .ConfigureAwait(false);
-
-                AuthenticationResult cachedResult = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
-                                                             .ExecuteAsync(CancellationToken.None)
-                                                             .ConfigureAwait(false);
-
-                AuthenticationResult refreshedResult = await app.AcquireTokenForClient(TestConstants.s_scope.ToArray())
-                                                               .WithForceRefresh(true)
-                                                               .ExecuteAsync(CancellationToken.None)
-                                                               .ConfigureAwait(false);
-
-                // Assert
-                Assert.IsNotNull(firstResult);
-                Assert.IsNotNull(cachedResult);
-                Assert.IsNotNull(refreshedResult);
+                // Act & Assert
+                var error = await Assert.ThrowsAsync<MsalServiceException>(() =>
+                    app.AcquireTokenForClient(TestConstants.s_scope.ToArray()).ExecuteAsync()).ConfigureAwait(false);
+                Assert.IsInstanceOfType<TaskCanceledException>(error.InnerException);
             }
         }
 

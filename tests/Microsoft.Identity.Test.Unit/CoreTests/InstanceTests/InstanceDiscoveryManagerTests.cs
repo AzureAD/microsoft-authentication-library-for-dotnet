@@ -298,37 +298,30 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         }
 
         [TestMethod]
-        public async Task NetworkProviderFailures_WithNoKnownMetadata_ContinuesWithAuthority_Async()
+        public async Task NetworkProviderFailures_WithNoKnownMetadata_RethrowsWithoutCaching_Async()
         {
             // Arrange
-            _networkCacheMetadataProvider = new NetworkCacheMetadataProvider();
-
-            // no known metadata 
-            _knownMetadataProvider.GetMetadata(null, null, Arg.Any<ILoggerAdapter>()).ReturnsForAnyArgs((InstanceDiscoveryMetadataEntry)null);
-
-            // network fails with something other than invalid_instance exception
+            var failure = new FormatException("Invalid discovery response");
             _networkMetadataProvider
                 .When(x => x.GetMetadataAsync(Arg.Any<Uri>(), _testRequestContext))
-                .Do(_ => throw new MsalServiceException("endpoint_busy", "some exception message"));
+                .Do(_ => throw failure);
 
             // Act
-            var actualResult = await _discoveryManager.GetMetadataEntryAsync(
-                AuthorityInfo.FromAuthorityUri("https://some_env.com/tid", true),
-                _testRequestContext)
-                .ConfigureAwait(false);
+            var actual = await Assert.ThrowsAsync<FormatException>(() => _discoveryManager.GetMetadataEntryAsync(
+                AuthorityInfo.FromAuthorityUri(TestAuthority, true), _testRequestContext)).ConfigureAwait(false);
 
             // Assert
-            _knownMetadataProvider.Received(1).GetMetadata("some_env.com", Enumerable.Empty<string>(), Arg.Any<ILoggerAdapter>());
-            ValidateSingleEntryMetadata(new Uri("https://some_env.com/tid"), actualResult);
+            Assert.AreSame(failure, actual);
+            _networkCacheMetadataProvider.DidNotReceiveWithAnyArgs().AddMetadata(default, default);
         }
 
         [TestMethod]
         [WorkItem(5804)]
-        public async Task NetworkProviderFailures_AreCachedAsSingleAuthorityFallback_Async()
+        public async Task NetworkProviderFailures_CacheOnlyKnownMetadata_Async()
         {
             // Arrange
             _networkCacheMetadataProvider = new NetworkCacheMetadataProvider();
-            _knownMetadataProvider.GetMetadata(null, null, Arg.Any<ILoggerAdapter>()).ReturnsForAnyArgs((InstanceDiscoveryMetadataEntry)null);
+            _knownMetadataProvider.GetMetadata("some_env.com", Enumerable.Empty<string>(), Arg.Any<ILoggerAdapter>()).Returns(_expectedResult);
 
             _discoveryManager = new InstanceDiscoveryManager(
                 _harness.HttpManager,
@@ -357,9 +350,27 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 .ConfigureAwait(false);
 
             // Assert
-            ValidateSingleEntryMetadata(new Uri("https://some_env.com/tid"), firstResult);
+            Assert.AreSame(_expectedResult, firstResult);
             Assert.AreSame(firstResult, secondResult);
             await _networkMetadataProvider.Received(1).GetMetadataAsync(Arg.Any<Uri>(), _testRequestContext).ConfigureAwait(false);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task MissingMetadata_RequiresMatchingAuthority_Async(bool forceValidation)
+        {
+            // Arrange
+            _networkMetadataProvider.GetMetadataAsync(Arg.Any<Uri>(), _testRequestContext)
+                .Returns((InstanceDiscoveryMetadataEntry)null);
+
+            // Act
+            var error = await Assert.ThrowsAsync<MsalServiceException>(() => _discoveryManager.GetMetadataEntryAsync(
+                AuthorityInfo.FromAuthorityUri(TestAuthority, true), _testRequestContext, forceValidation)).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(MsalError.InvalidInstance, error.ErrorCode);
+            _networkCacheMetadataProvider.DidNotReceiveWithAnyArgs().AddMetadata(default, default);
         }
 
         [TestMethod]
@@ -502,10 +513,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         }
 
         [TestMethod]
-        public async Task ValidateAuthorityFalse_SkipsNetworkCall_Async()
+        [DataRow(MsalError.InvalidInstance)]
+        [DataRow("endpoint_busy")]
+        public async Task ValidateAuthorityFalse_UsesUncachedFallback_Async(string errorCode)
         {
             // Arrange
-            var validationException = new MsalServiceException(MsalError.InvalidInstance, "authority validation failed");
+            var validationException = new MsalServiceException(errorCode, "authority validation failed");
 
             // Inject authority in service bundle
             var httpManager = new MockHttpManager();
@@ -519,7 +532,6 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
 
             RequestContext requestContext = new RequestContext(serviceBundle, Guid.NewGuid(), null);
 
-            // network fails with invalid_instance exception
             _networkMetadataProvider
                 .When(x => x.GetMetadataAsync(Arg.Any<Uri>(), requestContext))
                 .Do(_ => throw validationException);
@@ -528,8 +540,9 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 AuthorityInfo.FromAuthorityUri("https://some_env.com/tid", true),
                 requestContext).ConfigureAwait(false);
 
-            // Since the validateAuthority is set to false, proceed without alias. 
+            // Assert
             ValidateSingleEntryMetadata(new Uri(TestAuthority), actualResult);
+            _networkCacheMetadataProvider.DidNotReceiveWithAnyArgs().AddMetadata(default, default);
         }
 
         private async Task ValidateSelfEntryAsync(Uri authority, RequestContext requestContext = null)

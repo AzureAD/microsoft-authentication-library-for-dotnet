@@ -165,15 +165,6 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                 entry ??= await _regionDiscoveryProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false) ??
                           await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri).ConfigureAwait(false);
 
-                if (entry == null)
-                {
-                    string message = "[Instance Discovery] Instance metadata for this authority could neither be fetched nor found. MSAL will continue regardless. SSO might be broken if authority aliases exist. ";
-                    requestContext.Logger.WarningPii(message + "Authority: " + authorityInfo.CanonicalAuthority, message);
-
-                    entry = CreateEntryForSingleAuthority(authorityUri);
-                    _networkCacheMetadataProvider.AddMetadata(environment, entry);
-                }
-
                 return entry;
             }
             else
@@ -189,7 +180,11 @@ namespace Microsoft.Identity.Client.Instance.Discovery
         {
             try
             {
-                return await _networkMetadataProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false);
+                var metadata = await _networkMetadataProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false);
+                if (metadata is not null)
+                {
+                    return metadata;
+                }
             }
             catch (MsalServiceException ex) when (ex.ErrorCode == MsalError.InvalidInstance)
             {
@@ -207,20 +202,35 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                 requestContext.Logger.Info("[Instance Discovery] Instance discovery was canceled by the caller. ");
                 throw;
             }
-            catch (Exception e) 
-            { 
-                requestContext.Logger.Warning(
-                    $"[Instance Discovery] Instance Discovery failed. MSAL will continue without network instance metadata. \n\r" +
-                    $" Exception: {e} ");
+            catch (Exception)
+            {
+                var fallback = GetDiscoveryFallback(requestContext, authorityUri);
+                if (fallback is null)
+                {
+                    throw;
+                }
 
-                InstanceDiscoveryMetadataEntry entry =
-                    _knownMetadataProvider.GetMetadata(authorityUri.Host, Enumerable.Empty<string>(), requestContext.Logger) ??
-                    CreateEntryForSingleAuthority(authorityUri);
-
-                _networkCacheMetadataProvider.AddMetadata(authorityUri.Host, entry);
-
-                return entry;
+                requestContext.Logger.Warning("[Instance Discovery] Using fallback metadata after discovery failed.");
+                return fallback;
             }
+
+            return GetDiscoveryFallback(requestContext, authorityUri) ??
+                throw new MsalServiceException(MsalError.InvalidInstance, "Instance discovery returned no matching authority metadata.");
+        }
+
+        private InstanceDiscoveryMetadataEntry GetDiscoveryFallback(RequestContext requestContext, Uri authorityUri)
+        {
+            var known = _knownMetadataProvider.GetMetadata(authorityUri.Host, Enumerable.Empty<string>(), requestContext.Logger);
+            if (known is not null)
+            {
+                _networkCacheMetadataProvider.AddMetadata(authorityUri.Host, known);
+                return known;
+            }
+
+            // A validation opt-out applies only to this request, not to the shared cache.
+            return requestContext.ServiceBundle.Config.Authority.AuthorityInfo.ValidateAuthority
+                ? null
+                : CreateEntryForSingleAuthority(authorityUri);
         }
 
         internal void AddTestValueToStaticProvider(string environment, InstanceDiscoveryMetadataEntry entry)
