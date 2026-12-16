@@ -338,6 +338,60 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        [DataRow("\u00e9", "e\u0301")]
+        [DataRow("e\u0301", "\u00e9")]
+        public async Task AcquireTokenSilent_CultureEquivalentPartitionKeys_UseLatestValue_Async(string firstKey, string secondKey)
+        {
+            var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
+            try
+            {
+                // Arrange
+                System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+                Assert.AreEqual(0, System.StringComparer.CurrentCulture.Compare(firstKey, secondKey));
+                using var httpManager = new MockHttpManager();
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithAuthority(new System.Uri(ClientApplicationBase.DefaultAuthority), true)
+                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithHttpManager(httpManager)
+                    .WithInstanceDiscovery(false)
+                    .BuildConcrete();
+                httpManager.AddSuccessTokenResponseMockHandlerForPost();
+
+                // Act
+                var result = await app.AcquireTokenByAuthorizationCode(TestConstants.s_scope, TestConstants.DefaultAuthorizationCode)
+                    .WithCachePartitionKey(firstKey, "initial", partitionRefreshToken: true)
+                    .WithCachePartitionKey(secondKey, "latest", partitionRefreshToken: true)
+                    .WithCachePartitionKey("other", "B")
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                // Assert
+                var refreshToken = app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+                Assert.HasCount(1, refreshToken.AdditionalCacheKeyComponents);
+                Assert.AreEqual("latest", refreshToken.AdditionalCacheKeyComponents[firstKey]);
+                Assert.AreEqual("latest", refreshToken.AdditionalCacheKeyComponents[secondKey]);
+                Assert.HasCount(2, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Single().AdditionalCacheKeyComponents);
+
+                var handler = httpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
+                handler.ExpectedPostData = new Dictionary<string, string> { { OAuth2Parameter.RefreshToken, refreshToken.Secret } };
+                await app.AcquireTokenSilent(TestConstants.s_scope, result.Account)
+                    .WithCachePartitionKey(firstKey, "initial", partitionRefreshToken: true)
+                    .WithCachePartitionKey(secondKey, "latest", partitionRefreshToken: true)
+                    .WithCachePartitionKey("other", "C")
+                    .WithForceRefresh(true)
+                    .ExecuteAsync().ConfigureAwait(false);
+
+                var refreshed = app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+                Assert.AreEqual(refreshToken.CacheKey, refreshed.CacheKey);
+                Assert.HasCount(1, refreshed.AdditionalCacheKeyComponents);
+                Assert.AreEqual("latest", refreshed.AdditionalCacheKeyComponents[secondKey]);
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = originalCulture;
+            }
+        }
+
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task AcquireTokenSilent_MixedPartitionKeys_OnlySelectedKeysPartitionRefreshTokens_Async(bool reverseOrder)

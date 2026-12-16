@@ -86,7 +86,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
                     {
                         if (cacheKeyComponents.TryGetValue(key, out string value))
                         {
-                            RefreshTokenCacheKeyComponents.Add(key, value);
+                            RefreshTokenCacheKeyComponents[key] = value;
                         }
                     }
                 }
