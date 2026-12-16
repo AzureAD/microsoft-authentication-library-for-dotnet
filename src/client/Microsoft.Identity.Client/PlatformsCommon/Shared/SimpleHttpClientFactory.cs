@@ -192,38 +192,9 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
             string key = handler.GetHashCode().ToString(CultureInfo.InvariantCulture);
             return s_httpClientPool.GetOrAdd(key, _ => new HttpClient(handler));
-#elif NET462
-            CheckAndManageCache();
-
-            HttpClient client = new HttpClient(CreateNet462PinningHandler(validateServerCert));
-            string key = client.GetHashCode().ToString(CultureInfo.InvariantCulture);
-            return s_httpClientPool.GetOrAdd(key, _ => client);
 #else
-            throw new NotSupportedException("Custom server certificate validation is not supported on this platform.");
+            throw new NotSupportedException("Service Fabric logic does not run on net462 - upgrade to a more recent version of .NET or .NET Framework.");
 #endif
         }
-
-#if NET462
-        // net462 HttpClientHandler has no per-handler certificate callback; WebRequestHandler does.
-        internal static HttpMessageHandler CreateNet462PinningHandler(Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> validateServerCert)
-        {
-            return new WebRequestHandler
-            {
-                AllowAutoRedirect = false,
-                ServerCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
-                {
-                    if (cert is null)
-                    {
-                        return false;
-                    }
-
-                    using (var cert2 = new X509Certificate2(cert))
-                    {
-                        return validateServerCert(sender as HttpRequestMessage, cert2, chain, sslPolicyErrors);
-                    }
-                }
-            };
-        }
-#endif
     }
 }

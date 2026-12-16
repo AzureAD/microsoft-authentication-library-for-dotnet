@@ -16,9 +16,6 @@ using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Http.Retry;
 using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.PlatformsCommon.Factories;
-#if NET462
-using Microsoft.Identity.Client.PlatformsCommon.Shared;
-#endif
 
 namespace Microsoft.Identity.Client.Http
 {
@@ -238,10 +235,8 @@ namespace Microsoft.Identity.Client.Http
                     AllowAutoRedirect = false,
                     ServerCertificateCustomValidationCallback = validateServerCert
                 });
-#elif NET462
-                return new HttpClient(SimpleHttpClientFactory.CreateNet462PinningHandler(validateServerCert));
 #else
-                throw new NotSupportedException("Custom server certificate validation is not supported on this platform.");
+                throw new NotSupportedException("Service Fabric logic does not run on net462 - upgrade to a more recent version of .NET or .NET Framework.");
 #endif
             }
 
