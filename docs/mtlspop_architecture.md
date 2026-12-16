@@ -41,7 +41,7 @@ sequenceDiagram
                 Note over IMDSv2: Csr.Generate(key, clientId, tenantId, cuId)<br/>→ CSR (PEM) + private key
 
                 opt KeyGuard key type + WithAttestationSupport() configured
-                    Note over IMDSv2: GetAttestationJwtAsync()<br/>calls AttestationClientLib.dll (native)
+                    Note over IMDSv2: GetAttestationJwtAsync()<br/>calls KeyGuardClient.AttestKeyAsync()
                     IMDSv2->>MAA: POST {csrMetadata.attestationEndpoint}/attest/keyguard<br/>TPM logs + VBS evidence
                     MAA-->>IMDSv2: MAA JWT (proves key is hardware-backed)
                 end

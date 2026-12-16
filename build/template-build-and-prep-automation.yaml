@@ -169,12 +169,17 @@ steps:
 
         # Managed Identity app runtime DLL check
         $managedIdentityFolder = Join-Path $(Build.SourcesDirectory) 'ManagedIdentityAppVM'
-        $managedIdentityDll = Join-Path $managedIdentityFolder 'bin\Release\net10.0\runtimes\win-x64\native\AttestationClientLib.dll'
-        
-        Write-Host "Checking: $managedIdentityDll"
-        if (-not (Test-Path -Path $managedIdentityDll -PathType Leaf))
+        $managedIdentityOutput = Join-Path $managedIdentityFolder 'bin\Release\net10.0'
+        foreach ($dll in 'Microsoft.Azure.Security.KeyGuardAttestation.dll', 'Microsoft.Azure.Attestation.TssNet.dll')
         {
-            $errors += "Failed to find AttestationClientLib.dll at: $managedIdentityDll`n"
+            if (-not (Test-Path -Path (Join-Path $managedIdentityOutput $dll) -PathType Leaf))
+            {
+                $errors += "Missing $dll in $managedIdentityOutput`n"
+            }
+        }
+        if (Get-ChildItem -Path $managedIdentityOutput -Recurse -Filter AttestationClientLib.dll)
+        {
+            $errors += "Unexpected native KeyGuard DLL in $managedIdentityOutput`n"
         }
 
         #exit if there are errors
