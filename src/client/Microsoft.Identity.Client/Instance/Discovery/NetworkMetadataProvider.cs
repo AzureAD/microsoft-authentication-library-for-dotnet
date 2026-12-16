@@ -20,6 +20,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
 {
     internal class NetworkMetadataProvider : INetworkMetadataProvider
     {
+        private const int MaxDiscoveryQueryBytes = 4095;
         private readonly IHttpManager _httpManager;
         private readonly INetworkCacheMetadataProvider _networkCacheMetadataProvider;
         private readonly Uri _userProvidedInstanceDiscoveryUri; // can be null
@@ -62,7 +63,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
 
         private void CacheInstanceDiscoveryMetadata(InstanceDiscoveryResponse instanceDiscoveryResponse)
         {
-            foreach (InstanceDiscoveryMetadataEntry entry in instanceDiscoveryResponse?.Metadata ?? Enumerable.Empty<InstanceDiscoveryMetadataEntry>())
+            foreach (InstanceDiscoveryMetadataEntry entry in instanceDiscoveryResponse.Metadata ?? Enumerable.Empty<InstanceDiscoveryMetadataEntry>())
             {
                 foreach (string aliasedEnvironment in entry.Aliases ?? Enumerable.Empty<string>())
                 {
@@ -85,10 +86,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
         {
             var client = new OAuth2Client(requestContext.Logger, _httpManager, mtlsCertificate: null);
 
-            client.AddQueryParameter("api-version", "1.1");
-            client.AddQueryParameter("authorization_endpoint", BuildAuthorizeEndpoint(authority));
-
-            Uri instanceDiscoveryEndpoint = ComputeHttpEndpoint(authority, requestContext);
+            Uri instanceDiscoveryEndpoint = BuildDiscoveryUri(authority, requestContext);
 
             using (var timeoutCancellationSource = new CancellationTokenSource(_instanceDiscoveryTimeout))
             using (var linkedCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(
@@ -133,15 +131,29 @@ namespace Microsoft.Identity.Client.Instance.Discovery
             return new Uri(instanceDiscoveryEndpoint);
         }
 
-        private static string BuildAuthorizeEndpoint(Uri authority)
+        private Uri BuildDiscoveryUri(Uri authority, RequestContext requestContext)
         {
-            return UriBuilderExtensions.GetHttpsUriWithOptionalPort(authority.Host, GetTenant(authority), "oauth2/v2.0/authorize", authority.Port);
+            string tenant = authority.AbsolutePath.Split('/')[1];
+            // Reject obviously oversized input before constructing or escaping a nested URI.
+            ValidateQueryLength(tenant.Length);
+
+            string authorizeEndpoint = UriBuilderExtensions.GetHttpsUriWithOptionalPort(
+                authority.Host, tenant, "oauth2/v2.0/authorize", authority.Port);
+            var endpoint = new UriBuilder(ComputeHttpEndpoint(authority, requestContext));
+            endpoint.AppendQueryParameters($"api-version=1.1&authorization_endpoint={CoreHelpers.UrlEncode(authorizeEndpoint)}");
+
+            // The escaped query is ASCII. Exclude the leading '?' from the byte count.
+            ValidateQueryLength(endpoint.Query.Length - 1);
+            return endpoint.Uri;
         }
 
-        private static string GetTenant(Uri uri)
+        private static void ValidateQueryLength(int length)
         {
-            // AAD specific
-            return uri.AbsolutePath.Split('/')[1];
+            if (length > MaxDiscoveryQueryBytes)
+            {
+                throw new MsalClientException(MsalError.InstanceDiscoveryQueryTooLong,
+                    "The instance discovery query exceeds the supported length.");
+            }
         }
 
         private sealed class InstanceDiscoveryRetryPolicy : IRetryPolicy

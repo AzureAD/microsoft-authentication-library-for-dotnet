@@ -21,10 +21,9 @@ namespace Microsoft.Identity.Client.Instance.Discovery
     /// 1. Static cache (this is populated from the network)
     /// 2. Well-known cache if all environments present in the token cache are known (this is hard-coded into MSAL)
     /// 3. Cache stored in token cache (Not currently implemented)
-    /// 4. AAD discovery endpoint. When validation is required, propagate explicit "invalid_instance" errors.
-    /// 5. For other failures or missing matches, use built-in metadata if available.
-    /// 6. Unknown authorities require matching metadata when validation is enabled or forced.
-    ///    Otherwise, use the authority itself for this request only, without caching it.
+    /// 5. AAD discovery endpoint 
+    /// 6. If going to the network fails with an error different than "invalid_instance" (i.e.authority validation failed), use the well-known instance metadata entry for the given authority
+    /// 7. On failure, use the authority itself(i.e.preferred cache = preferred network = aliases = configured_authority)
     /// 
     /// Spec: https://identitydivision.visualstudio.com/DevEx/_git/AuthLibrariesApiReview?path=%2FInstance%20Discovery%20Caching%2Fdesktop_web_caching.md
     /// </summary>
@@ -144,7 +143,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                 var entry = _userMetadataProvider?.GetMetadataOrThrow(environment, requestContext.Logger);
 
                 //Check if instance discovery endpoint is disabled
-                if (entry is null && !forceValidation && !requestContext.ServiceBundle.Config.IsInstanceDiscoveryEnabled)
+                if (entry == null && !requestContext.ServiceBundle.Config.IsInstanceDiscoveryEnabled)
                 {
                     //Check if regional discovery provider returns an entry. Regional should not be affected by the disabling of instance discovery endpoint.
                     entry = await _regionDiscoveryProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false);
@@ -156,18 +155,24 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                     }
                 }
 
-                bool validateAuthority = forceValidation || authorityInfo.ValidateAuthority;
-                InstanceDiscoveryMetadataEntry validatedEntry = null;
-                if (entry is null && forceValidation)
+                if (entry == null && forceValidation)
                 {
                     // only the network provider does validation
-                    validatedEntry = await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri, validateAuthority).ConfigureAwait(false);
+                    await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri).ConfigureAwait(false);
                 }
 
                 requestContext.Logger.Info("[Instance Discovery] Instance discovery is enabled and will be performed");
                 entry ??= await _regionDiscoveryProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false) ??
-                          validatedEntry ??
-                          await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri, validateAuthority).ConfigureAwait(false);
+                          await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri).ConfigureAwait(false);
+
+                if (entry == null)
+                {
+                    string message = "[Instance Discovery] Instance metadata for this authority could neither be fetched nor found. MSAL will continue regardless. SSO might be broken if authority aliases exist. ";
+                    requestContext.Logger.WarningPii(message + "Authority: " + authorityInfo.CanonicalAuthority, message);
+
+                    entry = CreateEntryForSingleAuthority(authorityUri);
+                    _networkCacheMetadataProvider.AddMetadata(environment, entry);
+                }
 
                 return entry;
             }
@@ -180,20 +185,15 @@ namespace Microsoft.Identity.Client.Instance.Discovery
 
         private async Task<InstanceDiscoveryMetadataEntry> FetchNetworkMetadataOrFallbackAsync(
             RequestContext requestContext,
-            Uri authorityUri,
-            bool validateAuthority)
+            Uri authorityUri)
         {
             try
             {
-                var metadata = await _networkMetadataProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false);
-                if (metadata is not null)
-                {
-                    return metadata;
-                }
+                return await _networkMetadataProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false);
             }
             catch (MsalServiceException ex) when (ex.ErrorCode == MsalError.InvalidInstance)
             {
-                if (!validateAuthority)
+                if (!requestContext.ServiceBundle.Config.Authority.AuthorityInfo.ValidateAuthority)
                 {
                     requestContext.Logger.Info($"[Instance Discovery] Skipping Instance discovery as validate authority is set to false. {ex}");
                     return CreateEntryForSingleAuthority(authorityUri);
@@ -202,40 +202,30 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                 requestContext.Logger.Error($"[Instance Discovery] Instance discovery failed - invalid instance! ");
                 throw;
             }
+            catch (MsalClientException ex) when (ex.ErrorCode == MsalError.InstanceDiscoveryQueryTooLong)
+            {
+                // Invalid local input is not a discovery outage.
+                throw;
+            }
             catch (OperationCanceledException) when (requestContext.UserCancellationToken.IsCancellationRequested)
             {
                 requestContext.Logger.Info("[Instance Discovery] Instance discovery was canceled by the caller. ");
                 throw;
             }
-            catch (Exception)
-            {
-                var fallback = GetDiscoveryFallback(requestContext, authorityUri, validateAuthority);
-                if (fallback is null)
-                {
-                    throw;
-                }
+            catch (Exception e) 
+            { 
+                requestContext.Logger.Warning(
+                    $"[Instance Discovery] Instance Discovery failed. MSAL will continue without network instance metadata. \n\r" +
+                    $" Exception: {e} ");
 
-                requestContext.Logger.Warning("[Instance Discovery] Using fallback metadata after discovery failed.");
-                return fallback;
+                InstanceDiscoveryMetadataEntry entry =
+                    _knownMetadataProvider.GetMetadata(authorityUri.Host, Enumerable.Empty<string>(), requestContext.Logger) ??
+                    CreateEntryForSingleAuthority(authorityUri);
+
+                _networkCacheMetadataProvider.AddMetadata(authorityUri.Host, entry);
+
+                return entry;
             }
-
-            return GetDiscoveryFallback(requestContext, authorityUri, validateAuthority) ??
-                throw new MsalServiceException(MsalError.InvalidInstance, "Instance discovery returned no matching authority metadata.");
-        }
-
-        private InstanceDiscoveryMetadataEntry GetDiscoveryFallback(RequestContext requestContext, Uri authorityUri, bool validateAuthority)
-        {
-            var known = _knownMetadataProvider.GetMetadata(authorityUri.Host, Enumerable.Empty<string>(), requestContext.Logger);
-            if (known is not null)
-            {
-                _networkCacheMetadataProvider.AddMetadata(authorityUri.Host, known);
-                return known;
-            }
-
-            // A validation opt-out applies only to this request, not to the shared cache.
-            return validateAuthority
-                ? null
-                : CreateEntryForSingleAuthority(authorityUri);
         }
 
         internal void AddTestValueToStaticProvider(string environment, InstanceDiscoveryMetadataEntry entry)

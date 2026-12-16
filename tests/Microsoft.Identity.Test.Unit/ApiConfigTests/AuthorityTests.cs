@@ -387,7 +387,7 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
                 () => Authority.CreateAuthorityForRequestAsync(_testRequestContext, s_ppeOrgAuthority.AuthorityInfo, null)).ConfigureAwait(false);
             Assert.AreEqual(MsalError.AuthorityHostMismatch, ex.ErrorCode);
 
-            _harness.HttpManager.AddMockHandler(MockHelpers.CreateInstanceDiscoveryMockHandlerForHost(TestConstants.PpeOrgEnvironment));
+            _harness.HttpManager.AddInstanceDiscoveryMockHandler();
             _testRequestContext.ServiceBundle.Config.Authority = s_ppeOrgAuthority;
             var ex2 = await Assert.ThrowsAsync<MsalClientException>(
               () => Authority.CreateAuthorityForRequestAsync(_testRequestContext, s_commonAuthority.AuthorityInfo, null)).ConfigureAwait(false);
