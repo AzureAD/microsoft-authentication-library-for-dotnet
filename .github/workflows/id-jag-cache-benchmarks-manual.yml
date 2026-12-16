@@ -11,6 +11,11 @@ on:
         description: 'Full feature commit SHA'
         required: true
         type: string
+      baseline_scope_policy:
+        description: 'Baseline SDK supports the scopeCaseSensitive cache-item constructor argument'
+        required: true
+        default: false
+        type: boolean
       feature_scope_policy:
         description: 'Feature SDK supports the scopeCaseSensitive cache-item constructor argument'
         required: true
@@ -81,6 +86,7 @@ jobs:
           global-json-file: feature/global.json
       - name: Prepare identical benchmark bodies
         env:
+          BASELINE_SCOPE_POLICY: ${{ inputs.baseline_scope_policy }}
           FEATURE_SCOPE_POLICY: ${{ inputs.feature_scope_policy }}
         run: |
           $baselineSdk = (Get-Content baseline/global.json -Raw | ConvertFrom-Json).sdk.version
@@ -99,7 +105,7 @@ jobs:
             $projectPath = (Resolve-Path "$revision/$project/Microsoft.Identity.Test.Performance.csproj").Path
             [xml]$projectXml = Get-Content $projectPath -Raw
             $scopePolicy = $projectXml.SelectSingleNode('/Project/PropertyGroup/IdJagScopePolicyEnabled')
-            $scopePolicy.InnerText = if ($revision -eq 'feature') { $env:FEATURE_SCOPE_POLICY } else { 'false' }
+            $scopePolicy.InnerText = if ($revision -eq 'feature') { $env:FEATURE_SCOPE_POLICY } else { $env:BASELINE_SCOPE_POLICY }
             $projectXml.Save($projectPath)
             $packagesPath = (Resolve-Path "$revision/Directory.Packages.props").Path
             [xml]$packages = Get-Content $packagesPath -Raw
