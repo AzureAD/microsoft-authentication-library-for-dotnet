@@ -2,6 +2,7 @@
 # Licensed under the MIT License.
 
 """Offline expansion checks for the expressions used by the live credential templates."""
+import json
 from pathlib import Path
 import re
 import unittest
@@ -120,13 +121,13 @@ class LiveCredentialTemplates(unittest.TestCase):
 
     def test_modes_and_cleanup_order(self):
         for layer in ("Integration", "E2E"):
-            for source in ("keyVault", "store", "secureFile"):
+            for source in ("keyVault", "keyVaultPureMlDsa", "store", "secureFile"):
                 with self.subTest(layer=layer, source=source):
                     steps = expand(self.windows["steps"], {"layer": layer, "parameters": {"mldsaE2ECredentialSource": source}})
                     vault = [step for step in steps if step.get("template") == "../template-install-keyvault-secrets.yaml"]
                     cleanup = [step for step in steps if step.get("displayName") == "Remove job-owned live certificates and private keys"]
                     secure_files = [step for step in steps if step.get("task") == "DownloadSecureFile@1"]
-                    enabled = layer == "E2E" and source == "keyVault"
+                    enabled = layer == "E2E" and source in ("keyVault", "keyVaultPureMlDsa")
                     self.assertEqual(int(enabled), len(vault))
                     self.assertEqual(int(enabled), len(cleanup))
                     self.assertEqual(int(layer == "E2E" and source == "secureFile"), len(secure_files))
@@ -134,16 +135,24 @@ class LiveCredentialTemplates(unittest.TestCase):
                         continue
                     parameters = vault[0]["parameters"]
                     self.assertIs(False, parameters["includeLabAuth"])
-                    self.assertEqual(SECRETS, parameters["additionalSecrets"].split(","))
+                    secrets = SECRETS if source == "keyVault" else [
+                        f"MSAL-PQC-E2E-MLDSA{strength}-{kind}"
+                        for strength in (44, 65) for kind in ("Self", "Issued")
+                    ]
+                    self.assertEqual(secrets, parameters["additionalSecrets"].split(","))
                     installed = self.shared_steps(**parameters)
                     self.assertNotIn("TestCert.pfx", yaml.safe_dump(installed))
                     self.assertNotIn("LabAuth", yaml.safe_dump(installed))
-                    self.assertEqual(SECRETS, [item["name"] for item in parameters["additionalCertificates"]])
-                    self.assertEqual(["$(" + name + ")" for name in SECRETS],
+                    self.assertEqual(secrets, [item["name"] for item in parameters["additionalCertificates"]])
+                    self.assertEqual(["$(" + name + ")" for name in secrets],
                                      [step["env"]["MSAL_LIVE_CERTIFICATE_SECRET"] for step in installed[1:]])
                     self.assertEqual("always()", cleanup[0]["condition"])
                     self.assertGreaterEqual(self.windows["cancelTimeoutInMinutes"], 10)
                     consumer = next(step for step in steps if step.get("displayName") == "Strict package or authorized live cases")
+                    self.assertEqual(
+                        [{"CredentialId": c["name"], "Algorithm": c["algorithm"], "Thumbprint": c["thumbprint"]}
+                         for c in parameters["additionalCertificates"]],
+                        json.loads(consumer["env"]["MLDSA_CREDENTIALS"]))
                     publish = next(step for step in steps if step.get("task") == "PublishTestResults@2")
                     self.assertLess(steps.index(consumer), steps.index(cleanup[0]))
                     self.assertLess(steps.index(cleanup[0]), steps.index(publish))

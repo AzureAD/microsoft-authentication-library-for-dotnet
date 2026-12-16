@@ -29,6 +29,81 @@ credentials, the certificate returned for a request must remain alive through
 signing. A native signing log event indicates only the signing outcome; token
 service acceptance is a separate result.
 
+## ECDSA and composite client assertions
+
+ECDSA certificates select `ES256` (P-256), `ES384` (P-384), `ES512` (P-521),
+or `ES256K` (secp256k1) through the existing `WithCertificate(certificate)`
+API. The named curve is checked by OID; a 256-bit key alone does not identify
+P-256 or secp256k1. Each requires support from the native provider.
+
+Composite client assertions use the same `WithCertificate(certificate)` API.
+The certificate must have its private key associated by the platform certificate
+provider (for example, when loading a PFX):
+
+```csharp
+using Microsoft.Identity.Client;
+// The application retains ownership of the certificate.
+var app = ConfidentialClientApplicationBuilder.Create(clientId)
+    .WithAuthority(authority)
+    .WithCertificate(certificate)
+    .Build();
+```
+
+| Subject key | JWT `alg` | BCL `CompositeMLDsaAlgorithm` |
+| --- | --- | --- |
+| ML-DSA-44 + ECDSA P-256 | `ML-DSA-44-ES256` | `MLDsa44WithECDsaP256` |
+| ML-DSA-65 + ECDSA P-256 | `ML-DSA-65-ES256` | `MLDsa65WithECDsaP256` |
+| ML-DSA-65 + ECDSA P-384 | `ML-DSA-65-ES384` | `MLDsa65WithECDsaP384` |
+| ML-DSA-87 + ECDSA P-384 | `ML-DSA-87-ES384` | `MLDsa87WithECDsaP384` |
+
+.NET 10's composite private-key certificate accessor is not implemented.
+On Windows, MSAL instead signs through the certificate's associated CNG handle,
+supporting ephemeral PFX handles and persisted provider keys without exporting
+private material. This requires a composite-capable Windows CNG provider.
+Other platforms require a working runtime certificate accessor; .NET 10 currently
+reports platform-not-supported there. MSAL does not provide a software fallback.
+
+MSAL checks the subject algorithm, absent AlgorithmIdentifier parameters, and
+assertion-signing key usage. It signs the complete JWS input with an empty context
+and verifies the signature against both certificate public-key components before
+sending it. The native provider implements the combiner. No separate key,
+algorithm-selection API, or MSAL experimental feature switch is required.
+
+When KeyUsage is present, DigitalSignature or NonRepudiation is required.
+Permitted CA/CRL bits may accompany those usages but cannot replace them;
+encryption/agreement usages remain rejected, matching pure ML-DSA.
+
+The .NET `CompositeMLDsa` API still carries diagnostic `SYSLIB5006`, and the
+[JOSE composite algorithm specification](https://datatracker.ietf.org/doc/html/draft-ietf-jose-pq-composite-sigs-07)
+is an Internet-Draft. Consumers that directly use the BCL type must account for
+that upstream diagnostic. The implementation supports these four draft JOSE
+identifiers; it does not claim that the wire format is a finalized JOSE RFC.
+ML-DSA-87 + P-521 remains unsupported for client assertions: native cryptographic
+support and an X.509 OID alone do not define its JWT `alg` value. That combination
+is absent from the referenced JOSE draft and requires an agreed protocol identifier
+before it can be enabled; it is not mapped to `ML-DSA-87-ES384`.
+See the [.NET certificate accessor](https://github.com/dotnet/runtime/blob/v10.0.16/src/libraries/System.Security.Cryptography/src/System/Security/Cryptography/X509Certificates/X509Certificate2.cs#L1121-L1137)
+for the private-key association restriction.
+
+Keep the certificate alive until all requests using the application have finished.
+The existing dynamic certificate callback can return a replacement certificate
+with its own private key without reconfiguring the application. This support is
+for JWT assertions; it does not establish composite TLS client-authentication support.
+
+The focused unit suite includes real BCL composite signatures verified using a
+separately imported public key and mocked token HTTP responses. Its composite
+signing tests run when `test-mldsa.ps1` can create an ephemeral composite CNG key.
+Windows providers reporting an unsupported algorithm produce a warning instead;
+other probe failures fail the lane. A run without composite CNG is not evidence
+of native composite signing. Portable profile, key-usage and public-only rejection
+tests run on both Windows and Linux.
+
+The suite probes secp256k1 key generation separately. If the provider reports
+the curve is unsupported, only `RequiresSecp256k1` tests are excluded. NIST
+curves and portable ES256K profile and no-fallback checks remain mandatory.
+The historical package and live results below predate these additions and do
+not establish composite package or token-service acceptance.
+
 ## Validation
 
 The scripts below require an installed native provider with ML-DSA support.
