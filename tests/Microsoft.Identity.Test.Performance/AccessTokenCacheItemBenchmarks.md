@@ -87,6 +87,72 @@ gh workflow run id-jag-cache-benchmarks-manual.yml --repo hossnrabbit/msal-id-ja
 
 The offline smoke entry point compiles the same operation bodies without BenchmarkDotNet and validates every population/scenario using existing SDK binaries. It provides correctness checks, not performance results. The cache-item run and the lookup/storage run are reported separately below.
 
+## Generic-Bucket Rate Verification, 2026-12-16
+
+This compares the previous ID-JAG implementation (`c77ffa93596631b3e8648f788e12ea91cc8195b2`) with generic cache buckets plus the component-ordering fix (`f0220fc511e8e0493c15c4f77920cc15159bf3e8`). It is not a comparison with the pre-ID-JAG SDK.
+
+### Ordinary-Only Baseline Run
+
+[Run 49886052884](https://github.com/hossnrabbit/msal-id-jag-benchmarks/actions/runs/49886052884) used harness `b5cb5b072b86fa9e2be7493f25f3737d167e05d6`, .NET 10.0.16 on Ubuntu 26.04.1 x64, four workers, and the same dependency normalization as earlier runs. The existing harness enabled only ordinary-token scenarios for the baseline, so the two mixed feature columns do not have like-for-like baseline rows in this run.
+
+Each cell is **p50 / p90 / p99 cache-execution latency in microseconds**. N is the ordinary-token count in one account; mixed caches add N grants, for 2N entries. Scheduling, queue, network, public-builder, and external-cache-provider costs are excluded from these execution percentiles.
+
+| N | Requests/sec | Previous: ordinary only | New: ordinary only | New: ordinary in mixed | New: ID-JAG in mixed |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 100 | 12.68 / 30.96 / 54.55 | 11.95 / 27.96 / 49.79 | 11.02 / 14.68 / 21.16 | 12.78 / 17.22 / 27.49 |
+| 10 | 1000 | 4.20 / 9.51 / 13.37 | 4.23 / 9.24 / 12.76 | 4.20 / 9.38 / 13.24 | 4.60 / 11.03 / 15.47 |
+| 100 | 100 | 27.87 / 32.06 / 44.64 | 29.84 / 43.09 / 59.21 | 27.85 / 33.60 / 51.46 | 31.63 / 39.75 / 64.06 |
+| 100 | 1000 | 18.01 / 25.19 / 34.06 | 17.91 / 25.06 / 35.13 | 17.92 / 25.67 / 36.22 | 17.42 / 26.55 / 36.52 |
+| 1000 | 100 | 152.57 / 178.48 / 255.06 | 156.09 / 183.38 / 334.80 | 152.41 / 179.35 / 253.24 | 159.74 / 199.92 / 301.32 |
+| 1000 | 1000 | 164.27 / 187.42 / 499.25 | 160.40 / 181.80 / 508.03 | 161.03 / 181.90 / 518.17 | 148.72 / 171.34 / 460.19 |
+| 10000 | 100 | 1348.84 / 1555.95 / 1858.69 | 1369.13 / 1742.92 / 2226.74 | 1326.23 / 1571.68 / 1913.59 | 1183.06 / 1397.30 / 1730.88 |
+| 10000 | 1000 | 1699.05 / 2043.22 / 2356.99 | 1798.61 / 2199.45 / 2596.43 | 1736.11 / 2128.87 / 2444.76 | 1573.59 / 1937.97 / 2185.93 |
+
+All 32 windows completed their full scheduled counts: **528,000 requests, zero errors**, with every rate check met. Each window used five seconds of rate-matched warmup and 30 seconds of measurement with 5 ms pacing. Raw samples, nearest-rank percentiles, timing decomposition, source revisions, and dependency manifests were independently checked. The largest scheduling-delay p99 was 6,084.046 us; the largest queue-delay p99 was 2,283.454 us.
+
+Some new ordinary-token percentiles are higher than the previous revision, including larger p99 values at several sizes. This observation is not dismissed as noise and is not a no-regression acceptance result. The matched-scenario comparison is reported separately so all three workloads can be compared on both revisions.
+
+Artifact `id-jag-cache-comparison-49886052884` (ID `17041889767`) contains summaries, raw timing arrays, source/harness identities, environment details, and adjusted dependency manifests.
+
+### Matched-Scenario Comparison
+
+[Run 49892740016](https://github.com/hossnrabbit/msal-id-jag-benchmarks/actions/runs/49892740016) completed in 29 minutes 44 seconds using harness `f656fecaf03cca98f9f9f2d54a56c8ca67825b36`. The new optional `baseline_scope_policy` input was enabled, so both revisions ran all three scenarios. Source revisions are the same as the preceding run. Both sides used .NET 10.0.16 on the same Ubuntu 26.04.1 x64 runner with four workers, five-second warmup, 30-second measurement, 5 ms pacing, and matched security dependency versions.
+
+Each latency cell is **p50 / p90 / p99 in microseconds**. `Ordinary` has N ordinary tokens; `OrdinaryMixed` and `IdJagMixed` each have N ordinary tokens plus N grants. Positive p99 changes mean slower. Percent changes use unrounded samples, so they may differ slightly from calculations on the displayed values.
+
+| Scenario | N | Requests/sec | Previous p50 / p90 / p99 | Generic buckets p50 / p90 / p99 | p99 change |
+| --- | --- | --- | --- | --- | --- |
+| Ordinary | 10 | 100 | 16.84 / 42.68 / 66.55 | 15.81 / 36.10 / 64.70 | -2.79% |
+| Ordinary | 10 | 1000 | 5.81 / 15.73 / 27.50 | 5.68 / 14.72 / 26.03 | -5.36% |
+| Ordinary | 100 | 100 | 34.56 / 40.50 / 56.63 | 42.76 / 74.02 / 89.48 | +58.02% |
+| Ordinary | 100 | 1000 | 22.63 / 32.11 / 45.51 | 22.91 / 33.93 / 55.24 | +21.39% |
+| Ordinary | 1000 | 100 | 215.43 / 280.66 / 391.44 | 236.39 / 379.71 / 524.95 | +34.11% |
+| Ordinary | 1000 | 1000 | 203.93 / 231.28 / 647.32 | 203.87 / 229.31 / 633.85 | -2.08% |
+| Ordinary | 10000 | 100 | 2541.86 / 3254.61 / 3850.37 | 1752.33 / 2140.40 / 2547.12 | -33.85% |
+| Ordinary | 10000 | 1000 | 2334.15 / 2822.22 / 3404.82 | 2229.88 / 2661.57 / 2995.03 | -12.04% |
+| OrdinaryMixed | 10 | 100 | 14.57 / 21.31 / 34.76 | 13.71 / 19.51 / 31.86 | -8.36% |
+| OrdinaryMixed | 10 | 1000 | 5.59 / 14.97 / 30.77 | 5.60 / 14.40 / 24.21 | -21.29% |
+| OrdinaryMixed | 100 | 100 | 34.16 / 41.78 / 59.85 | 51.83 / 75.19 / 94.12 | +57.27% |
+| OrdinaryMixed | 100 | 1000 | 22.68 / 32.55 / 45.72 | 22.71 / 33.34 / 50.72 | +10.93% |
+| OrdinaryMixed | 1000 | 100 | 204.73 / 260.88 / 385.19 | 201.08 / 275.10 / 468.74 | +21.69% |
+| OrdinaryMixed | 1000 | 1000 | 202.32 / 235.06 / 633.56 | 202.67 / 228.06 / 593.33 | -6.35% |
+| OrdinaryMixed | 10000 | 100 | 1743.25 / 2276.58 / 2964.56 | 1645.84 / 1784.07 / 2056.02 | -30.65% |
+| OrdinaryMixed | 10000 | 1000 | 2173.98 / 2631.81 / 3009.99 | 2204.14 / 2610.66 / 2837.57 | -5.73% |
+| IdJagMixed | 10 | 100 | 16.83 / 26.34 / 50.32 | 19.71 / 42.71 / 53.87 | +7.06% |
+| IdJagMixed | 10 | 1000 | 5.56 / 13.67 / 18.68 | 5.90 / 17.53 / 29.79 | +59.46% |
+| IdJagMixed | 100 | 100 | 38.30 / 45.11 / 57.50 | 69.01 / 94.61 / 112.27 | +95.27% |
+| IdJagMixed | 100 | 1000 | 21.53 / 32.96 / 45.42 | 21.90 / 36.72 / 59.90 | +31.88% |
+| IdJagMixed | 1000 | 100 | 204.25 / 292.54 / 410.82 | 194.12 / 219.19 / 289.89 | -29.44% |
+| IdJagMixed | 1000 | 1000 | 201.46 / 246.84 / 622.06 | 188.93 / 216.50 / 593.24 | -4.63% |
+| IdJagMixed | 10000 | 100 | 1606.07 / 2036.48 / 2610.07 | 1439.83 / 1573.35 / 1885.49 | -27.76% |
+| IdJagMixed | 10000 | 1000 | 1955.01 / 2365.50 / 2608.29 | 1886.15 / 2283.74 / 2428.20 | -6.90% |
+
+All 48 windows completed their full scheduled counts: 396,000 requests per revision, **792,000 total, zero errors**, and all rate checks met. Completion throughput was 100 requests/sec for the 100-request windows and 999.851 to 1,000 requests/sec for the 1,000-request windows. Every raw sample count, nearest-rank p50/p90/p99, timing decomposition, source/harness revision, and dependency manifest was independently validated. The largest scheduling-delay p99 was 6,071.162 us; the largest queue-delay p99 was 2,925.805 us. These delays are not included in the execution percentiles above.
+
+The comparison is mixed, not a no-regression result. The largest observed p99 increase is ID-JAG at N=100/100 requests/sec (57.50 to 112.27 us, +95.27%); ordinary-only at the same size/rate increases from 56.63 to 89.48 us (+58.02%). Larger-cache p99 values are generally lower. Both this run and the preceding run show increases in some configurations, so those observations are retained rather than dismissed as noise. Sequential windows on one hosted runner do not establish causality or a universal performance guarantee; profiling or repeated/interleaved measurements are needed before performance acceptance.
+
+Artifact `id-jag-cache-comparison-49892740016` (ID `17044737874`) contains all summaries and raw execution, scheduling, queue, and scheduled-to-completion samples, plus source/harness identities, environments, and dependency manifests. This artifact-backed verification establishes successful workload execution and measured latency, not live-service interoperability or external-cache-provider performance.
+
 ## Partitioned-Cache Rate Results, 2026-12-15
 
 [Run 49609352094](https://github.com/hossnrabbit/msal-id-jag-benchmarks/actions/runs/49609352094) completed in 19 minutes 59 seconds using harness `f94d355f9fa4ca26da6511eb734ab8a769846ea7`. Baseline source was `c3fd03f44905abd869cc221909cee480ccfbfe61`; the partitioned SDK was `fddc0225dfe189e89dfa369534ea454c7d7c3564`. Both ran on the same Ubuntu 26.04.1 x64 runner, .NET 10.0.16, SDK 10.0.405, Release configuration, with four workers and the identical security dependency updates documented above.
