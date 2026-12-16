@@ -118,7 +118,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         /// This method is not supported for the app token cache because
         /// there are no ID tokens in a client credential flow.
         /// </summary>
-        public MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem)
+        public MsalIdTokenCacheItem GetIdToken(MsalAccessTokenCacheItem accessTokenCacheItem, bool isClientIdCaseSensitive = false)
         {
             throw new MsalClientException(MsalError.CombinedUserAppCacheNotSupported, MsalErrorMessage.CombinedUserAppCacheNotSupported);
         }

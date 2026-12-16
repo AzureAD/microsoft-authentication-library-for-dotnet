@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Identity.Client.Utils;
 using JObject = System.Text.Json.Nodes.JsonObject;
 using JToken = System.Text.Json.Nodes.JsonNode;
 
@@ -47,7 +48,8 @@ namespace Microsoft.Identity.Client.Cache.Items
             UnknownNodes = unknownNodes ?? new Dictionary<string, JToken>();
         }
 
-        internal static CacheSerializationContract FromJsonString(string json)
+        internal static CacheSerializationContract FromJsonString(
+            string json, string caseSensitiveClientId = null, string caseSensitiveEnvironment = null)
         {
             var root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions
             {
@@ -64,7 +66,8 @@ namespace Microsoft.Identity.Client.Cache.Items
                 {
                     if (elem != null)
                     {
-                        var item = MsalAccessTokenCacheItem.FromJObject(elem);
+                        var item = MsalAccessTokenCacheItem.FromJObject(elem,
+                            RequiresExactClientId(elem, caseSensitiveClientId, caseSensitiveEnvironment));
                         contract.AccessTokens[item.CacheKey] = item;
                     }
                 }
@@ -77,7 +80,8 @@ namespace Microsoft.Identity.Client.Cache.Items
                 {
                     if (elem != null)
                     {
-                        var item = MsalRefreshTokenCacheItem.FromJObject(elem);
+                        var item = MsalRefreshTokenCacheItem.FromJObject(elem,
+                            RequiresExactClientId(elem, caseSensitiveClientId, caseSensitiveEnvironment));
                         contract.RefreshTokens[item.CacheKey] = item;
                     }
                 }
@@ -90,7 +94,8 @@ namespace Microsoft.Identity.Client.Cache.Items
                 {
                     if (elem != null)
                     {
-                        var item = MsalIdTokenCacheItem.FromJObject(elem);
+                        var item = MsalIdTokenCacheItem.FromJObject(elem,
+                            RequiresExactClientId(elem, caseSensitiveClientId, caseSensitiveEnvironment));
                         contract.IdTokens[item.CacheKey] = item;
                     }
                 }
@@ -116,7 +121,8 @@ namespace Microsoft.Identity.Client.Cache.Items
                 {
                     if (elem != null)
                     {
-                        var item = MsalAppMetadataCacheItem.FromJObject(elem);
+                        var item = MsalAppMetadataCacheItem.FromJObject(elem,
+                            RequiresExactClientId(elem, caseSensitiveClientId, caseSensitiveEnvironment));
                         contract.AppMetadata[item.CacheKey] = item;
                     }
                 }
@@ -132,6 +138,27 @@ namespace Microsoft.Identity.Client.Cache.Items
                     yield return token.Value as JObject;
                 }
             }
+        }
+
+        internal static bool RequiresExactClientId(
+            JsonObject item, string caseSensitiveClientId, string caseSensitiveEnvironment)
+        {
+            return RequiresExactClientId(
+                JsonHelper.GetExistingOrEmptyString(item, StorageJsonKeys.ClientId),
+                JsonHelper.GetExistingOrEmptyString(item, StorageJsonKeys.Environment),
+                caseSensitiveClientId,
+                caseSensitiveEnvironment);
+        }
+
+        internal static bool RequiresExactClientId(
+            string itemClientId,
+            string itemEnvironment,
+            string caseSensitiveClientId,
+            string caseSensitiveEnvironment)
+        {
+            return caseSensitiveClientId is not null &&
+                string.Equals(itemClientId, caseSensitiveClientId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(itemEnvironment, caseSensitiveEnvironment, StringComparison.OrdinalIgnoreCase);
         }
 
         private static IDictionary<string, JToken> ExtractUnknownNodes(JObject root)
