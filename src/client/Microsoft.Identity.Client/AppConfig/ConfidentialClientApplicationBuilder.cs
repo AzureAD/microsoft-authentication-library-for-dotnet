@@ -93,7 +93,7 @@ namespace Microsoft.Identity.Client
         /// </summary>
         /// <param name="certificate">The X509 certificate used as credentials to prove the identity of the application to Azure AD.</param>
         /// <remarks>
-        /// Use RSA keys of at least 2048 bits. ECDSA client assertions use named NIST P-256, P-384 or P-521
+        /// Use RSA keys of at least 2048 bits. ECDSA client assertions use named P-256, P-384, P-521 or secp256k1
         /// keys where supported by the identity provider. The matching private key must be accessible to MSAL.
         /// Does not send the certificate (as x5c parameter) with the request by default.
         /// This overload captures the supplied certificate when this method is called. When the certificate or private-key handle
@@ -119,7 +119,7 @@ namespace Microsoft.Identity.Client
         /// <param name="certificate">The X509 certificate used as credentials to prove the identity of the application to Azure AD.</param>
         /// <param name="sendX5C">To send X5C with every request or not. The default is <c>false</c></param>
         /// <remarks>
-        /// Use RSA keys of at least 2048 bits. ECDSA client assertions use named NIST P-256, P-384 or P-521
+        /// Use RSA keys of at least 2048 bits. ECDSA client assertions use named P-256, P-384, P-521 or secp256k1
         /// keys where supported by the identity provider. The matching private key must be accessible to MSAL.
         /// This overload captures the supplied certificate when this method is called. When the certificate or private-key handle
         /// is managed externally and may rotate or become invalid, use
@@ -156,7 +156,7 @@ namespace Microsoft.Identity.Client
         /// <param name="certificate">The X509 certificate used as credentials to prove the identity of the application to Azure AD.</param>
         /// <param name="certificateOptions">Configuration options for certificate handling. See <see cref="CertificateOptions"/> for more information.</param>
         /// <remarks>
-        /// Use RSA keys of at least 2048 bits. ECDSA client assertions use named NIST P-256, P-384 or P-521
+        /// Use RSA keys of at least 2048 bits. ECDSA client assertions use named P-256, P-384, P-521 or secp256k1
         /// keys where supported by the identity provider. The matching private key must be accessible to MSAL.
         /// This overload captures the supplied certificate when this method is called. When the certificate or private-key handle
         /// is managed externally and may rotate or become invalid, use
@@ -165,7 +165,7 @@ namespace Microsoft.Identity.Client
         /// </remarks>
         public ConfidentialClientApplicationBuilder WithCertificate(X509Certificate2 certificate, CertificateOptions certificateOptions)
         {
-            if (certificate == null)
+            if (certificate is null)
             {
                 throw new ArgumentNullException(nameof(certificate));
             }
@@ -196,7 +196,7 @@ namespace Microsoft.Identity.Client
         /// <param name="claimsToSign">The claims to be signed by the provided certificate.</param>
         /// <param name="mergeWithDefaultClaims">Determines whether or not to merge <paramref name="claimsToSign"/> with the default claims required for authentication.</param>
         /// <remarks>
-        /// Use RSA keys of at least 2048 bits. ECDSA client assertions use named NIST P-256, P-384 or P-521
+        /// Use RSA keys of at least 2048 bits. ECDSA client assertions use named P-256, P-384, P-521 or secp256k1
         /// keys where supported by the identity provider. The matching private key must be accessible to MSAL.
         /// Does not send the certificate (as x5c parameter) with the request by default.
         /// </remarks>
@@ -216,7 +216,7 @@ namespace Microsoft.Identity.Client
         /// <param name="claimsToSign">The claims to be signed by the provided certificate.</param>
         /// <param name="mergeWithDefaultClaims">Determines whether or not to merge <paramref name="claimsToSign"/> with the default claims required for authentication.</param>
         /// <param name="sendX5C">To send X5C with every request or not.</param>
-        /// <remarks>Use RSA keys of at least 2048 bits. ECDSA client assertions use named NIST P-256, P-384 or P-521
+        /// <remarks>Use RSA keys of at least 2048 bits. ECDSA client assertions use named P-256, P-384, P-521 or secp256k1
         /// keys where supported by the identity provider. The matching private key must be accessible to MSAL.</remarks>
         [Obsolete("This method is obsolete. Use the WithExtraClientAssertionClaims method on AcquireTokenForClientParameterBuilder", false)]
         [EditorBrowsable(EditorBrowsableState.Never)]

@@ -1484,6 +1484,61 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             }
         }
 
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task IdJagRefreshPreservesExistingPublicCachePartitionKeysAsync(bool fullRefreshTokenPartition)
+        {
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            byte[] serializedCache = null;
+            var bootstrap = BuildApp(httpManager);
+            AttachSerializedCache(bootstrap, () => serializedCache, data => serializedCache = data);
+            AddTokenResponse(httpManager, CreateResponse("ordinary-at", "initial-rt", 3600),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" }, idJag: false);
+            var session = await bootstrap.AcquireTokenByAuthorizationCode(s_scopes, "code")
+                .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                .WithCachePartitionKey("other", "B", partitionRefreshToken: fullRefreshTokenPartition)
+                .ExecuteAsync().ConfigureAwait(false);
+            var originalRefreshToken = bootstrap.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+            Assert.HasCount(fullRefreshTokenPartition ? 2 : 1, originalRefreshToken.AdditionalCacheKeyComponents);
+
+            var restarted = BuildApp(httpManager);
+            AttachSerializedCache(restarted, () => serializedCache, data => serializedCache = data);
+            AddTokenResponse(httpManager, CreateResponse("partitioned-grant", "rotated-rt", includeIdToken: false),
+                new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = "initial-rt" },
+                resource: Resource);
+
+            // Act
+            var grant = await restarted.AcquireTokenSilent(s_scopes, session.Account)
+                .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                .WithCachePartitionKey("other", "B")
+                .WithIdJag(Audience, Resource)
+                .ExecuteAsync().ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual("partitioned-grant", grant.AccessToken);
+            var refreshToken = restarted.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+            Assert.AreEqual(originalRefreshToken.CacheKey, refreshToken.CacheKey);
+            Assert.AreEqual("rotated-rt", refreshToken.Secret);
+            CollectionAssert.AreEquivalent(fullRefreshTokenPartition ? new[] { "session", "other" } : new[] { "session" },
+                refreshToken.AdditionalCacheKeyComponents.Keys.ToArray());
+
+            var cachedGrant = await restarted.AcquireTokenSilent(s_scopes, session.Account)
+                .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                .WithCachePartitionKey("other", "B")
+                .WithIdJag(Audience, Resource)
+                .ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, cachedGrant.AuthenticationResultMetadata.TokenSource);
+            var ordinary = await restarted.AcquireTokenSilent(s_scopes, session.Account)
+                .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                .WithCachePartitionKey("other", "B", partitionRefreshToken: fullRefreshTokenPartition)
+                .ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, ordinary.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual("ordinary-at", ordinary.AccessToken);
+            Assert.AreEqual(originalRefreshToken.CacheKey, restarted.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().CacheKey);
+        }
+
         private static void AttachSerializedCache(
             IConfidentialClientApplication app, Func<byte[]> read, Action<byte[]> write)
         {

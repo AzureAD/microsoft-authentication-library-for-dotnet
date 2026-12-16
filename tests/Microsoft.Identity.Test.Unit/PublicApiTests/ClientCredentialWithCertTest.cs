@@ -632,7 +632,7 @@ namespace Microsoft.Identity.Test.Unit
             TimeSpan tolerance = TimeSpan.FromSeconds(3);
 
             Trace.WriteLine($"sendX5C {sendX5C}, useSha2AndPss {useSha2AndPss}, addExtraClaims {addExtraClaims}, appendDefaultClaims {appendDefaultClaims}");
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(
                ResourceHelper.GetTestResourceRelativePath(
                    "testCert.crtfile"),
                TestConstants.TestPlaceholderCredential);
@@ -728,7 +728,7 @@ namespace Microsoft.Identity.Test.Unit
                     .Create(TestConstants.ClientId)
                     .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                     .WithHttpManager(harness.HttpManager)
-                    .WithPlatformProxy(new PssFailingPlatformProxy(cryptographyManager))
+                    .WithPlatformProxy(new TestCryptographyPlatformProxy(cryptographyManager))
                     .WithCertificate(certificate)
                     .BuildConcrete();
 
@@ -789,14 +789,14 @@ namespace Microsoft.Identity.Test.Unit
         }
 
 #if NETFRAMEWORK
-        private sealed class PssFailingPlatformProxy : NetDesktopPlatformProxy
+        internal sealed class TestCryptographyPlatformProxy : NetDesktopPlatformProxy
 #else
-        private sealed class PssFailingPlatformProxy : NetCorePlatformProxy
+        internal sealed class TestCryptographyPlatformProxy : NetCorePlatformProxy
 #endif
         {
             private readonly ICryptographyManager _cryptographyManager;
 
-            public PssFailingPlatformProxy(ICryptographyManager cryptographyManager)
+            public TestCryptographyPlatformProxy(ICryptographyManager cryptographyManager)
                 : base(new NullLogger())
             {
                 _cryptographyManager = cryptographyManager;
@@ -812,7 +812,7 @@ namespace Microsoft.Identity.Test.Unit
 
             public int Pkcs1SigningAttempts { get; private set; }
 
-            public override byte[] SignWithCertificate(
+            public override byte[] SignWithRsa(
                 string message,
                 X509Certificate2 certificate,
                 RSASignaturePadding signaturePadding)
@@ -824,7 +824,7 @@ namespace Microsoft.Identity.Test.Unit
                 }
 
                 Pkcs1SigningAttempts++;
-                return base.SignWithCertificate(message, certificate, signaturePadding);
+                return base.SignWithRsa(message, certificate, signaturePadding);
             }
         }
 
@@ -880,8 +880,8 @@ namespace Microsoft.Identity.Test.Unit
             using (var harness = CreateTestHarness())
             {
                 SetupMocks(harness.HttpManager);
-                var certificate = new X509Certificate2(
-                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"));
+                var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"), null);
 
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
@@ -930,8 +930,8 @@ namespace Microsoft.Identity.Test.Unit
 
                 ConfidentialClientApplication app = null;
                 //initialize client app with cert then dispose of it
-                using (var certificate = new X509Certificate2(
-                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx")))
+                using (var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"), null))
                 {
                     app = ConfidentialClientApplicationBuilder
                         .Create(TestConstants.ClientId)

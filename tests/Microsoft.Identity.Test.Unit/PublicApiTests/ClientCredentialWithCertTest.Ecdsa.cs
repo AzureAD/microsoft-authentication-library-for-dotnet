@@ -204,7 +204,7 @@ namespace Microsoft.Identity.Test.Unit
         {
             // Arrange
             using var generated = CreateEcdsaCertificate(bits);
-            using var certificate = new X509Certificate2(generated.Export(X509ContentType.Pfx),
+            using var certificate = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx),
                 string.Empty, X509KeyStorageFlags.EphemeralKeySet);
             var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, TestConstants.AuthorityTenant);
 
@@ -283,11 +283,13 @@ namespace Microsoft.Identity.Test.Unit
             // Arrange
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var request = new CertificateRequest("CN=EC parameter tests", key, HashAlgorithmName.SHA256);
-            using var unsupportedKey = ECDsa.Create(ECCurve.CreateFromValue("1.3.132.0.10"));
-            Assert.AreEqual(256, unsupportedKey.KeySize, "secp256k1 must not be mistaken for P-256.");
-            var unsupportedRequest = new CertificateRequest(request.SubjectName, unsupportedKey, HashAlgorithmName.SHA256);
-            using var unsupported = unsupportedRequest.CreateSelfSigned(
-                DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            // Reject brainpoolP256r1 metadata without requiring support for that curve in the native provider.
+            var unsupportedPublicKey = new PublicKey(new Oid("1.2.840.10045.2.1"),
+                new AsnEncodedData(new byte[] { 0x06, 0x09, 0x2B, 0x24, 0x03, 0x03, 0x02, 0x08, 0x01, 0x01, 0x07 }),
+                request.PublicKey.EncodedKeyValue);
+            var unsupportedRequest = new CertificateRequest(request.SubjectName, unsupportedPublicKey, HashAlgorithmName.SHA256);
+            using var unsupported = unsupportedRequest.Create(request.SubjectName, X509SignatureGenerator.CreateForECDsa(key),
+                DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), new byte[] { 1 });
             request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyAgreement, true));
             using var ecdhOnly = request.Create(request.SubjectName, X509SignatureGenerator.CreateForECDsa(key),
                 DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), new byte[] { 2 });
@@ -297,7 +299,7 @@ namespace Microsoft.Identity.Test.Unit
             // Act / Assert
             var curveError = Assert.ThrowsExactly<MsalClientException>(() => jwt.Sign(unsupported, false, true));
             Assert.AreEqual(MsalError.InvalidClientAssertion, curveError.ErrorCode);
-            StringAssert.Contains(curveError.Message, "P-256, P-384 and P-521");
+            StringAssert.Contains(curveError.Message, "P-256, P-384, P-521 and secp256k1");
             var usageError = Assert.ThrowsExactly<MsalClientException>(() => jwt.Sign(ecdhOnly, false, true));
             Assert.AreEqual(MsalError.InvalidClientAssertion, usageError.ErrorCode);
             StringAssert.Contains(usageError.Message, "ECDH-only");
@@ -353,7 +355,7 @@ namespace Microsoft.Identity.Test.Unit
         {
             // Arrange
             using var certificate = CreateEcdsaCertificate(256);
-            using var publicOnly = new X509Certificate2(certificate.RawData);
+            using var publicOnly = X509CertificateLoader.LoadCertificate(certificate.RawData);
             using var harness = CreateTestHarness();
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityTenant).WithInstanceDiscovery(false)
@@ -396,6 +398,7 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
+        [TestCategory("WindowsOnly")]
         public void Ecdsa_NonExportableCngKeyAndCallerLifetime()
         {
             if (!System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
@@ -424,7 +427,7 @@ namespace Microsoft.Identity.Test.Unit
                 using var stillUsable = certificate.GetECDsaPrivateKey();
                 Assert.Throws<CryptographicException>(() => stillUsable.ExportParameters(true));
                 Assert.AreEqual(0, rsaSpy.Calls);
-                using var publicOnly = new X509Certificate2(certificate.RawData);
+                using var publicOnly = X509CertificateLoader.LoadCertificate(certificate.RawData);
                 Assert.AreEqual(MsalError.CertWithoutPrivateKey,
                     Assert.ThrowsExactly<MsalClientException>(() =>
                         ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId).WithCertificate(publicOnly)).ErrorCode);
@@ -440,7 +443,7 @@ namespace Microsoft.Identity.Test.Unit
             foreach (var fixture in fixtures.RootElement.EnumerateArray())
             {
                 int bits = fixture.GetProperty("Bits").GetInt32();
-                using var certificate = new X509Certificate2(Convert.FromBase64String(fixture.GetProperty("Certificate").GetString()));
+                using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(fixture.GetProperty("Certificate").GetString()));
                 byte[] expected = Convert.FromBase64String(fixture.GetProperty("Signature").GetString());
                 string message = fixture.GetProperty("Message").GetString();
                 Assert.IsTrue(expected[0] == 0 || expected[expected.Length / 2] == 0);
@@ -465,7 +468,7 @@ namespace Microsoft.Identity.Test.Unit
         private sealed class RsaSigningSpy : CommonCryptographyManager
         {
             internal int Calls { get; private set; }
-            public override byte[] SignWithCertificate(string message, X509Certificate2 certificate, RSASignaturePadding padding)
+            public override byte[] SignWithRsa(string message, X509Certificate2 certificate, RSASignaturePadding padding)
             {
                 Calls++;
                 throw new CryptographicException("An ECDSA assertion must not use the RSA signer.");

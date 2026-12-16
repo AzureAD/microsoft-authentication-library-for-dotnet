@@ -80,7 +80,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
                 Instance = "https://login.microsoftonline.com",
             };
 
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(
                ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"), TestConstants.TestPlaceholderCredential);
 
             var app = ConfidentialClientApplicationBuilder.CreateWithApplicationOptions(options)
@@ -325,7 +325,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Internal.Analyzers", "IA5352:DoNotMisuseCryptographicApi", Justification = "Suppressing RoslynAnalyzers: Rule: IA5352 - Do Not Misuse Cryptographic APIs in test only code")]
         public void TestConstructor_WithCertificate_X509Certificate2()
         {
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(
                 ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"), TestConstants.TestPlaceholderCredential);
 
             var cca = ConfidentialClientApplicationBuilder
@@ -339,7 +339,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [DeploymentItem(@"Resources\valid_cert.cer")]
         public void TestConstructor_WithCertificate_WithoutPrivateKey()
         {
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadCertificateFromFile(
                 ResourceHelper.GetTestResourceRelativePath("valid_cert.cer"));
 
             try
@@ -361,7 +361,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Internal.Analyzers", "IA5352:DoNotMisuseCryptographicApi", Justification = "Suppressing RoslynAnalyzers: Rule: IA5352 - Do Not Misuse Cryptographic APIs in test only code")]
         public void TestConstructor_WithCertificate_SendX5C()
         {
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(
                 ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"), TestConstants.TestPlaceholderCredential);
 
             var app = ConfidentialClientApplicationBuilder
@@ -384,7 +384,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Internal.Analyzers", "IA5352:DoNotMisuseCryptographicApi", Justification = "Suppressing RoslynAnalyzers: Rule: IA5352 - Do Not Misuse Cryptographic APIs in test only code")]
         public void TestConstructor_WithCertificate_CertificateOptions_SendX5C_True()
         {
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(
                 ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"), TestConstants.TestPlaceholderCredential);
             var certificateOptions = new CertificateOptions { SendX5C = true };
 
@@ -401,7 +401,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Internal.Analyzers", "IA5352:DoNotMisuseCryptographicApi", Justification = "Suppressing RoslynAnalyzers: Rule: IA5352 - Do Not Misuse Cryptographic APIs in test only code")]
         public void TestConstructor_WithCertificate_CertificateOptions_SendX5C_False()
         {
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(
                 ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"), TestConstants.TestPlaceholderCredential);
             var certificateOptions = new CertificateOptions { SendX5C = false };
 
@@ -418,7 +418,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Internal.Analyzers", "IA5352:DoNotMisuseCryptographicApi", Justification = "Suppressing RoslynAnalyzers: Rule: IA5352 - Do Not Misuse Cryptographic APIs in test only code")]
         public void TestConstructor_WithCertificate_NullCertificateOptions_DefaultsToSendX5C_False()
         {
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(
                 ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"), TestConstants.TestPlaceholderCredential);
 
             var app = ConfidentialClientApplicationBuilder
@@ -447,7 +447,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         [DeploymentItem(@"Resources\valid_cert.cer")]
         public void TestConstructor_WithCertificate_CertificateOptions_WithoutPrivateKey()
         {
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadCertificateFromFile(
                 ResourceHelper.GetTestResourceRelativePath("valid_cert.cer"));
             var certificateOptions = new CertificateOptions { SendX5C = false };
 

@@ -60,7 +60,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             DeviceAuthJWTResponse responseJwt = GetDeviceAuthJwtResponse(submitUrl, challengeData["nonce"], certificate);
 
             string responseToSign = responseJwt.GetResponseToSign();
-            byte[] signedResponse = _cryptographyManager.SignWithCertificate(responseToSign, certificate, RSASignaturePadding.Pkcs1);
+            byte[] signedResponse = _cryptographyManager.SignWithRsa(responseToSign, certificate, RSASignaturePadding.Pkcs1);
 
             FormatResponseHeader(signedResponse, challengeData, responseToSign, out responseHeader);
 

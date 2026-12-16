@@ -635,8 +635,8 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
 
                 // The rejected cert A was evicted and the token is bound to the freshly minted cert B.
                 // This is the assertion that distinguishes a real re-mint from a cache reuse.
-                using var expectedFreshCert = new X509Certificate2(Convert.FromBase64String(certB));
-                using var rejectedCert = new X509Certificate2(Convert.FromBase64String(certA));
+                using var expectedFreshCert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(certB));
+                using var rejectedCert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(certA));
                 Assert.IsNotNull(result.BindingCertificate);
                 Assert.AreEqual(expectedFreshCert.Thumbprint, result.BindingCertificate.Thumbprint,
                     "Token must be bound to the re-minted certificate, not the rejected one.");
@@ -969,7 +969,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
                 Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
 
                 // Bound to the re-minted cert B, not the SCHANNEL-rejected cert A.
-                using var expectedFreshCert = new X509Certificate2(Convert.FromBase64String(certB));
+                using var expectedFreshCert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(certB));
                 Assert.AreEqual(expectedFreshCert.Thumbprint, result.BindingCertificate.Thumbprint,
                     "Token must be bound to the re-minted certificate, not the rejected one.");
 
@@ -2988,8 +2988,8 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
                     .ExecuteAsync().ConfigureAwait(false);
 
                 // Assert
-                using var originalCert = new X509Certificate2(Convert.FromBase64String(certA));
-                using var remintedCert = new X509Certificate2(Convert.FromBase64String(certB));
+                using var originalCert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(certA));
+                using var remintedCert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(certB));
                 Assert.AreEqual(ImdsV2Tests.MTLSPoP, result2.TokenType);
                 Assert.IsNotNull(result2.BindingCertificate);
                 Assert.AreEqual(TokenSource.IdentityProvider, result2.AuthenticationResultMetadata.TokenSource);
@@ -3054,8 +3054,8 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
                     .ConfigureAwait(false);
 
                 // Assert
-                using var identity1OriginalCert = new X509Certificate2(Convert.FromBase64String(identity1CertA));
-                using var identity1RemintedCert = new X509Certificate2(Convert.FromBase64String(identity1CertB));
+                using var identity1OriginalCert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(identity1CertA));
+                using var identity1RemintedCert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(identity1CertB));
                 Assert.AreEqual(TokenSource.IdentityProvider, result1Refresh.AuthenticationResultMetadata.TokenSource);
                 Assert.AreEqual(identity1RemintedCert.Thumbprint, result1Refresh.BindingCertificate.Thumbprint);
                 Assert.AreNotEqual(identity1OriginalCert.Thumbprint, result1Refresh.BindingCertificate.Thumbprint);
@@ -3075,7 +3075,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
                     .ExecuteAsync().ConfigureAwait(false);
 
                 // Assert
-                using var expectedIdentity2Cert = new X509Certificate2(Convert.FromBase64String(identity2Cert));
+                using var expectedIdentity2Cert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(identity2Cert));
                 Assert.AreEqual(TokenSource.IdentityProvider, result2.AuthenticationResultMetadata.TokenSource);
                 Assert.AreEqual(expectedIdentity2Cert.Thumbprint, result2.BindingCertificate.Thumbprint);
                 Assert.AreEqual(0, httpManager.QueueSize);

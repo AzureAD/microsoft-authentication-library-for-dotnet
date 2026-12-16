@@ -116,7 +116,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
                     {
                         if (cacheKeyComponents.TryGetValue(key, out string value))
                         {
-                            RefreshTokenCacheKeyComponents.Add(key, value);
+                            RefreshTokenCacheKeyComponents[key] = value;
                         }
                     }
                 }
@@ -215,10 +215,9 @@ namespace Microsoft.Identity.Client.Internal.Requests
         public IEnumerable<string> PersistedCacheParameters => _commonParameters.AdditionalCacheParameters;
 
         public SortedList<string, string> CacheKeyComponents {get; private set; }
+        public SortedList<string, string> RefreshTokenCacheKeyComponents { get; internal set; }
 
         public SortedList<string, string> AccessTokenCacheKeyComponents { get; private set; }
-
-        public SortedList<string, string> RefreshTokenCacheKeyComponents { get; }
 
         internal X509Certificate2 CertificateForCacheAssociation { get; private set; }
 

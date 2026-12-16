@@ -456,7 +456,7 @@ namespace Microsoft.Identity.Test.Unit.AppConfigTests
         {
             if (_certificate == null)
             {
-                _certificate = new X509Certificate2(
+                _certificate = X509CertificateLoader.LoadPkcs12FromFile(
                     ResourceHelper.GetTestResourceRelativePath("testCert.crtfile"),
                     TestConstants.TestPlaceholderCredential);
             }
