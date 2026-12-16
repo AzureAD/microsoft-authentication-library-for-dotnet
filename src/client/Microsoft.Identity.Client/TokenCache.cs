@@ -156,7 +156,7 @@ namespace Microsoft.Identity.Client
             Debug.Assert(partitionKeyFromResponse != null || !requestParams.AppConfig.IsConfidentialClient, "On confidential client, cache must be partitioned.");
 
             foreach (var accessToken in Accessor.GetAllAccessTokens(partitionKeyFromResponse, requestParams.RequestContext.Logger,
-                CacheKeyFactory.UsesIdJagAccessTokenPartition(additionalCacheKeyComponents)))
+                CacheKeyFactory.GetAccessTokenPartitionDiscriminator(additionalCacheKeyComponents)))
             {
                 if (accessToken.ClientId.Equals(ClientId, StringComparison.OrdinalIgnoreCase) &&
                     environmentAliases.Contains(accessToken.Environment) &&

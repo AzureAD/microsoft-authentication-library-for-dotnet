@@ -39,15 +39,15 @@ namespace Microsoft.Identity.Client.Cache
         /// <summary>
         /// Returns all access tokens from the underlying cache collection.
         /// If <paramref name="optionalPartitionKey"/> is specified, returns access tokens from that partition only.
-        /// When <paramref name="isIdJagPartition"/> is specified, a supporting accessor selects that access-token partition family.
-        /// Otherwise both families are included for enumeration, persistence, and removal.
+        /// When <paramref name="partitionDiscriminator"/> is specified, a supporting accessor selects that opaque access-token bucket.
+        /// An empty discriminator selects the default bucket; null includes all buckets for enumeration, persistence, and removal.
         /// </summary>
         /// <remarks>
         /// WARNING: if partitionKey is null, this API is slow as it loads all tokens, not just from 1 partition. 
         /// It should only support external token caching, in the hope that the external token cache is partitioned.
         /// Not all classes that implement this method are required to filter by partition (e.g. mobile)
         /// </remarks>
-        List<MsalAccessTokenCacheItem> GetAllAccessTokens(string optionalPartitionKey = null, ILoggerAdapter requestlogger = null, bool? isIdJagPartition = null);
+        List<MsalAccessTokenCacheItem> GetAllAccessTokens(string optionalPartitionKey = null, ILoggerAdapter requestlogger = null, string partitionDiscriminator = null);
 
         /// <summary>
         /// Returns all refresh tokens from the underlying cache collection.

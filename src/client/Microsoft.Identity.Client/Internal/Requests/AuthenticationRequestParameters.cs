@@ -76,7 +76,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
             HomeAccountId = homeAccountId;
             CacheKeyComponents = cacheKeyComponents;
             AccessTokenCacheKeyComponents = cacheKeyComponents;
-            if (IsIdJagRequest)
+            if (ScopeCaseSensitive && (IsIdJagRequest || cacheKeyComponents is not null))
             {
                 AccessTokenCacheKeyComponents = new SortedList<string, string>(StringComparer.Ordinal);
                 if (cacheKeyComponents is not null)
@@ -90,6 +90,9 @@ namespace Microsoft.Identity.Client.Internal.Requests
                         }
                     }
                 }
+            }
+            if (IsIdJagRequest)
+            {
                 // The audience identifies the resource authorization server (RAS) that redeems the grant.
                 AccessTokenCacheKeyComponents[Constants.IdJagAudienceCacheKey] = IdJagAudience;
                 // The optional resource identifies the downstream API, not the RAS audience.

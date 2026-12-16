@@ -11,6 +11,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.Utils;
 using Microsoft.Identity.Test.Common.Core.Helpers;
@@ -112,6 +113,79 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
             CollectionAssert.AreEquivalent(new[] { "files.read", "Files.Read" }, both.Scopes.ToArray());
             Assert.Contains("files.read", handler.ActualRequestPostData["scope"]);
             Assert.Contains("Files.Read", handler.ActualRequestPostData["scope"]);
+        }
+
+        [TestMethod]
+        [DataRow(false, false, false)]
+        [DataRow(false, true, false)]
+        [DataRow(true, true, false)]
+        [DataRow(false, false, true)]
+        [DataRow(false, true, true)]
+        [DataRow(true, true, true)]
+        public async Task MixedCasePartitionKeysKeepIdentityAcrossRestorationAsync(bool useSnapshot, bool clearExisting, bool applicationCache)
+        {
+            var originalCulture = CultureInfo.CurrentCulture;
+            try
+            {
+                // Arrange
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+                using var httpManager = new MockHttpManager();
+                const string authority = "https://demo.duendesoftware.com";
+                string[] scopes = { "files.read" };
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithRedirectUri("http://some_redirect_uri")
+                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithHttpManager(httpManager)
+                    .WithLegacyCacheCompatibility(false)
+                    .WithOidcAuthority(authority)
+                    .BuildConcrete();
+                httpManager.AddMockHandler(CreateOidcHttpHandler(authority + "/" + Constants.WellKnownOpenIdConfigurationPath));
+                httpManager.AddMockHandler(CreateTokenResponseHttpHandler(authority + "/connect/token", "files.read", "files.read",
+                    applicationCache ? "client_credentials" : "authorization_code"));
+                var session = applicationCache
+                    ? await app.AcquireTokenForClient(scopes)
+                        .WithCachePartitionKey("Z-partition", "first")
+                        .WithCachePartitionKey("a-partition", "second")
+                        .ExecuteAsync().ConfigureAwait(false)
+                    : await app.AcquireTokenByAuthorizationCode(scopes, "code")
+                        .WithCachePartitionKey("Z-partition", "first")
+                        .WithCachePartitionKey("a-partition", "second")
+                        .ExecuteAsync().ConfigureAwait(false);
+                ITokenCache cache = applicationCache ? app.AppTokenCache : app.UserTokenCache;
+                var accessor = applicationCache ? app.AppTokenCacheInternal.Accessor : app.UserTokenCacheInternal.Accessor;
+                string originalKey = accessor.GetAllAccessTokens().Single().CacheKey;
+
+                // Act
+                if (useSnapshot)
+                {
+                    var provider = (ITokenCacheSnapshotProvider)cache;
+                    provider.RestoreSnapshot(provider.CreateSnapshot());
+                }
+                else
+                {
+                    var serializer = (ITokenCacheSerializer)cache;
+                    serializer.DeserializeMsalV3(serializer.SerializeMsalV3(), shouldClearExistingCache: clearExisting);
+                }
+
+                // Assert
+                Assert.HasCount(1, accessor.GetAllAccessTokens());
+                Assert.AreEqual(originalKey, accessor.GetAllAccessTokens().Single().CacheKey);
+                var cached = applicationCache
+                    ? await app.AcquireTokenForClient(scopes)
+                        .WithCachePartitionKey("Z-partition", "first")
+                        .WithCachePartitionKey("a-partition", "second")
+                        .ExecuteAsync().ConfigureAwait(false)
+                    : await app.AcquireTokenSilent(scopes, session.Account)
+                        .WithCachePartitionKey("Z-partition", "first")
+                        .WithCachePartitionKey("a-partition", "second")
+                        .ExecuteAsync().ConfigureAwait(false);
+                Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(session.AccessToken, cached.AccessToken);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = originalCulture;
+            }
         }
 
         [TestMethod]

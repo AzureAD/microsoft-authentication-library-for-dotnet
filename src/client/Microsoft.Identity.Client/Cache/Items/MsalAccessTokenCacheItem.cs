@@ -191,7 +191,9 @@ namespace Microsoft.Identity.Client.Cache.Items
         {
             if (cacheKeyComponents != null && cacheKeyComponents.Any())
             {
-                AdditionalCacheKeyComponents = cacheKeyComponents;
+                AdditionalCacheKeyComponents = ScopeCaseSensitive && !ReferenceEquals(cacheKeyComponents.Comparer, StringComparer.Ordinal)
+                    ? CopyAdditionalCacheKeyComponents(cacheKeyComponents, scopeCaseSensitive: true)
+                    : cacheKeyComponents;
                 CredentialType = StorageJsonValues.CredentialTypeAccessTokenExtended;
             }
         }

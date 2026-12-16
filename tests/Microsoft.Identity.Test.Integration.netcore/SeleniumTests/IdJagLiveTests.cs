@@ -84,6 +84,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 .Build();
             var authorization = await GetAuthorizationCodeAsync(app, redirectUri, s_signInScopes, Prompt.Consent).ConfigureAwait(false);
             _httpFactory.RequestsAndResponses.Clear();
+            HttpSnifferClientFactory.LastHttpContentData = null;
 
             // Act
             var grant = await app.AcquireTokenByAuthorizationCode(s_scopes, authorization.Code)
@@ -94,7 +95,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             // Assert
             AssertGrant(grant);
             Assert.AreEqual(TokenSource.IdentityProvider, grant.AuthenticationResultMetadata.TokenSource);
-            await AssertTokenRequestAsync("authorization_code").ConfigureAwait(false);
+            AssertTokenRequest("authorization_code");
         });
 
         [TestMethod]
@@ -122,6 +123,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 .ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
             Assert.IsNotNull(_serializedCache);
             _httpFactory.RequestsAndResponses.Clear();
+            HttpSnifferClientFactory.LastHttpContentData = null;
 
             // Act
             var grant = await app.AcquireTokenSilent(s_scopes, session.Account)
@@ -133,7 +135,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             AssertGrant(grant);
             Assert.AreEqual(TokenSource.IdentityProvider, grant.AuthenticationResultMetadata.TokenSource);
             Assert.IsNotNull(await app.GetAccountAsync(session.Account.HomeAccountId.Identifier).ConfigureAwait(false));
-            await AssertTokenRequestAsync("refresh_token").ConfigureAwait(false);
+            AssertTokenRequest("refresh_token");
             var ordinary = await app.AcquireTokenSilent(ordinaryScopes, session.Account)
                 .ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
             Assert.AreEqual(TokenSource.Cache, ordinary.AuthenticationResultMetadata.TokenSource);
@@ -170,6 +172,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 .ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
             await ValidateIncomingAssertionAsync(upstreamToken.AccessToken, upstreamConfiguration.AppId).ConfigureAwait(false);
             _httpFactory.RequestsAndResponses.Clear();
+            HttpSnifferClientFactory.LastHttpContentData = null;
 
             // Act
             var grant = await middleTier.AcquireTokenOnBehalfOf(s_scopes, new UserAssertion(upstreamToken.AccessToken))
@@ -179,7 +182,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             // Assert
             AssertGrant(grant);
             Assert.AreEqual(TokenSource.IdentityProvider, grant.AuthenticationResultMetadata.TokenSource);
-            await AssertTokenRequestAsync("urn:ietf:params:oauth:grant-type:jwt-bearer").ConfigureAwait(false);
+            AssertTokenRequest("urn:ietf:params:oauth:grant-type:jwt-bearer");
         });
 
         private static async Task RunTokenScenarioAsync(Func<Task> scenario)
@@ -249,11 +252,12 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             Assert.IsTrue(jwt.GetPayloadValue<string>("scp").Split(' ').Contains("access_as_user", StringComparer.Ordinal));
         }
 
-        private async Task AssertTokenRequestAsync(string grantType)
+        private void AssertTokenRequest(string grantType)
         {
-            var request = _httpFactory.RequestsAndResponses.Last(pair => pair.Item1.Method == HttpMethod.Post &&
-                pair.Item1.RequestUri.AbsolutePath.EndsWith("/token", StringComparison.Ordinal)).Item1;
-            var body = HttpUtility.ParseQueryString(await request.Content.ReadAsStringAsync().ConfigureAwait(false));
+            Assert.IsTrue(_httpFactory.RequestsAndResponses.Any(pair => pair.Item1.Method == HttpMethod.Post &&
+                pair.Item1.RequestUri.AbsolutePath.EndsWith("/token", StringComparison.Ordinal)), "A token endpoint request must be recorded.");
+            Assert.IsNotNull(HttpSnifferClientFactory.LastHttpContentData, "The token request body must be captured before disposal.");
+            var body = HttpUtility.ParseQueryString(HttpSnifferClientFactory.LastHttpContentData);
             Assert.AreEqual(grantType, body["grant_type"]);
             Assert.AreEqual("urn:ietf:params:oauth:token-type:id-jag", body["requested_token_type"]);
             Assert.AreEqual(Resource, body["idjag_resource"]);

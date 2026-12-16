@@ -21,9 +21,11 @@ namespace Microsoft.Identity.Client.Cache
     /// </summary>
     internal static class CacheKeyFactory
     {
-        public static bool UsesIdJagAccessTokenPartition(IDictionary<string, string> cacheKeyComponents)
+        public static string GetAccessTokenPartitionDiscriminator(IDictionary<string, string> cacheKeyComponents)
         {
-            return cacheKeyComponents is not null && cacheKeyComponents.ContainsKey(Constants.IdJagAudienceCacheKey);
+            return cacheKeyComponents is not null && cacheKeyComponents.ContainsKey(Constants.IdJagAudienceCacheKey)
+                ? Constants.IdJagAudienceCacheKey
+                : string.Empty;
         }
 
         public static string GetKeyFromRequest(AuthenticationRequestParameters requestParameters)
@@ -89,7 +91,7 @@ namespace Microsoft.Identity.Client.Cache
                 requestParameters.ApiId == ApiEvent.ApiIds.AcquireTokenForUserAssignedManagedIdentity)
             {
                 string tenantId = requestParameters.Authority.TenantId ?? "";
-                key = GetAppTokenCacheItemKey(requestParameters.AppConfig.ClientId, tenantId, requestParameters.AuthenticationScheme?.KeyId, requestParameters.CacheKeyComponents);
+                key = GetAppTokenCacheItemKey(requestParameters.AppConfig.ClientId, tenantId, requestParameters.AuthenticationScheme?.KeyId, requestParameters.AccessTokenCacheKeyComponents);
                 return true;
             }
 

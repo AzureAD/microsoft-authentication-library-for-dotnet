@@ -492,7 +492,7 @@ namespace Microsoft.Identity.Client
             Debug.Assert(partitionKey != null || !requestParams.AppConfig.IsConfidentialClient, "On confidential client, cache must be partitioned.");
 
             var accessTokens = Accessor.GetAllAccessTokens(partitionKey, logger,
-                CacheKeyFactory.UsesIdJagAccessTokenPartition(requestParams.AccessTokenCacheKeyComponents));
+                CacheKeyFactory.GetAccessTokenPartitionDiscriminator(requestParams.AccessTokenCacheKeyComponents));
 
             requestParams.RequestContext.Logger.Always($"[FindAccessTokenAsync] Discovered {accessTokens.Count} access tokens in cache using partition key: {partitionKey}");
 

@@ -194,7 +194,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         /// WARNING: if partitionKey = null, this API is slow as it loads all tokens, not just from 1 partition. 
         /// It should only support external token caching, in the hope that the external token cache is partitioned.
         /// </summary>
-        public virtual List<MsalAccessTokenCacheItem> GetAllAccessTokens(string partitionKey = null, ILoggerAdapter requestlogger = null, bool? isIdJagPartition = null)
+        public virtual List<MsalAccessTokenCacheItem> GetAllAccessTokens(string partitionKey = null, ILoggerAdapter requestlogger = null, string partitionDiscriminator = null)
         {
             ILoggerAdapter logger = requestlogger ?? _logger;
             logger.Always($"[Internal cache] Total number of cache partitions found while getting access tokens: {AccessTokenCacheDictionary.Count}");

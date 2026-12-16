@@ -480,11 +480,12 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         }
 
         [TestMethod]
-        public async Task LongRunningOboUsesIdJagSessionCacheAsync()
+        [DataRow("ordinary-session")]
+        [DataRow(Constants.IdJagAudienceCacheKey)]
+        public async Task LongRunningOboUsesIdJagSessionCacheAsync(string sessionKey)
         {
             using var httpManager = new MockHttpManager();
             var app = BuildApp(httpManager);
-            string sessionKey = Guid.NewGuid().ToString("N");
             AddTokenResponse(httpManager, CreateResponse("long-running-ordinary", Guid.NewGuid().ToString("N")),
                 new Dictionary<string, string> { ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer" }, idJag: false);
             await ((ILongRunningWebApi)app).InitiateLongRunningProcessInWebApi(s_scopes, "user-assertion", ref sessionKey)
@@ -1205,10 +1206,9 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 ((ConfidentialClientApplication)app).UserTokenCacheInternal.Accessor;
             Assert.AreEqual(1, accessor.AccessTokenCacheDictionary.Sum(partition => partition.Value.Count),
                 "ID-JAG entries must not populate ordinary access-token partitions.");
-            Assert.AreEqual(1, accessor.IdJagAccessTokenCacheDictionary.Sum(partition => partition.Value.Count));
             string partitionKey = useObo ? assertion.AssertionHash : session.Account.HomeAccountId.Identifier;
-            Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: false));
-            Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: true));
+            Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: string.Empty));
+            Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: Constants.IdJagAudienceCacheKey));
             Assert.HasCount(2, accessor.GetAllAccessTokens(partitionKey));
             Assert.HasCount(2, accessor.GetAllAccessTokens());
             var ordinary = useObo
@@ -1298,8 +1298,8 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 var accessor = (Microsoft.Identity.Client.PlatformsCommon.Shared.InMemoryPartitionedUserTokenCacheAccessor)
                     restored.UserTokenCacheInternal.Accessor;
                 string partitionKey = ordinary.Account.HomeAccountId.Identifier;
-                Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: false));
-                Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: true));
+                Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: string.Empty));
+                Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: Constants.IdJagAudienceCacheKey));
                 Assert.HasCount(1, accessor.GetAllRefreshTokens(partitionKey));
                 Assert.AreEqual(2, accessor.EntryCount);
                 var cached = await restored.AcquireTokenSilent(s_scopes, ordinary.Account)
@@ -1312,7 +1312,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
                 Assert.AreEqual(0, accessor.EntryCount);
 
                 ((ITokenCacheSnapshotProvider)restored.UserTokenCache).RestoreSnapshot(snapshot);
-                accessor.DeleteAccessToken(accessor.GetAllAccessTokens(partitionKey, isIdJagPartition: false).Single());
+                accessor.DeleteAccessToken(accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: string.Empty).Single());
                 foreach (var refreshToken in accessor.GetAllRefreshTokens())
                 {
                     accessor.DeleteRefreshToken(refreshToken);

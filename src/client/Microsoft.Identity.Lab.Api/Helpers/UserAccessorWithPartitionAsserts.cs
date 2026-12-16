@@ -18,10 +18,10 @@ namespace Microsoft.Identity.Lab.Api.Helpers
 
         }
 
-        public override List<MsalAccessTokenCacheItem> GetAllAccessTokens(string partitionKey = null, ILoggerAdapter requestlogger = null, bool? isIdJagPartition = null)
+        public override List<MsalAccessTokenCacheItem> GetAllAccessTokens(string partitionKey = null, ILoggerAdapter requestlogger = null, string partitionDiscriminator = null)
         {
             Assert.IsNotNull(partitionKey);
-            return base.GetAllAccessTokens(partitionKey, requestlogger, isIdJagPartition);
+            return base.GetAllAccessTokens(partitionKey, requestlogger, partitionDiscriminator);
         }
 
         public override List<MsalAccountCacheItem> GetAllAccounts(string partitionKey = null, ILoggerAdapter requestlogger = null)
