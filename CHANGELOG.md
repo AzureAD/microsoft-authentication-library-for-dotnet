@@ -1,6 +1,3 @@
-Unreleased
-==========
-
 4.94.0
 ======
 
@@ -24,10 +21,6 @@ Unreleased
 
 - Updated `Microsoft.Bcl.Cryptography` to 10.0.16. [#6333](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6333)
 - Updated `Microsoft.Identity.Client.NativeInterop` to 0.20.8. [#6328](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6328)
-
-### Build and Test
-
-- Fixed .NET 10 performance pipeline restore, upgraded unit-test tasks to VSTest v3 for Visual Studio 2026, and switched unit tests to `X509CertificateLoader`. [#6320](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6320) [#6326](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6326) [#6342](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/pull/6342)
 
 4.93.0
 ======
