@@ -62,7 +62,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
 
         private void CacheInstanceDiscoveryMetadata(InstanceDiscoveryResponse instanceDiscoveryResponse)
         {
-            foreach (InstanceDiscoveryMetadataEntry entry in instanceDiscoveryResponse.Metadata ?? Enumerable.Empty<InstanceDiscoveryMetadataEntry>())
+            foreach (InstanceDiscoveryMetadataEntry entry in instanceDiscoveryResponse?.Metadata ?? Enumerable.Empty<InstanceDiscoveryMetadataEntry>())
             {
                 foreach (string aliasedEnvironment in entry.Aliases ?? Enumerable.Empty<string>())
                 {

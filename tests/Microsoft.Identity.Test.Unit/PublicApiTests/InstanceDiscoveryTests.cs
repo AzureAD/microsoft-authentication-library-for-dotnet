@@ -153,6 +153,26 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         }
 
         [TestMethod]
+        [DataRow("")]
+        [DataRow("null")]
+        public async Task EmptyDiscoveryResponse_UnknownAuthorityReturnsInvalidInstanceAsync(string content)
+        {
+            using var httpManager = new MockHttpManager(disableInternalRetries: true);
+            var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithAuthority(TestConstants.AuthorityNotKnownTenanted)
+                .WithClientSecret(TestConstants.ClientSecret)
+                .WithHttpManager(httpManager)
+                .Build();
+            httpManager.AddMockHandler(MockHelpers.CreateInstanceDiscoveryMockHandler(
+                TestConstants.AuthorityCommonTenant + TestConstants.DiscoveryEndPoint, content));
+
+            var error = await Assert.ThrowsAsync<MsalServiceException>(() =>
+                app.AcquireTokenForClient(TestConstants.s_scope.ToArray()).ExecuteAsync()).ConfigureAwait(false);
+
+            Assert.AreEqual(MsalError.InvalidInstance, error.ErrorCode);
+        }
+
+        [TestMethod]
         public async Task MalformedDiscoveryResponse_IsNotReusedAcrossApplicationsAsync()
         {
             using var httpManager = new MockHttpManager(disableInternalRetries: true);

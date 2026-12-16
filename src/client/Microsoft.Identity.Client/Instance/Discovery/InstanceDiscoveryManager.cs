@@ -21,9 +21,10 @@ namespace Microsoft.Identity.Client.Instance.Discovery
     /// 1. Static cache (this is populated from the network)
     /// 2. Well-known cache if all environments present in the token cache are known (this is hard-coded into MSAL)
     /// 3. Cache stored in token cache (Not currently implemented)
-    /// 5. AAD discovery endpoint 
-    /// 6. If going to the network fails with an error different than "invalid_instance" (i.e.authority validation failed), use the well-known instance metadata entry for the given authority
-    /// 7. On failure, use the authority itself(i.e.preferred cache = preferred network = aliases = configured_authority)
+    /// 4. AAD discovery endpoint. When validation is required, propagate explicit "invalid_instance" errors.
+    /// 5. For other failures or missing matches, use built-in metadata if available.
+    /// 6. Unknown authorities require matching metadata when validation is enabled or forced.
+    ///    Otherwise, use the authority itself for this request only, without caching it.
     /// 
     /// Spec: https://identitydivision.visualstudio.com/DevEx/_git/AuthLibrariesApiReview?path=%2FInstance%20Discovery%20Caching%2Fdesktop_web_caching.md
     /// </summary>
