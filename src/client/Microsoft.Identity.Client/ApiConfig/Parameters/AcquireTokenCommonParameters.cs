@@ -43,6 +43,7 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
         public SortedList<string, Func<CancellationToken, Task<string>>> CacheKeyComponents { get; internal set; }
         public SortedList<string, string> SyncCacheKeyComponents { get; internal set; }
         public bool PartitionRefreshToken { get; internal set; }
+        public HashSet<string> RefreshTokenCacheKeyNames { get; internal set; }
         public bool? SendOfflineAccessScope { get; set; }
         public string FmiPathSuffix { get; internal set; }
         public string ClientAssertionFmiPath { get; internal set; }

@@ -43,6 +43,11 @@ namespace Microsoft.Identity.Client.Internal
             var msalTokenResponse = await request.SendTokenRequestAsync(dict, cancellationToken)
                                     .ConfigureAwait(false);
 
+            if (!msalRefreshTokenItem.IsFRT)
+            {
+                authenticationRequestParameters.RefreshTokenCacheKeyComponents = msalRefreshTokenItem.AdditionalCacheKeyComponents;
+            }
+
             if (msalTokenResponse.RefreshToken == null)
             {
                 msalTokenResponse.RefreshToken = msalRefreshTokenItem.Secret;

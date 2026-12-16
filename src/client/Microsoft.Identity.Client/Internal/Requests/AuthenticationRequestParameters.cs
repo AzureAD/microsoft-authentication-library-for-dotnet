@@ -73,6 +73,24 @@ namespace Microsoft.Identity.Client.Internal.Requests
             HomeAccountId = homeAccountId;
             CacheKeyComponents = cacheKeyComponents;
             PartitionRefreshToken = commonParameters.PartitionRefreshToken;
+            if (PartitionRefreshToken && cacheKeyComponents is not null)
+            {
+                if (commonParameters.RefreshTokenCacheKeyNames is null)
+                {
+                    RefreshTokenCacheKeyComponents = cacheKeyComponents;
+                }
+                else
+                {
+                    RefreshTokenCacheKeyComponents = new SortedList<string, string>(cacheKeyComponents.Comparer);
+                    foreach (string key in commonParameters.RefreshTokenCacheKeyNames)
+                    {
+                        if (cacheKeyComponents.TryGetValue(key, out string value))
+                        {
+                            RefreshTokenCacheKeyComponents[key] = value;
+                        }
+                    }
+                }
+            }
 
             // Defer JSON merge to first access — cache hits never read ClaimsAndClientCapabilities,
             // so we avoid parsing on the hot path.
@@ -162,6 +180,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
         public IEnumerable<string> PersistedCacheParameters => _commonParameters.AdditionalCacheParameters;
 
         public SortedList<string, string> CacheKeyComponents {get; private set; }
+        public SortedList<string, string> RefreshTokenCacheKeyComponents { get; internal set; }
 
         internal X509Certificate2 CertificateForCacheAssociation { get; private set; }
 
