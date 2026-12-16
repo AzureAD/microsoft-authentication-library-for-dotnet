@@ -153,6 +153,30 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         }
 
         [TestMethod]
+        public async Task MalformedDiscoveryResponse_IsNotReusedAcrossApplicationsAsync()
+        {
+            using var httpManager = new MockHttpManager(disableInternalRetries: true);
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                // Arrange
+                var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                    .WithAuthority(TestConstants.AuthorityNotKnownTenanted)
+                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithHttpManager(httpManager)
+                    .Build();
+                var discovery = MockHelpers.CreateInstanceDiscoveryMockHandler(
+                    TestConstants.AuthorityCommonTenant + TestConstants.DiscoveryEndPoint, "<html></html>");
+                httpManager.AddMockHandler(discovery);
+
+                // Act & Assert: only a discovery GET is queued for each application.
+                await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+                    app.AcquireTokenForClient(TestConstants.s_scope.ToArray()).ExecuteAsync()).ConfigureAwait(false);
+                Assert.AreEqual(HttpMethod.Get, discovery.ActualRequestMessage.Method);
+                Assert.AreEqual(0, httpManager.QueueSize);
+            }
+        }
+
+        [TestMethod]
         [WorkItem(5804)]
         [DataRow(HttpStatusCode.NotFound)]
         [DataRow(HttpStatusCode.BadGateway)]

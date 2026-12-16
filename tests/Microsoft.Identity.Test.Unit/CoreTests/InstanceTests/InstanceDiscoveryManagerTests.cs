@@ -513,19 +513,26 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         }
 
         [TestMethod]
-        [DataRow(MsalError.InvalidInstance)]
-        [DataRow("endpoint_busy")]
-        public async Task ValidateAuthorityFalse_UsesUncachedFallback_Async(string errorCode)
+        [DataRow(MsalError.InvalidInstance, false, true, false)]
+        [DataRow("endpoint_busy", false, true, false)]
+        [DataRow(MsalError.InvalidInstance, true, false, false)]
+        [DataRow("endpoint_busy", true, false, false)]
+        [DataRow(MsalError.InvalidInstance, false, false, true)]
+        [DataRow("endpoint_busy", false, false, true)]
+        [DataRow(MsalError.InvalidInstance, false, false, false)]
+        [DataRow("endpoint_busy", false, false, false)]
+        public async Task DiscoveryFailure_UsesRequestValidation_Async(
+            string errorCode, bool appValidation, bool requestValidation, bool forceValidation)
         {
             // Arrange
             var validationException = new MsalServiceException(errorCode, "authority validation failed");
 
             // Inject authority in service bundle
-            var httpManager = new MockHttpManager();
+            using var httpManager = new MockHttpManager();
             var appConfig = new ApplicationConfiguration(MsalClientType.ConfidentialClient)
             {
                 HttpManager = httpManager,
-                Authority = Authority.CreateAuthority(TestAuthority, false)
+                Authority = Authority.CreateAuthority(TestAuthority, appValidation)
             };
 
             var serviceBundle = ServiceBundle.Create(appConfig);
@@ -536,12 +543,20 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 .When(x => x.GetMetadataAsync(Arg.Any<Uri>(), requestContext))
                 .Do(_ => throw validationException);
 
-            InstanceDiscoveryMetadataEntry actualResult = await _discoveryManager.GetMetadataEntryAsync(
-                AuthorityInfo.FromAuthorityUri("https://some_env.com/tid", true),
-                requestContext).ConfigureAwait(false);
+            // Act
+            var authority = AuthorityInfo.FromAuthorityUri(TestAuthority, requestValidation);
+            var discovery = _discoveryManager.GetMetadataEntryAsync(authority, requestContext, forceValidation);
 
             // Assert
-            ValidateSingleEntryMetadata(new Uri(TestAuthority), actualResult);
+            if (requestValidation || forceValidation)
+            {
+                var error = await Assert.ThrowsAsync<MsalServiceException>(() => discovery).ConfigureAwait(false);
+                Assert.AreSame(validationException, error);
+            }
+            else
+            {
+                ValidateSingleEntryMetadata(new Uri(TestAuthority), await discovery.ConfigureAwait(false));
+            }
             _networkCacheMetadataProvider.DidNotReceiveWithAnyArgs().AddMetadata(default, default);
         }
 

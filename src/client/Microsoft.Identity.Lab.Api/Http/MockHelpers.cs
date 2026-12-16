@@ -821,6 +821,13 @@ namespace Microsoft.Identity.Test.Common.Core.Mocks
                 authority, qp));
         }
 
+        internal static MockHttpMessageHandler CreateInstanceDiscoveryMockHandlerForHost(string host)
+        {
+            return CreateInstanceDiscoveryMockHandler(
+                TestConstants.AuthorityCommonTenant + TestConstants.DiscoveryEndPoint,
+                $@"{{""metadata"":[{{""preferred_network"":""{host}"",""preferred_cache"":""{host}"",""aliases"":[""{host}""]}}]}}");
+        }
+
         /// <summary>
         /// Creates a mock handler for instance discovery responses.
         /// </summary>

@@ -568,7 +568,8 @@ namespace Microsoft.Identity.Test.Unit.ExceptionTests
                 //Validate that the region is also captured
                 Environment.SetEnvironmentVariable("REGION_NAME", TestConstants.Region);
 
-                harness.HttpManager.AddMockHandler(MockHelpers.CreateInstanceDiscoveryMockHandler(TestConstants.AuthorityCommonTenant + TestConstants.DiscoveryEndPoint));
+                harness.HttpManager.AddMockHandler(MockHelpers.CreateInstanceDiscoveryMockHandlerForHost(
+                    new Uri(TestConstants.AuthorityNotKnownTenanted).Host));
                 harness.HttpManager.AddMockHandlerContentNotFound(HttpMethod.Post);
 
                 app = ConfidentialClientApplicationBuilder

@@ -138,12 +138,9 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         }
 
         [TestMethod]
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD002:Avoid problematic synchronous waits", Justification = "<Pending>")]
-        public void AuthorityNotIncludedInAliasesTest()
+        public async Task AuthorityNotIncludedInAliasesTest()
         {
-            //Make sure MSAL is able to create an entry for instance discovery when the configured environment is not present in the
-            //instance discovery metadata. This is for non-public cloud scenarios. See https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/issues/2701
-
+            // Arrange
             using var harness = CreateTestHarness();
 
             PublicClientApplication app = PublicClientApplicationBuilder.Create(TestConstants.ClientId)
@@ -152,17 +149,14 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
                                                                         .BuildConcrete();
             app.ServiceBundle.ConfigureMockWebUI();
 
-            //Adding one instance discovery response to ensure the cache is hit for the subsequent requests.
-            //If MSAL tries to do an additional request this test will fail.
             harness.HttpManager.AddInstanceDiscoveryMockHandler();
-            harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost("https://" + TestConstants.PpeOrgEnvironment + "/common/");//login.windows-ppe.org is not known to MSAL
 
-            AuthenticationResult result = app
-                .AcquireTokenInteractive(TestConstants.s_scope)
-                .ExecuteAsync(CancellationToken.None)
-                .Result;
+            // Act
+            var error = await Assert.ThrowsAsync<MsalServiceException>(() =>
+                app.AcquireTokenInteractive(TestConstants.s_scope).ExecuteAsync(CancellationToken.None)).ConfigureAwait(false);
 
-            Assert.IsNotNull(result);
+            // Assert
+            Assert.AreEqual(MsalError.InvalidInstance, error.ErrorCode);
         }
 
         private static void ValidateCacheEntitiesEnvironment(ITokenCacheInternal cache, string expectedEnvironment)

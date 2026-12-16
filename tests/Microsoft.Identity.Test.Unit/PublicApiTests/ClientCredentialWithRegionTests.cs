@@ -626,9 +626,7 @@ namespace Microsoft.Identity.Test.Unit
                 harness.ServiceBundle.Config.RetryPolicyFactory = new TestRetryPolicyFactory();
                 var httpManager = harness.HttpManager;
 
-                var discoveryHandler = MockHelpers.CreateInstanceDiscoveryMockHandler(
-                     "https://login.microsoftonline.com/common/discovery/instance",
-                     TestConstants.DiscoveryJsonResponse);
+                var discoveryHandler = MockHelpers.CreateInstanceDiscoveryMockHandlerForHost(TestConstants.PpeOrgEnvironment);
 
                 var tokenHttpCallHandler = new MockHttpMessageHandler()
                 {
@@ -699,9 +697,7 @@ namespace Microsoft.Identity.Test.Unit
                 MockHttpMessageHandler discoveryHandler;
                 if (authorityIsValid)
                 {
-                    discoveryHandler = MockHelpers.CreateInstanceDiscoveryMockHandler(
-                         "https://login.microsoftonline.com/common/discovery/instance",
-                         TestConstants.DiscoveryJsonResponse);
+                    discoveryHandler = MockHelpers.CreateInstanceDiscoveryMockHandlerForHost(TestConstants.PpeOrgEnvironment);
                 }
                 else
                 {

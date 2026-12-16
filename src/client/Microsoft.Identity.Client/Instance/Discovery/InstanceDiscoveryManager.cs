@@ -143,7 +143,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                 var entry = _userMetadataProvider?.GetMetadataOrThrow(environment, requestContext.Logger);
 
                 //Check if instance discovery endpoint is disabled
-                if (entry == null && !requestContext.ServiceBundle.Config.IsInstanceDiscoveryEnabled)
+                if (entry is null && !forceValidation && !requestContext.ServiceBundle.Config.IsInstanceDiscoveryEnabled)
                 {
                     //Check if regional discovery provider returns an entry. Regional should not be affected by the disabling of instance discovery endpoint.
                     entry = await _regionDiscoveryProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false);
@@ -155,15 +155,18 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                     }
                 }
 
-                if (entry == null && forceValidation)
+                bool validateAuthority = forceValidation || authorityInfo.ValidateAuthority;
+                InstanceDiscoveryMetadataEntry validatedEntry = null;
+                if (entry is null && forceValidation)
                 {
                     // only the network provider does validation
-                    await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri).ConfigureAwait(false);
+                    validatedEntry = await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri, validateAuthority).ConfigureAwait(false);
                 }
 
                 requestContext.Logger.Info("[Instance Discovery] Instance discovery is enabled and will be performed");
                 entry ??= await _regionDiscoveryProvider.GetMetadataAsync(authorityUri, requestContext).ConfigureAwait(false) ??
-                          await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri).ConfigureAwait(false);
+                          validatedEntry ??
+                          await FetchNetworkMetadataOrFallbackAsync(requestContext, authorityUri, validateAuthority).ConfigureAwait(false);
 
                 return entry;
             }
@@ -176,7 +179,8 @@ namespace Microsoft.Identity.Client.Instance.Discovery
 
         private async Task<InstanceDiscoveryMetadataEntry> FetchNetworkMetadataOrFallbackAsync(
             RequestContext requestContext,
-            Uri authorityUri)
+            Uri authorityUri,
+            bool validateAuthority)
         {
             try
             {
@@ -188,7 +192,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
             }
             catch (MsalServiceException ex) when (ex.ErrorCode == MsalError.InvalidInstance)
             {
-                if (!requestContext.ServiceBundle.Config.Authority.AuthorityInfo.ValidateAuthority)
+                if (!validateAuthority)
                 {
                     requestContext.Logger.Info($"[Instance Discovery] Skipping Instance discovery as validate authority is set to false. {ex}");
                     return CreateEntryForSingleAuthority(authorityUri);
@@ -204,7 +208,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
             }
             catch (Exception)
             {
-                var fallback = GetDiscoveryFallback(requestContext, authorityUri);
+                var fallback = GetDiscoveryFallback(requestContext, authorityUri, validateAuthority);
                 if (fallback is null)
                 {
                     throw;
@@ -214,11 +218,11 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                 return fallback;
             }
 
-            return GetDiscoveryFallback(requestContext, authorityUri) ??
+            return GetDiscoveryFallback(requestContext, authorityUri, validateAuthority) ??
                 throw new MsalServiceException(MsalError.InvalidInstance, "Instance discovery returned no matching authority metadata.");
         }
 
-        private InstanceDiscoveryMetadataEntry GetDiscoveryFallback(RequestContext requestContext, Uri authorityUri)
+        private InstanceDiscoveryMetadataEntry GetDiscoveryFallback(RequestContext requestContext, Uri authorityUri, bool validateAuthority)
         {
             var known = _knownMetadataProvider.GetMetadata(authorityUri.Host, Enumerable.Empty<string>(), requestContext.Logger);
             if (known is not null)
@@ -228,7 +232,7 @@ namespace Microsoft.Identity.Client.Instance.Discovery
             }
 
             // A validation opt-out applies only to this request, not to the shared cache.
-            return requestContext.ServiceBundle.Config.Authority.AuthorityInfo.ValidateAuthority
+            return validateAuthority
                 ? null
                 : CreateEntryForSingleAuthority(authorityUri);
         }
