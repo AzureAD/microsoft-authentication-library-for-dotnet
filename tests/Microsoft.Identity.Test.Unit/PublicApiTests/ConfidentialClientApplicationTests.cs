@@ -634,7 +634,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-                var cert = new X509Certificate2(ResourceHelper.GetTestResourceRelativePath("valid.crtfile"));
+                var cert = X509CertificateLoader.LoadPkcs12FromFile(ResourceHelper.GetTestResourceRelativePath("valid.crtfile"), null);
                 var (app, _) = CreateConfidentialClient(httpManager, cert);
                 var appCacheAccess = app.AppTokenCache.RecordAccess();
                 var userCacheAccess = app.UserTokenCache.RecordAccess();
@@ -690,7 +690,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-                var cert = new X509Certificate2(ResourceHelper.GetTestResourceRelativePath("valid.crtfile"));
+                var cert = X509CertificateLoader.LoadPkcs12FromFile(ResourceHelper.GetTestResourceRelativePath("valid.crtfile"), null);
                 (ConfidentialClientApplication App, MockHttpMessageHandler Handler) setup = CreateConfidentialClient(httpManager, cert, CredentialType.CertificateAndClaims);
                 var app = setup.App;
                 var tokenHttpHandler = setup.Handler;
@@ -733,7 +733,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 httpManager.AddInstanceDiscoveryMockHandler();
 
-                var cert = new X509Certificate2(ResourceHelper.GetTestResourceRelativePath("valid.crtfile"));
+                var cert = X509CertificateLoader.LoadPkcs12FromFile(ResourceHelper.GetTestResourceRelativePath("valid.crtfile"), null);
                 (ConfidentialClientApplication App, MockHttpMessageHandler Handler) setup
                     = CreateConfidentialClient(httpManager, cert, CredentialType.SignedAssertion);
                 var app = setup.App;

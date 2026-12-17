@@ -227,7 +227,7 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
 
             // Re-import as PFX so the private key is persisted and the store will accept it.
             var pfx = ephemeral.Export(X509ContentType.Pfx, "");
-            return new X509Certificate2(
+            return X509CertificateLoader.LoadPkcs12(
                 pfx,
                 "",
                 X509KeyStorageFlags.Exportable | X509KeyStorageFlags.PersistKeySet);

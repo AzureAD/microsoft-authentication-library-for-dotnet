@@ -632,7 +632,7 @@ namespace Microsoft.Identity.Test.Unit
             TimeSpan tolerance = TimeSpan.FromSeconds(3);
 
             Trace.WriteLine($"sendX5C {sendX5C}, useSha2AndPss {useSha2AndPss}, addExtraClaims {addExtraClaims}, appendDefaultClaims {appendDefaultClaims}");
-            var cert = new X509Certificate2(
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(
                ResourceHelper.GetTestResourceRelativePath(
                    "testCert.crtfile"),
                TestConstants.TestPlaceholderCredential);
@@ -880,8 +880,8 @@ namespace Microsoft.Identity.Test.Unit
             using (var harness = CreateTestHarness())
             {
                 SetupMocks(harness.HttpManager);
-                var certificate = new X509Certificate2(
-                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"));
+                var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"), null);
 
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
@@ -930,8 +930,8 @@ namespace Microsoft.Identity.Test.Unit
 
                 ConfidentialClientApplication app = null;
                 //initialize client app with cert then dispose of it
-                using (var certificate = new X509Certificate2(
-                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx")))
+                using (var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"), null))
                 {
                     app = ConfidentialClientApplicationBuilder
                         .Create(TestConstants.ClientId)

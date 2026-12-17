@@ -101,7 +101,7 @@ namespace Microsoft.Identity.Client
                                     requestParams.AppConfig.ClientId,
                                     response,
                                     homeAccountId,
-                                    requestParams.PartitionRefreshToken ? requestParams.CacheKeyComponents : null)
+                                    requestParams.RefreshTokenCacheKeyComponents)
                 {
                     OboCacheKey = CacheKeyFactory.GetOboKey(requestParams.LongRunningOboCacheKey, requestParams.UserAssertion),
                 };
@@ -566,38 +566,31 @@ namespace Microsoft.Identity.Client
             }
         }
 
-        // Symmetric filter for AdditionalCacheKeyComponents on refresh tokens (mirrors AT filter):
-        //   request WITH components    -> keep ONLY items with matching components
-        //   request WITHOUT components -> keep ONLY items without components
         private void FilterRefreshTokensByAdditionalKeyComponents(List<MsalRefreshTokenCacheItem> refreshTokens, AuthenticationRequestParameters requestParams)
         {
-            bool requestHasComponents =
-                requestParams.CacheKeyComponents != null &&
-                requestParams.CacheKeyComponents.Count > 0;
-
             int countBeforeFilter = refreshTokens.Count;
+            var components = requestParams.RefreshTokenCacheKeyComponents;
+            if (requestParams.CacheKeyComponents?.Count > (components?.Count ?? 0) &&
+                !refreshTokens.Any(item => MatchesRefreshTokenPartition(item, components)))
+            {
+                components = requestParams.CacheKeyComponents;
+            }
 
-            if (requestHasComponents)
-            {
-                refreshTokens.FilterWithLogging(item =>
-                    item.AdditionalCacheKeyComponents != null &&
-                    CollectionHelpers.AreDictionariesEqual(item.AdditionalCacheKeyComponents, requestParams.CacheKeyComponents),
-                    requestParams.RequestContext.Logger,
-                    "Filtering RTs by additional key components");
-            }
-            else
-            {
-                refreshTokens.FilterWithLogging(item =>
-                    item.AdditionalCacheKeyComponents == null ||
-                    item.AdditionalCacheKeyComponents.Count == 0,
-                    requestParams.RequestContext.Logger,
-                    "Filtering out RTs that have additional key components");
-            }
+            refreshTokens.FilterWithLogging(item => MatchesRefreshTokenPartition(item, components),
+                requestParams.RequestContext.Logger,
+                "Filtering RTs by additional key components");
 
             if (countBeforeFilter > 0 && refreshTokens.Count == 0)
             {
                 requestParams.RequestContext.Logger.Verbose(() => "No RTs found that match the additional key components filter. ");
             }
+        }
+
+        private static bool MatchesRefreshTokenPartition(MsalRefreshTokenCacheItem item, IDictionary<string, string> components)
+        {
+            return components is not null && components.Count > 0
+                ? CollectionHelpers.AreDictionariesEqual(item.AdditionalCacheKeyComponents, components)
+                : item.AdditionalCacheKeyComponents is null || item.AdditionalCacheKeyComponents.Count == 0;
         }
 
         private static void FilterTokensByScopes(
@@ -904,14 +897,6 @@ namespace Microsoft.Identity.Client
             {
                 FilterRefreshTokensByHomeAccountIdOrAssertion(refreshTokens, requestParams, familyId);
 
-                // Skip partition filtering for FRT lookups — FRTs are shared across apps
-                // and are never partitioned, so the partition filter must not apply.
-                // Also skip when PartitionRefreshToken is not set — the caller only wants AT partition.
-                if (string.IsNullOrEmpty(familyId) && requestParams.PartitionRefreshToken)
-                {
-                    FilterRefreshTokensByAdditionalKeyComponents(refreshTokens, requestParams);
-                }
-
                 IEnumerable<string> lookupEnvironments = null;
                 if (!requestParams.AppConfig.MultiCloudSupportEnabled)
                 {
@@ -926,6 +911,11 @@ namespace Microsoft.Identity.Client
 
                     refreshTokens.RemoveAll(
                         item => !aliases.ContainsOrdinalIgnoreCase(item.Environment));
+                }
+
+                if (string.IsNullOrEmpty(familyId) && requestParams.PartitionRefreshToken)
+                {
+                    FilterRefreshTokensByAdditionalKeyComponents(refreshTokens, requestParams);
                 }
 
                 FilterAmbiguousAccountIdentities(refreshTokens, lookupEnvironments, requestParams.RequestContext.Logger);

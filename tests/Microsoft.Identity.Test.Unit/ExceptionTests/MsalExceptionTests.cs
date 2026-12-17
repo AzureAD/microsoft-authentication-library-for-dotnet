@@ -497,8 +497,8 @@ namespace Microsoft.Identity.Test.Unit.ExceptionTests
                 harness.HttpManager.AddMockHandler(MockHelpers.CreateInstanceDiscoveryMockHandler(TestConstants.AuthorityCommonTenant + TestConstants.DiscoveryEndPoint));
 
                 ConfidentialClientApplication app = null;
-                using (var certificate = new X509Certificate2(
-                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx")))
+                using (var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"), null))
                 {
                     app = ConfidentialClientApplicationBuilder
                         .Create(TestConstants.ClientId)
@@ -543,8 +543,8 @@ namespace Microsoft.Identity.Test.Unit.ExceptionTests
                 harness.HttpManager.AddMockHandlerContentNotFound(HttpMethod.Post);
 
                 ConfidentialClientApplication app = null;
-                var certificate = new X509Certificate2(
-                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"));
+                var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                    ResourceHelper.GetTestResourceRelativePath("RSATestCertDotNet.pfx"), null);
 
                 app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
