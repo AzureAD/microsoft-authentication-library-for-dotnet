@@ -12,8 +12,12 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="MSTest.TestAdapter" />
     <PackageReference Include="MSTest.TestFramework" />
-    <!-- Use the in-box net48 assembly instead of the older facade from System.Text.Json. -->
-    <PackageReference Include="System.ValueTuple" PrivateAssets="All" ExcludeAssets="All" />
+    <!-- The net48 package asset is empty. Deploy the facade required by the generated binding redirect. -->
+    <PackageReference Include="System.ValueTuple" PrivateAssets="All" GeneratePathProperty="true" />
+    <Reference Include="System.ValueTuple">
+      <HintPath>$(PkgSystem_ValueTuple)\lib\net47\System.ValueTuple.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>
