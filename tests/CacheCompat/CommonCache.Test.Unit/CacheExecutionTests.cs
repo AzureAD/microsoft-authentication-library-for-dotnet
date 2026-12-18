@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommonCache.Test.Common;
 using CommonCache.Test.Unit.Utils;
+using Microsoft.Identity.Test.Integration.Infrastructure;
 using Microsoft.Identity.Test.LabInfrastructure;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -15,24 +16,21 @@ namespace CommonCache.Test.Unit
     [TestClass]
     public class CacheExecutionTests
     {
-        private static readonly List<LabUserData> s_labUsers = new List<LabUserData>();
-
-        private static async Task<LabUserData> GetPublicAadUserDataAsync()
+        private static async Task<List<LabUserData>> GetLabUsersAsync(CacheProgramType bootstrapType)
         {
-            var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            bool useUserFic = bootstrapType == CacheProgramType.MsalV3;
+            var user = useUserFic
+                ? UserFicTestUser.Create()
+                : await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppPCAClient).ConfigureAwait(false);
-            return new LabUserData(
-              user.Upn,
-              user.GetOrFetchPassword(),
-              app.AppId,
-              user.TenantId);
-        }
-
-        [AssemblyInitialize]
-        public static void AssemblyInit(TestContext testContext)
-        {
-            // TODO: add other users to the mix
-            s_labUsers.Add(GetPublicAadUserDataAsync().GetAwaiter().GetResult());
+            return new List<LabUserData>
+            {
+                new LabUserData(
+                    user.Upn,
+                    useUserFic ? string.Empty : user.GetOrFetchPassword(),
+                    app.AppId,
+                    user.TenantId)
+            };
         }
 
         [TestMethod]
@@ -43,7 +41,8 @@ namespace CommonCache.Test.Unit
             CacheProgramType silentType,
             CacheStorageType cacheStorageType)
         {
-            var executor = new CacheTestExecutor(s_labUsers, cacheStorageType);
+            var labUsers = await GetLabUsersAsync(interactiveType).ConfigureAwait(false);
+            var executor = new CacheTestExecutor(labUsers, cacheStorageType);
             await executor.ExecuteAsync(interactiveType, silentType, CancellationToken.None).ConfigureAwait(false);
         }
       
@@ -55,7 +54,8 @@ namespace CommonCache.Test.Unit
             CacheProgramType silentType,
             CacheStorageType cacheStorageType)
         {
-            var executor = new CacheTestExecutor(s_labUsers, cacheStorageType);
+            var labUsers = await GetLabUsersAsync(interactiveType).ConfigureAwait(false);
+            var executor = new CacheTestExecutor(labUsers, cacheStorageType);
             await executor.ExecuteAsync(interactiveType, silentType, CancellationToken.None).ConfigureAwait(false);
         }
     }

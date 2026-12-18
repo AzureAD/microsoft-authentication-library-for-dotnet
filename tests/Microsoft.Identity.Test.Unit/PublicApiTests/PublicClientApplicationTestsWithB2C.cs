@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
@@ -321,21 +322,21 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                     app.ServiceBundle,
                                         AuthorizationResult.FromUri(app.AppConfig.RedirectUri + "?code=some-code"));
 
-                // Arrange AcquireTokenWithUsernamePassword
+                // Arrange an interactive token response that is not valid JSON.
                 httpManager.AddSuccessTokenResponseMockHandlerForPost(
                     TestConstants.B2CLoginAuthority,
                     responseMessage: MockHelpers.CreateSuccessResponseMessage("non json response"));
 
-                // Act 
-#pragma warning disable CS0618 // Type or member is obsolete 
-                var ex = await AssertException.TaskThrowsAsync<MsalServiceException>(() => 
-                    app.AcquireTokenByUsernamePassword(new[] { "user.read" }, "username", "password" ) // no scopes -> no Access Token!
+                // Interactive acquisition propagates the parser error without the ROPC-specific wrapper.
+                var ex = await AssertException.TaskThrowsAsync<JsonException>(() =>
+                    app.AcquireTokenInteractive(new[] { "user.read" })
                     .ExecuteAsync())
                     .ConfigureAwait(false);
-#pragma warning restore CS0618
                 // Assert
-                Assert.AreEqual(MsalError.JsonParseError, ex.ErrorCode);
-                Assert.AreEqual(MsalErrorMessage.JsonParseErrorMessage, ex.Message);
+                Assert.AreEqual("$", ex.Path);
+                Assert.AreEqual(0L, ex.LineNumber);
+                Assert.AreEqual(1L, ex.BytePositionInLine);
+                Assert.AreEqual(0, httpManager.QueueSize);
             }
         }
 
