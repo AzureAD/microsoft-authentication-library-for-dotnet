@@ -96,6 +96,8 @@ namespace Microsoft.Identity.Client
 
         public CacheOptions AccessorOptions { get; set; }
 
+        public AppTokenStoreOptions AppTokenStoreOptions { get; internal set; }
+
         public Authority Authority { get; internal set; }
         public string ClientId { get; internal set; }
         public string RedirectUri { get; internal set; }

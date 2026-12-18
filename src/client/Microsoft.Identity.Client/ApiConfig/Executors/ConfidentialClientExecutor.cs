@@ -78,7 +78,8 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
             var handler = new ClientCredentialRequest(
                 ServiceBundle,
                 requestParams,
-                clientParameters);
+                clientParameters,
+                _confidentialClientApplication.AppTokenStore);
 
             return await handler.RunAsync(cancellationToken).ConfigureAwait(false);
         }

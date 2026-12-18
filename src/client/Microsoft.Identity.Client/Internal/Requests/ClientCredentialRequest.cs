@@ -9,13 +9,17 @@ using System.Threading.Tasks;
 using Microsoft.Identity.Client.ApiConfig.Parameters;
 using Microsoft.Identity.Client.AuthScheme;
 using Microsoft.Identity.Client.AuthScheme.PoP;
+using Microsoft.Identity.Client.Cache;
+using Microsoft.Identity.Client.Cache.AppTokens;
 using Microsoft.Identity.Client.Cache.Items;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Instance;
+using Microsoft.Identity.Client.Instance.Discovery;
 using Microsoft.Identity.Client.Internal.ClientCredential;
 using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
+using Microsoft.Identity.Client.TelemetryCore.Internal.Events;
 using Microsoft.Identity.Client.Utils;
 
 namespace Microsoft.Identity.Client.Internal.Requests
@@ -25,15 +29,20 @@ namespace Microsoft.Identity.Client.Internal.Requests
         private readonly AcquireTokenForClientParameters _clientParameters;
         private static readonly SemaphoreSlim s_semaphoreSlim = new SemaphoreSlim(1, 1);
         private readonly ICryptographyManager _cryptoManager;
+        private readonly AppTokenStore _appTokenStore;
+        private AppTokenKey _appTokenKey;
+        private AppTokenEntry _savedAppTokenEntry;
         
         public ClientCredentialRequest(
             IServiceBundle serviceBundle,
             AuthenticationRequestParameters authenticationRequestParameters,
-            AcquireTokenForClientParameters clientParameters)
+            AcquireTokenForClientParameters clientParameters,
+            AppTokenStore appTokenStore = null)
             : base(serviceBundle, authenticationRequestParameters, clientParameters)
         {
             _clientParameters = clientParameters;
             _cryptoManager = serviceBundle.PlatformProxy.CryptographyManager;
+            _appTokenStore = appTokenStore;
         }
 
         protected override async Task<AuthenticationResult> ExecuteAsync(CancellationToken cancellationToken)
@@ -62,15 +71,18 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 return await GetAccessTokenAsync(cancellationToken, logger).ConfigureAwait(false);
             }
 
+            if (_appTokenStore is not null)
+            {
+                return await ExecuteWithAppTokenStoreAsync(cancellationToken, logger).ConfigureAwait(false);
+            }
+
             // Skip cache if either:
             // 1) ForceRefresh is set, or
             // 2) Claims are specified and there is no AccessTokenHashToRefresh.
             // This ensures that when both claims and AccessTokenHashToRefresh are set,
             // we do NOT skip the cache, allowing MSAL to attempt retrieving a matching
             // cached token by the provided hash before requesting a new token.
-            bool skipCache = _clientParameters.ForceRefresh || 
-                (!string.IsNullOrEmpty(AuthenticationRequestParameters.Claims) && 
-                string.IsNullOrEmpty(_clientParameters.AccessTokenHashToRefresh));
+            bool skipCache = ShouldSkipCache();
 
             if (skipCache)
             {
@@ -133,6 +145,310 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
             return authResult;
         }
+
+        private bool ShouldSkipCache() =>
+            _clientParameters.ForceRefresh ||
+            (!string.IsNullOrEmpty(AuthenticationRequestParameters.Claims) &&
+            string.IsNullOrEmpty(_clientParameters.AccessTokenHashToRefresh));
+
+        #region App token store
+
+        private async Task<AuthenticationResult> ExecuteWithAppTokenStoreAsync(
+            CancellationToken cancellationToken,
+            ILoggerAdapter logger)
+        {
+            if (CacheManager.TokenCacheInternal.IsAppSubscribedToSerializationEvents())
+            {
+                throw new MsalClientException(
+                    MsalError.AppTokenStoreIncompatibleConfiguration,
+                    MsalErrorMessage.AppTokenStoreWithSerializationCallbacks);
+            }
+
+            ApiEvent apiEvent = AuthenticationRequestParameters.RequestContext.ApiEvent;
+            _appTokenKey = AppTokenKey.FromRequest(AuthenticationRequestParameters);
+
+            if (ShouldSkipCache())
+            {
+                apiEvent.CacheInfo = CacheRefreshReason.ForceRefreshOrClaims;
+                logger.Info("[ClientCredentialRequest] Skipped the app token store because ForceRefresh was requested, or there are Claims but no AccessTokenHashToRefresh.");
+                return await GetAccessTokenAsync(cancellationToken, logger).ConfigureAwait(false);
+            }
+
+            long nowTicks = AppTokenStore.UtcNowTicks;
+            bool found = _appTokenStore.TryGet(_appTokenKey, out AppTokenEntry entry);
+            if (found && entry.IsUsable(nowTicks) && await CanServeAsync(entry).ConfigureAwait(false))
+            {
+                AuthenticationResult result = await CreateResultFromStoreAsync(entry, CacheLevel.L1Cache).ConfigureAwait(false);
+                if (entry.IsRefreshDue(nowTicks))
+                {
+                    apiEvent.CacheInfo = CacheRefreshReason.ProactivelyRefreshed;
+                    StartProactiveRefresh(entry, cancellationToken, logger);
+                }
+
+                return result;
+            }
+
+            apiEvent.CacheInfo = found && !entry.IsUsable(nowTicks) ?
+                CacheRefreshReason.Expired :
+                CacheRefreshReason.NoCachedAccessToken;
+
+            if (!string.IsNullOrEmpty(AuthenticationRequestParameters.Claims))
+            {
+                // A claims challenge needs its own request; it must not share one sent without the claims.
+                return await GetAccessTokenAsync(cancellationToken, logger).ConfigureAwait(false);
+            }
+
+            return await AcquireWithSingleFlightAsync(cancellationToken, logger).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Concurrent misses for the same key share one acquisition. The caller that registers the flight reads L2 and then
+        /// the token endpoint; the others wait for its result, and retry if it was canceled by its own caller.
+        /// </summary>
+        private async Task<AuthenticationResult> AcquireWithSingleFlightAsync(
+            CancellationToken cancellationToken,
+            ILoggerAdapter logger)
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var flight = new TaskCompletionSource<AppTokenEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!_appTokenStore.TryAddFlight(_appTokenKey, flight.Task, out Task<AppTokenEntry> current))
+                {
+                    AppTokenEntry shared;
+                    try
+                    {
+                        shared = await WaitAsync(current, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        logger.Verbose(() => "[ClientCredentialRequest] The shared app token request was canceled by its caller. Retrying.");
+                        continue;
+                    }
+
+                    if (shared is not null && shared.IsUsable(AppTokenStore.UtcNowTicks) &&
+                        await CanServeAsync(shared).ConfigureAwait(false))
+                    {
+                        logger.Verbose(() => "[ClientCredentialRequest] Served by a concurrent app token request for the same key.");
+                        return await CreateResultFromStoreAsync(shared, CacheLevel.L1Cache).ConfigureAwait(false);
+                    }
+
+                    continue;
+                }
+
+                AppTokenEntry fromL2 = null;
+                AuthenticationResult result;
+                try
+                {
+                    if (_appTokenStore.TryGet(_appTokenKey, out AppTokenEntry stored) &&
+                        stored.IsUsable(AppTokenStore.UtcNowTicks) &&
+                        await CanServeAsync(stored).ConfigureAwait(false))
+                    {
+                        flight.TrySetResult(stored);
+                        return await CreateResultFromStoreAsync(stored, CacheLevel.L1Cache).ConfigureAwait(false);
+                    }
+
+                    fromL2 = await _appTokenStore.ReadDistributedAsync(_appTokenKey, _cryptoManager, logger, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (fromL2 is not null && fromL2.IsUsable(AppTokenStore.UtcNowTicks) &&
+                        await CanServeAsync(fromL2).ConfigureAwait(false))
+                    {
+                        _appTokenStore.Set(_appTokenKey, fromL2);
+                        flight.TrySetResult(fromL2);
+                        result = await CreateResultFromStoreAsync(fromL2, CacheLevel.L2Cache).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        fromL2 = null;
+                        _savedAppTokenEntry = null;
+                        result = await GetAccessTokenAsync(cancellationToken, logger).ConfigureAwait(false);
+                        flight.TrySetResult(_savedAppTokenEntry);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    FailFlight(flight, ex, cancellationToken);
+                    throw;
+                }
+                finally
+                {
+                    _appTokenStore.RemoveFlight(_appTokenKey, flight.Task);
+                }
+
+                if (fromL2 is not null && fromL2.IsRefreshDue(AppTokenStore.UtcNowTicks))
+                {
+                    AuthenticationRequestParameters.RequestContext.ApiEvent.CacheInfo = CacheRefreshReason.ProactivelyRefreshed;
+                    StartProactiveRefresh(fromL2, cancellationToken, logger);
+                }
+
+                return result;
+            }
+        }
+
+        /// <summary>
+        /// Refreshes a token that is still usable but past its refresh point, in the background and at most once per key.
+        /// A token refreshed by another instance and published to L2 is used instead of calling the token endpoint.
+        /// </summary>
+        private void StartProactiveRefresh(AppTokenEntry staleEntry, CancellationToken cancellationToken, ILoggerAdapter logger)
+        {
+            var flight = new TaskCompletionSource<AppTokenEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!_appTokenStore.TryAddFlight(_appTokenKey, flight.Task, out _))
+            {
+                logger.Verbose(() => "[ClientCredentialRequest] A request for this app token is already in progress; not starting another refresh.");
+                return;
+            }
+
+            ApiEvent apiEvent = AuthenticationRequestParameters.RequestContext.ApiEvent;
+            SilentRequestHelper.ProcessFetchInBackground(
+                staleEntry.Item,
+                async () =>
+                {
+                    // The lambda must stay async so the linked source lives until the refresh completes; see #6053.
+                    using var tokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    try
+                    {
+                        AppTokenEntry fromL2 = await _appTokenStore.ReadDistributedAsync(_appTokenKey, _cryptoManager, logger, tokenSource.Token)
+                            .ConfigureAwait(false);
+                        long nowTicks = AppTokenStore.UtcNowTicks;
+                        if (fromL2 is not null &&
+                            !AppTokenStore.IsSameToken(fromL2.Item, staleEntry.Item) &&
+                            AppTokenStore.IsSameAgeOrNewer(fromL2.Item, staleEntry.Item) &&
+                            fromL2.IsUsable(nowTicks) &&
+                            !fromL2.IsRefreshDue(nowTicks))
+                        {
+                            logger.Info("[ClientCredentialRequest] Proactive refresh found a newer token in the distributed store.");
+                            _appTokenStore.Set(_appTokenKey, fromL2);
+                            flight.TrySetResult(fromL2);
+                            return await CreateAuthenticationResultFromCacheAsync(fromL2.Item).ConfigureAwait(false);
+                        }
+
+                        _savedAppTokenEntry = null;
+                        AuthenticationResult result = await GetAccessTokenAsync(tokenSource.Token, logger, isBackgroundRefresh: true)
+                            .ConfigureAwait(false);
+                        flight.TrySetResult(_savedAppTokenEntry);
+                        return result;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (!tokenSource.IsCancellationRequested)
+                        {
+                            staleEntry.DeferRefreshUntil(AppTokenStore.UtcNowTicks + AppTokenStore.RefreshRetryDelay.Ticks);
+                        }
+
+                        FailFlight(flight, ex, tokenSource.Token);
+                        throw;
+                    }
+                    finally
+                    {
+                        _appTokenStore.RemoveFlight(_appTokenKey, flight.Task);
+                    }
+                },
+                logger,
+                ServiceBundle,
+                apiEvent,
+                apiEvent.CallerSdkApiId,
+                apiEvent.CallerSdkVersion,
+                AuthenticationRequestParameters.OtelTagsEnricher);
+        }
+
+        private static void FailFlight(TaskCompletionSource<AppTokenEntry> flight, Exception exception, CancellationToken cancellationToken)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                flight.TrySetCanceled();
+                return;
+            }
+
+            flight.TrySetException(exception);
+
+            // Waiters observe the exception; mark it observed in case there are none.
+            _ = flight.Task.Exception;
+        }
+
+        private async Task<bool> CanServeAsync(AppTokenEntry entry)
+        {
+            return ShouldUseCachedToken(entry.Item) &&
+                await ValidateCachedAccessTokenAsync(AuthenticationRequestParameters, entry.Item, nameof(ClientCredentialRequest))
+                    .ConfigureAwait(false) is not null;
+        }
+
+        private Task<AuthenticationResult> CreateResultFromStoreAsync(AppTokenEntry entry, CacheLevel cacheLevel)
+        {
+            MarkAccessTokenAsCacheHit();
+            AuthenticationRequestParameters.RequestContext.ApiEvent.CacheLevel = cacheLevel;
+            return CreateAuthenticationResultFromCacheAsync(entry.Item);
+        }
+
+        private static async Task<T> WaitAsync<T>(Task<T> task, CancellationToken cancellationToken)
+        {
+#if NET6_0_OR_GREATER
+            return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+#else
+            if (!cancellationToken.CanBeCanceled || task.IsCompleted)
+            {
+                return await task.ConfigureAwait(false);
+            }
+
+            var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (cancellationToken.Register(state => ((TaskCompletionSource<bool>)state).TrySetResult(true), canceled))
+            {
+                if (await Task.WhenAny(task, canceled.Task).ConfigureAwait(false) != task)
+                {
+                    throw new OperationCanceledException(cancellationToken);
+                }
+            }
+
+            return await task.ConfigureAwait(false);
+#endif
+        }
+
+        /// <summary>
+        /// With the app token store, saves the token to the store (and L2) instead of the app token cache.
+        /// </summary>
+        protected override async Task<Tuple<MsalAccessTokenCacheItem, MsalIdTokenCacheItem, Account>> SaveTokenResponseAsync(
+            MsalTokenResponse msalTokenResponse)
+        {
+            if (_appTokenStore is null)
+            {
+                return await base.SaveTokenResponseAsync(msalTokenResponse).ConfigureAwait(false);
+            }
+
+            if (string.IsNullOrEmpty(msalTokenResponse.AccessToken))
+            {
+                return Tuple.Create<MsalAccessTokenCacheItem, MsalIdTokenCacheItem, Account>(null, null, null);
+            }
+
+            AuthenticationRequestParameters requestParams = AuthenticationRequestParameters;
+            InstanceDiscoveryMetadataEntry instanceDiscoveryMetadata =
+                await requestParams.AuthorityManager.GetInstanceDiscoveryEntryAsync().ConfigureAwait(false);
+
+            var item = new MsalAccessTokenCacheItem(
+                instanceDiscoveryMetadata.PreferredCache,
+                requestParams.AppConfig.ClientId,
+                msalTokenResponse,
+                TokenResponseHelper.GetTenantId(idToken: null, requestParams),
+                TokenResponseHelper.GetHomeAccountId(requestParams, msalTokenResponse, idToken: null),
+                requestParams.AuthenticationScheme.KeyId,
+                oboCacheKey: null,
+                requestParams.PersistedCacheParameters,
+                requestParams.CacheKeyComponents);
+
+            AppTokenEntry entry = _appTokenStore.CreateEntry(item);
+            _appTokenStore.Set(_appTokenKey, entry);
+            _savedAppTokenEntry = entry;
+
+            await _appTokenStore.WriteDistributedAsync(
+                _appTokenKey,
+                item,
+                _cryptoManager,
+                requestParams.RequestContext.Logger,
+                requestParams.RequestContext.UserCancellationToken).ConfigureAwait(false);
+
+            return Tuple.Create<MsalAccessTokenCacheItem, MsalIdTokenCacheItem, Account>(item, null, null);
+        }
+
+        #endregion
 
         private async Task ResolveCertificateAssociationAsync(
             CancellationToken cancellationToken,
