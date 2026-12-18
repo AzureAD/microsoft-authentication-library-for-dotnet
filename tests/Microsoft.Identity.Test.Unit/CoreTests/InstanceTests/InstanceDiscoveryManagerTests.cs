@@ -92,6 +92,35 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
         }
 
         [TestMethod]
+        [DataRow("")]
+        [DataRow("%20")]
+        public async Task OversizedDiscoveryQuery_IsRejectedBeforeHttpAndDoesNotCacheFallbackAsync(string prefix)
+        {
+            // Arrange
+            var manager = new InstanceDiscoveryManager(
+                _harness.HttpManager, networkCacheMetadataProvider: _networkCacheMetadataProvider);
+            const string host = "https://example.test/";
+            int overhead = "api-version=1.1&authorization_endpoint=".Length +
+                Uri.EscapeDataString(host + prefix + "/oauth2/v2.0/authorize").Length;
+            string tenant = prefix + new string('a', 4095 - overhead);
+            var oversized = AuthorityInfo.FromAuthorityUri(host + tenant + "b/", true);
+            var handler = _harness.HttpManager.AddInstanceDiscoveryMockHandler(host + tenant + "/");
+
+            // Act
+            var error = await Assert.ThrowsAsync<MsalClientException>(() =>
+                manager.GetMetadataEntryAsync(oversized, _testRequestContext)).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(MsalError.InstanceDiscoveryQueryTooLong, error.ErrorCode);
+            Assert.IsNull(handler.ActualRequestMessage);
+            _networkCacheMetadataProvider.DidNotReceiveWithAnyArgs().AddMetadata(default, default);
+
+            await manager.GetMetadataEntryAsync(
+                AuthorityInfo.FromAuthorityUri(host + tenant + "/", true), _testRequestContext).ConfigureAwait(false);
+            Assert.AreEqual(4095, handler.ActualRequestMessage.RequestUri.Query.Length - 1);
+        }
+
+        [TestMethod]
         public async Task NetworkMetadataProvider_PreservesCustomPort_WhenDiscoveryHostMatchesAuthority_Async()
         {
             // Arrange

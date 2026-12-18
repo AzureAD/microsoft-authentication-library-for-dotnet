@@ -780,6 +780,9 @@ namespace Microsoft.Identity.Client
         /// AAD service error indicating that the configured authority does not exist
         /// </summary>
         public const string InvalidInstance = "invalid_instance";
+
+        internal const string InstanceDiscoveryQueryTooLong = "instance_discovery_query_too_long";
+
         /// <summary>
         /// <para>What happens?</para>You have configured your own instance metadata, but the json provided seems to be invalid. 
         /// <para>Mitigation</para>See https://aka.ms/msal-net-custom-instance-metadata for an example of a valid json that can be used.

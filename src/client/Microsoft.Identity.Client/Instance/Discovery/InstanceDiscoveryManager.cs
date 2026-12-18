@@ -202,6 +202,11 @@ namespace Microsoft.Identity.Client.Instance.Discovery
                 requestContext.Logger.Error($"[Instance Discovery] Instance discovery failed - invalid instance! ");
                 throw;
             }
+            catch (MsalClientException ex) when (ex.ErrorCode == MsalError.InstanceDiscoveryQueryTooLong)
+            {
+                // Invalid local input is not a discovery outage.
+                throw;
+            }
             catch (OperationCanceledException) when (requestContext.UserCancellationToken.IsCancellationRequested)
             {
                 requestContext.Logger.Info("[Instance Discovery] Instance discovery was canceled by the caller. ");
