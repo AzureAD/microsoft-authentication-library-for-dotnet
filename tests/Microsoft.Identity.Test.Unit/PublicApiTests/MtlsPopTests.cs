@@ -74,7 +74,7 @@ namespace Microsoft.Identity.Test.Unit
         {
             IConfidentialClientApplication app = ConfidentialClientApplicationBuilder
                             .Create(TestConstants.ClientId)
-                            .WithClientSecret(TestConstants.ClientSecret)
+                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                             .Build();
 
             // Set WithMtlsProofOfPossession on the request without a certificate

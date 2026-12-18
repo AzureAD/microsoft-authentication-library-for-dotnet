@@ -870,7 +870,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             const string Tenant = "11111111-1111-1111-1111-111111111111";
             const string Scope = "https://resource/.default";
             var app = ConfidentialClientApplicationBuilder.Create("snapshot-tests")
-                .WithClientSecret("synthetic-test-credential")
+                .WithLegacyClientSecretForTest("synthetic-test-credential")
                 .WithAuthority($"https://login.microsoftonline.com/{Tenant}")
                 .WithInstanceDiscovery(false)
                 .WithHttpClientFactory(new NoNetworkFactory())
@@ -912,7 +912,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             httpManager.AddInstanceDiscoveryMockHandler();
             httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAuthority(TestConstants.AuthorityUtidTenant)
                 .WithHttpManager(httpManager)
                 .Build();
@@ -1081,7 +1081,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             using var httpManager = new MockHttpManager();
             httpManager.AddInstanceDiscoveryMockHandler();
             var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAuthority(TestConstants.AuthorityUtidTenant)
                 .WithLegacyCacheCompatibility(false)
                 .WithHttpManager(httpManager)

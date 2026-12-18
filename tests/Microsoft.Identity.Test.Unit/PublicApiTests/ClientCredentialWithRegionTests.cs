@@ -35,7 +35,7 @@ namespace Microsoft.Identity.Test.Unit
                 var app = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -77,7 +77,7 @@ namespace Microsoft.Identity.Test.Unit
                                  .WithAuthority($"https://login.microsoftonline.com/common", true)
                                  .WithHttpManager(harness.HttpManager)
                                  .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 // Act
@@ -313,7 +313,7 @@ namespace Microsoft.Identity.Test.Unit
                 var cca = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithHttpManager(httpManager)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 AuthenticationResult result = await cca
@@ -345,7 +345,7 @@ namespace Microsoft.Identity.Test.Unit
                                 .Create(TestConstants.ClientId)
                                 .WithHttpManager(httpManager)
                                 .WithAzureRegion(TestConstants.Region)
-                                .WithClientSecret(TestConstants.ClientSecret)
+                                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                 .Build();
 
                 await ExpectNoRegionAsync(httpManager, cca).ConfigureAwait(false);
@@ -368,7 +368,7 @@ namespace Microsoft.Identity.Test.Unit
                 var cca = ConfidentialClientApplicationBuilder
                                 .Create(TestConstants.ClientId)
                                 .WithHttpManager(httpManager)
-                                .WithClientSecret(TestConstants.ClientSecret)
+                                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                 .Build();
 
                 await ExpectNoRegionAsync(httpManager, cca).ConfigureAwait(false);
@@ -393,7 +393,7 @@ namespace Microsoft.Identity.Test.Unit
                                 .Create(TestConstants.ClientId)
                                 .WithHttpManager(httpManager)
                                 .WithAzureRegion(TestConstants.Region)
-                                .WithClientSecret(TestConstants.ClientSecret)
+                                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                 .Build();
 
                 await ExpectNoRegionAsync(httpManager, cca).ConfigureAwait(false);
@@ -431,7 +431,7 @@ namespace Microsoft.Identity.Test.Unit
                                  .Create(TestConstants.ClientId)
                                  .WithHttpManager(httpManager)
                                  .WithAzureRegion(TestConstants.Region)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 AuthenticationResult result = await cca
@@ -466,7 +466,7 @@ namespace Microsoft.Identity.Test.Unit
                                  .Create(TestConstants.ClientId)
                                  .WithHttpManager(httpManager)
                                  .WithAzureRegion(ConfidentialClientApplicationBuilder.DisableForceRegion)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 AuthenticationResult result = await cca
@@ -484,14 +484,14 @@ namespace Microsoft.Identity.Test.Unit
                 () => ConfidentialClientApplicationBuilder
                              .Create(TestConstants.ClientId)
                              .WithAzureRegion(null)
-                             .WithClientSecret(TestConstants.ClientSecret)
+                             .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                              .Build());
 
             AssertException.Throws<ArgumentNullException>(
                () => ConfidentialClientApplicationBuilder
                             .Create(TestConstants.ClientId)
                             .WithAzureRegion(string.Empty)
-                            .WithClientSecret(TestConstants.ClientSecret)
+                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                             .Build());
 
         }
@@ -546,7 +546,7 @@ namespace Microsoft.Identity.Test.Unit
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithHttpManager(httpManager)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 // Act
@@ -645,7 +645,7 @@ namespace Microsoft.Identity.Test.Unit
                                  .WithAuthority("https://" + TestConstants.PpeOrgEnvironment + "/common", true) //login.windows-ppe.org is not known to MSAL
                                  .WithHttpManager(httpManager)
                                  .WithAzureRegion(EastUsRegion)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -737,7 +737,7 @@ namespace Microsoft.Identity.Test.Unit
                                  .WithAuthority("https://" + TestConstants.PpeOrgEnvironment + "/common", validateAuthority)//login.windows-ppe.org is not known to MSAL or AAD
                                  .WithHttpManager(harness.HttpManager)
                                  .WithAzureRegion(EastUsRegion)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 if (!authorityIsValid && validateAuthority)
@@ -820,7 +820,7 @@ namespace Microsoft.Identity.Test.Unit
                                  .WithAuthority($"https://{inputEnv}/common", true)
                                  .WithHttpManager(harness.HttpManager)
                                  .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 AuthenticationResult result = await app
@@ -910,7 +910,7 @@ namespace Microsoft.Identity.Test.Unit
                                  .WithAuthority("https://invalid.com/common")
                                  .WithRedirectUri(TestConstants.RedirectUri)
                                  .WithHttpManager(httpManager)
-                                 .WithClientSecret(TestConstants.ClientSecret)
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                  .Build();
 
                 // Act
@@ -967,7 +967,7 @@ namespace Microsoft.Identity.Test.Unit
             var builder = ConfidentialClientApplicationBuilder
                                  .Create(TestConstants.ClientId)
                                  .WithHttpManager(httpManager)
-                                 .WithClientSecret(TestConstants.ClientSecret);
+                                 .WithLegacyClientSecretForTest(TestConstants.ClientSecret);
 
             if (region != null)
             {

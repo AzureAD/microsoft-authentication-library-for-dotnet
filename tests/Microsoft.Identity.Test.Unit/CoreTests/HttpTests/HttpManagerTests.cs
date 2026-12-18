@@ -737,7 +737,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.HttpTests
                             .Create(TestConstants.ClientId)
                             .WithAuthority(TestConstants.AuthorityTestTenant)
                             .WithHttpManager(httpManager)
-                            .WithClientSecret(TestConstants.ClientSecret)
+                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                             .Build();
 
                 var userAssertion = new UserAssertion(TestConstants.DefaultAccessToken);

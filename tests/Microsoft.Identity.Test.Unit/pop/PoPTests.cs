@@ -57,7 +57,7 @@ namespace Microsoft.Identity.Test.Unit.Pop
             {
                 ConfidentialClientApplication app =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithExperimentalFeatures(true)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
@@ -91,7 +91,7 @@ namespace Microsoft.Identity.Test.Unit.Pop
             {
                 ConfidentialClientApplication app =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithExperimentalFeatures(true)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
@@ -129,7 +129,7 @@ namespace Microsoft.Identity.Test.Unit.Pop
             {
                 ConfidentialClientApplication app =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithExperimentalFeatures(true)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
@@ -405,7 +405,7 @@ namespace Microsoft.Identity.Test.Unit.Pop
             {
                 ConfidentialClientApplication app =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithExperimentalFeatures(true)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
@@ -582,7 +582,7 @@ namespace Microsoft.Identity.Test.Unit.Pop
             {
                 ConfidentialClientApplication app =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithExperimentalFeatures(true)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
@@ -651,7 +651,7 @@ namespace Microsoft.Identity.Test.Unit.Pop
             using (var httpManager = new MockHttpManager())
             {
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                                  .WithClientSecret(TestConstants.ClientSecret)
+                                                                  .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                                   .WithExperimentalFeatures(true)
                                                                   .WithHttpManager(httpManager)
                                                                   .BuildConcrete();

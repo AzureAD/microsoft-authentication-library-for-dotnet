@@ -137,7 +137,9 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
 
                 if (cloud == Cloud.Arlington)
                 {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                     clientAppBuilder.WithClientSecret(LabResponseHelper.FetchSecretString(TestConstants.MsalArlingtonCCAKeyVaultSecretName, LabResponseHelper.KeyVaultSecretsProviderMsid));
+#pragma warning restore CS0618
                 }
                 else
                 {

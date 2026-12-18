@@ -67,7 +67,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.OAuth2Tests
                 Trace.WriteLine("1. Setup an app with a token cache with one AT");
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                            .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                                                           .WithClientSecret(TestConstants.ClientSecret)
+                                                           .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                            .WithHttpManager(harness.HttpManager)
                                                            .BuildConcrete();
 

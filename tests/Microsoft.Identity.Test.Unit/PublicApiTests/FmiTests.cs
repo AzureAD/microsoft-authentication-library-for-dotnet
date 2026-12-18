@@ -26,7 +26,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder.Create(fmiClientId)
                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                              .WithClientSecret(TestConstants.ClientSecret)
+                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                               .WithHttpManager(httpManager)
                                               .BuildConcrete();
 

@@ -79,7 +79,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
 
                 var appC = ConfidentialClientApplicationBuilder
                     .Create("other_client_id")
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(_harness.HttpManager)
                     .WithAuthority(TestConstants.AuthorityUtidTenant)
                     .BuildConcrete();

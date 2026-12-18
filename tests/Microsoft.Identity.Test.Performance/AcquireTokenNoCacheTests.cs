@@ -91,11 +91,13 @@ namespace Microsoft.Identity.Test.Performance
 
             _httpManager = new MockHttpManager(messageHandlerFunc: messageHandlerFunc);
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             _cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityUtidTenant)
                 .WithRedirectUri(TestConstants.RedirectUri)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .WithLegacyCacheCompatibility(false)
                 .WithHttpManager(_httpManager)
                 .BuildConcrete();

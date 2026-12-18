@@ -480,7 +480,7 @@ namespace Microsoft.Identity.Test.Unit
                 Trace.WriteLine("1. Setup an app with a token cache with one AT");
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
@@ -769,7 +769,7 @@ namespace Microsoft.Identity.Test.Unit
                         .Create(TestConstants.ClientId)
                         .WithExperimentalFeatures()
                         .WithAuthority(TestConstants.AuthorityUtidTenant)
-                        .WithClientSecret(TestConstants.ClientSecret)
+                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                         .WithHttpManager(_harness.HttpManager);
 
             if (cacheOptions != null)
@@ -818,7 +818,7 @@ namespace Microsoft.Identity.Test.Unit
 
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(_harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -1176,7 +1176,7 @@ namespace Microsoft.Identity.Test.Unit
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(TestConstants.AuthorityUtidTenant)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(_harness.HttpManager)
                     .WithLogging((level, message, containsPii) =>
                     {

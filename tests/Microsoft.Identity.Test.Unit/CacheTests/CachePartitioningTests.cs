@@ -28,7 +28,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               // this will fail if cache partitioning rules are broken (but not when cache serialization is also used)
                                                               .WithCachePartitioningAsserts(harness.ServiceBundle.PlatformProxy)

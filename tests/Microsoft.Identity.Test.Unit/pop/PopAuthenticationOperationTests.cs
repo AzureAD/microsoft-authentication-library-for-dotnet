@@ -123,7 +123,7 @@ namespace Microsoft.Identity.Test.Unit.Pop
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                 .WithHttpManager(harness.HttpManager)
-                                .WithClientSecret("some-secret")
+                                .WithLegacyClientSecretForTest("some-secret")
                                 .WithExperimentalFeatures(true)
                                 .BuildConcrete();
 

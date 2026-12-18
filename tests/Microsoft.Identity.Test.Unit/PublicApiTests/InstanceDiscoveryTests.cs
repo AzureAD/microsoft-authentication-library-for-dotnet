@@ -48,7 +48,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority($"https://{discoveryHost}/tenant")
                                                               .WithRedirectUri(TestConstants.RedirectUri)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)                                      
                                                               .BuildConcrete();
 
@@ -68,10 +68,12 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using (var httpManager = new MockHttpManager())
             {
 
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(new Uri(ClientApplicationBase.DefaultAuthority), true)
                                                               .WithRedirectUri(TestConstants.RedirectUri)
                                                               .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                                                               .WithHttpManager(httpManager)
                                                               .WithInstanceDiscovery(false)
                                                               .BuildConcrete();
@@ -106,7 +108,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 // Instance discovery explicitly disabled
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(TestConstants.AuthorityNotKnownTenanted)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
                                                               .WithInstanceDiscovery(false)
@@ -136,7 +138,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 // Instance discovery explicitly disabled
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(TestConstants.AuthorityNotKnownTenanted)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .WithAzureRegion(ConfidentialClientApplication.AttemptRegionDiscovery)
                                                               .Build();
@@ -167,7 +169,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(TestConstants.AuthorityNotKnownTenanted)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .Build();
 
@@ -204,7 +206,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                               .WithAuthority(TestConstants.AuthorityNotKnownTenanted)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .Build();
 

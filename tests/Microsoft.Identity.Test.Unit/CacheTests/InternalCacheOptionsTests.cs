@@ -22,7 +22,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         {
             var app =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
                                                               .Build();
 
@@ -31,7 +31,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
             var app2 =
                      ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                               .WithClientSecret(TestConstants.ClientSecret)                                                               
+                                                               .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                                .Build();
             app2.AppTokenCache.SetCacheOptions(CacheOptions.EnableSharedCacheOptions);
             app2.UserTokenCache.SetCacheOptions(CacheOptions.EnableSharedCacheOptions);
@@ -41,7 +41,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
             var app3 =
                      ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                               .WithClientSecret(TestConstants.ClientSecret)
+                                                               .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                                .Build();
             app3.UserTokenCache.SetAfterAccess((_) => { });
             app3.AppTokenCache.SetBeforeAccess((_) => { });
@@ -78,14 +78,14 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 ConfidentialClientApplication app1 =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                        .WithClientSecret(TestConstants.ClientSecret)
+                                                        .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                         .WithHttpManager(httpManager)
                                                         .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
                                                         .BuildConcrete();
 
                 ConfidentialClientApplication app2 =
                    ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                       .WithClientSecret(TestConstants.ClientSecret)
+                                                       .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                        .WithHttpManager(httpManager)
                                                        .BuildConcrete();
 
@@ -93,7 +93,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 ConfidentialClientApplication app_withoutStaticCache =
                   ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                      .WithClientSecret(TestConstants.ClientSecret)
+                                                      .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                       .WithHttpManager(httpManager)
                                                       .BuildConcrete();
 
@@ -108,7 +108,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 ConfidentialClientApplication app3 =
                      ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                         .WithClientSecret(TestConstants.ClientSecret)
+                                                         .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                          .WithHttpManager(httpManager)
                                                          .WithCacheOptions(CacheOptions.EnableSharedCacheOptions)
                                                          .BuildConcrete();
@@ -227,7 +227,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithRedirectUri(TestConstants.RedirectUri)
                     .WithHttpManager(harness.HttpManager)
                     .BuildConcrete();
@@ -279,7 +279,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
                     .BuildConcrete();
@@ -326,7 +326,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithRedirectUri(TestConstants.RedirectUri)
                     .WithHttpManager(harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -375,7 +375,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var ex = AssertException.Throws<MsalClientException>(
                 () => ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithCacheOptions(conflictingOptions)
                     .Build());
 
@@ -396,7 +396,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -458,7 +458,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -499,7 +499,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -551,7 +551,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         {
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
                 .Build();
 

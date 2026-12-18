@@ -59,10 +59,12 @@ namespace Microsoft.Identity.Test.Performance
         [GlobalSetup]
         public async Task GlobalSetupAsync()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             _cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithRedirectUri(TestConstants.RedirectUri)
                 .WithClientSecret(TestConstants.ClientSecret)
+#pragma warning restore CS0618
                 .WithLegacyCacheCompatibility(false)
                 .BuildConcrete();
 

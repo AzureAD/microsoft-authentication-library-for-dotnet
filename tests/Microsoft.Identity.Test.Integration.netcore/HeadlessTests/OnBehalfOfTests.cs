@@ -270,7 +270,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 .Create("c0555d2d-02f2-4838-802e-3463422e571d")
                 .WithAuthority(ccaAuthority, true)
                 .WithAzureRegion(TestConstants.Region) // should be ignored by OBO
-                .WithClientSecret(_keyVaultMsidLab.GetSecretByName(TestConstants.MsalArlingtonOBOKeyVaultSecretName).Value)
+                .WithCertificate(_labAuthCert)
                 .WithTestLogging()
                 .Build();
 

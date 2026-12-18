@@ -238,7 +238,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                                             .WithExperimentalFeatures()
-                                                                            .WithClientSecret(TestConstants.ClientSecret)
+                                                                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                                             .WithHttpManager(httpManager)
                                                                             .BuildConcrete();
 
@@ -340,7 +340,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithExperimentalFeatures()
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -398,7 +398,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithExperimentalFeatures()
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -453,7 +453,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithExperimentalFeatures()
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
 
@@ -497,7 +497,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithExperimentalFeatures()
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
@@ -552,7 +552,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithExperimentalFeatures()
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
@@ -604,7 +604,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithExperimentalFeatures()
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(new Uri(TestConstants.AuthorityTestTenant), true)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();
@@ -650,7 +650,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithExperimentalFeatures()
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(new Uri(TestConstants.AuthorityTestTenant), true)
                     .WithHttpManager(httpManager)
                     .BuildConcrete();

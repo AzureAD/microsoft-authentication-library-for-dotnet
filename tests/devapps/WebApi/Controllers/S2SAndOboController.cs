@@ -108,10 +108,12 @@ namespace WebApi.Controllers
         {
             if (ccaPerRequest)
             {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
                 var ccaBuilder = ConfidentialClientApplicationBuilder
                     .Create("d3adb33f-c0de-ed0c-c0de-deadb33fc0d3")
                     .WithHttpClientFactory(s_mockHttpClientFactory)
                     .WithClientSecret("secret");
+#pragma warning restore CS0618
 
                 if (staticL1)
                 {
