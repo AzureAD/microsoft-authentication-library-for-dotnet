@@ -9,7 +9,7 @@ KeyGuard attestation requires:
   2. The ability to create a CNG RSA key with:
        - Virtual Isolation (NCRYPT_USE_VIRTUAL_ISOLATION_FLAG)
        - Per-boot scope (NCRYPT_USE_PER_BOOT_KEY_FLAG)
-  3. A native KeyGuard attestation stack (deployed via the MtlsPop package) capable of:
+  3. The managed KeyGuard SDK capable of:
        - Accessing the key handle
        - Interacting with the VBS services to produce an attestation
 
@@ -24,7 +24,7 @@ We therefore run these tests ONLY on a dedicated Azure Arc–connected VM (custo
   - Has an identity/endpoint (TOKEN_ATTESTATION_ENDPOINT) capable of accepting and validating a KeyGuard attestation
   - Is allowed in the pipeline via filtering on the TestCategory MI_E2E_AzureArc (and infra chooses that agent)
 
-If any prerequisite is missing (e.g., VBS off, endpoint unset, native DLL absent, or key not actually KeyGuard-protected),
+If any prerequisite is missing (e.g., VBS off, endpoint unset, or key not actually KeyGuard-protected),
 the test exits early with Assert.Inconclusive instead of failing the overall build.
 */
 
@@ -66,7 +66,7 @@ namespace Microsoft.Identity.Test.E2E
                     (CngKeyCreationOptions)NCRYPT_USE_PER_BOOT_KEY_FLAG,
             };
 
-            // Set 2048-bit RSA length (current attestation native lib expects RSA; adjust only with platform guidance).
+            // Set 2048-bit RSA length.
             p.Parameters.Add(new CngProperty(
                 "Length",
                 BitConverter.GetBytes(2048),
@@ -98,17 +98,16 @@ namespace Microsoft.Identity.Test.E2E
         }
 
         /*
-         Synchronous attestation path.
+         Direct managed SDK adapter.
          Restricted to Azure Arc (MI_E2E_AzureArc) because:
            - Needs a machine with KeyGuard + VBS
            - Needs TOKEN_ATTESTATION_ENDPOINT env var (injected by pipeline/agent config)
-           - Uses AttestationClient which depends on a native DLL deployed only on that custom agent
          Fails fast with Assert.Inconclusive when prerequisites are missing.
         */
         [TestCategory("MI_E2E_AzureArc")]
         //[RunOnAzureDevOps]
         //[TestMethod]
-        public void Attest_KeyGuardKey_OnAzureArc_Succeeds()
+        public async Task Attest_KeyGuardKey_OnAzureArc_Succeeds()
         {
             // Endpoint is provisioned only on the Azure Arc agent (backed by MSI / identity service).
             var endpoint = Environment.GetEnvironmentVariable("TOKEN_ATTESTATION_ENDPOINT");
@@ -132,9 +131,9 @@ namespace Microsoft.Identity.Test.E2E
                     Assert.Inconclusive("Key was created but not KeyGuard-protected. Is KeyGuard/VBS enabled on this machine?");
                 }
 
-                // Use the new public AttestationClient from the KeyAttestation package. :contentReference[oaicite:2]{index=2}
-                using var client = new AttestationClient();
-                var result = client.Attest(endpoint, key.Handle, clientId);
+                using var handle = key.Handle;
+                var result = await AttestationClient.AttestAsync(endpoint, handle, clientId, null, CancellationToken.None)
+                    .ConfigureAwait(false);
 
                 // Validate success + JWT shape (3 parts).
                 Assert.AreEqual(AttestationStatus.Success, result.Status,
@@ -149,11 +148,6 @@ namespace Microsoft.Identity.Test.E2E
                 // Common when provider flags unsupported or isolation services absent.
                 Assert.Inconclusive("CNG/KeyGuard is not available or access is denied on this machine: " + ex.Message);
             }
-            catch (InvalidOperationException ex)
-            {
-                // Thrown by AttestationClient when the native DLL cannot be found/initialized (not deployed outside Azure Arc agent).
-                Assert.Inconclusive("Attestation native lib not available on this runner: " + ex.Message);
-            }
             finally
             {
                 try { key?.Delete(); } catch { /* best-effort cleanup */ }
@@ -162,8 +156,7 @@ namespace Microsoft.Identity.Test.E2E
 
         /*
          Async attestation path.
-         Demonstrates PopKeyAttestor.AttestKeyGuardAsync which wraps the native synchronous call.
-         Same environmental constraints as the synchronous test; still limited to the Azure Arc agent.
+         Exercises PopKeyAttestor on the same Azure Arc agent.
         */
         [TestCategory("MI_E2E_AzureArc")]
         //[RunOnAzureDevOps]
@@ -189,7 +182,6 @@ namespace Microsoft.Identity.Test.E2E
                     Assert.Inconclusive("Key was created but not KeyGuard-protected. Is KeyGuard/VBS enabled on this machine?");
                 }
 
-                // Exercise the async facade (PopKeyAttestor) which wraps the synchronous native call in Task.Run.
                 var result = await PopKeyAttestor.AttestCredentialGuardAsync(
                     endpoint,
                     key.Handle,
@@ -206,11 +198,6 @@ namespace Microsoft.Identity.Test.E2E
             catch (CryptographicException ex)
             {
                 Assert.Inconclusive("CNG/KeyGuard is not available or access is denied on this machine: " + ex.Message);
-            }
-            catch (InvalidOperationException ex)
-            {
-                // Could originate from native initialization inside PopKeyAttestor (AttestationClient constructor).
-                Assert.Inconclusive("Attestation native lib not available on this runner (async path): " + ex.Message);
             }
             catch (ArgumentException ex)
             {
