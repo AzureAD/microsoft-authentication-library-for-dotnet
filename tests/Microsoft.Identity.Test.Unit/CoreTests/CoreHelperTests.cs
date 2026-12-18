@@ -31,5 +31,19 @@ namespace Microsoft.Identity.Test.Unit.CoreTests
             Assert.AreEqual("redirect_uri%3Dhttps%3A%2F%2Fexample.com%2Fcallback%3Fcode%3D1234", CoreHelpers.UrlEncode("redirect_uri=https://example.com/callback?code=1234"));
             Assert.AreEqual("redirect_uri=https://example.com/callback?code=1234", CoreHelpers.UrlDecode("redirect_uri%3Dhttps%3A%2F%2Fexample.com%2Fcallback%3Fcode%3D1234"));
         }
+
+        [TestMethod]
+        public void FixedTimeEquals_ComparesByteArrays()
+        {
+            // Arrange
+            byte[] a = { 1, 2, 3 };
+
+            // Act & Assert
+            Assert.IsTrue(CoreHelpers.FixedTimeEquals(a, new byte[] { 1, 2, 3 }));
+            Assert.IsFalse(CoreHelpers.FixedTimeEquals(a, new byte[] { 1, 2, 4 }));
+            Assert.IsFalse(CoreHelpers.FixedTimeEquals(a, new byte[] { 1, 2 }));
+            Assert.IsFalse(CoreHelpers.FixedTimeEquals(a, null));
+            Assert.IsFalse(CoreHelpers.FixedTimeEquals(null, a));
+        }
     }
 }

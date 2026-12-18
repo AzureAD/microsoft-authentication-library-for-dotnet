@@ -9,12 +9,14 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
+using Microsoft.Identity.Client.Utils;
 
 namespace Microsoft.Identity.Client.ManagedIdentity
 {
     internal class ServiceFabricManagedIdentitySource : AbstractManagedIdentity
     {
         private const string ServiceFabricMsiApiVersion = "2020-05-01";
+        private const int Sha1ThumbprintByteLength = 20;
         private readonly Uri _endpoint;
         private readonly string _identityHeaderValue;
 
@@ -26,7 +28,8 @@ namespace Microsoft.Identity.Client.ManagedIdentity
 
             requestContext.Logger.Info(() => "[Managed Identity] Service fabric managed identity is available.");
 
-            if (!Uri.TryCreate(identityEndpoint, UriKind.Absolute, out Uri endpointUri))
+            if (!Uri.TryCreate(identityEndpoint, UriKind.Absolute, out Uri endpointUri) ||
+                !string.Equals(endpointUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
             {
                 string errorMessage = string.Format(CultureInfo.InvariantCulture, MsalErrorMessage.ManagedIdentityEndpointInvalidUriError,
                         "IDENTITY_ENDPOINT", identityEndpoint, "Service Fabric");
@@ -52,15 +55,100 @@ namespace Microsoft.Identity.Client.ManagedIdentity
             return ValidateServerCertificateCallback;
         }
 
-        private bool ValidateServerCertificateCallback(HttpRequestMessage message, X509Certificate2 certificate,
-            X509Chain chain, SslPolicyErrors sslPolicyErrors)
+        private bool ValidateServerCertificateCallback(
+            HttpRequestMessage message,
+            X509Certificate2 certificate,
+            X509Chain chain,
+            SslPolicyErrors sslPolicyErrors)
         {
-            if (sslPolicyErrors == SslPolicyErrors.None)
+            if (certificate is null)
             {
-                return true;
+                return false;
             }
 
-            return string.Equals(certificate.GetCertHashString(), EnvironmentVariables.IdentityServerThumbprint, StringComparison.OrdinalIgnoreCase);
+            if (!TryParseSha1Thumbprint(EnvironmentVariables.IdentityServerThumbprint, out byte[] expectedThumbprint))
+            {
+                return false;
+            }
+
+            byte[] certHash = certificate.GetCertHash();
+            if (certHash is null || certHash.Length != expectedThumbprint.Length)
+            {
+                return false;
+            }
+
+            return CoreHelpers.FixedTimeEquals(certHash, expectedThumbprint);
+        }
+
+        internal static bool TryParseSha1Thumbprint(string thumbprint, out byte[] thumbprintBytes)
+        {
+            thumbprintBytes = null;
+            if (string.IsNullOrWhiteSpace(thumbprint))
+            {
+                return false;
+            }
+
+            byte[] bytes = new byte[Sha1ThumbprintByteLength];
+            int byteIndex = 0;
+            int highNibble = -1;
+
+            for (int i = 0; i < thumbprint.Length; i++)
+            {
+                char c = thumbprint[i];
+                if (c == ':' || char.IsWhiteSpace(c))
+                {
+                    continue;
+                }
+
+                int nibble = GetHexValue(c);
+                if (nibble < 0)
+                {
+                    return false;
+                }
+
+                if (highNibble < 0)
+                {
+                    highNibble = nibble;
+                }
+                else
+                {
+                    if (byteIndex >= bytes.Length)
+                    {
+                        return false;
+                    }
+
+                    bytes[byteIndex++] = (byte)((highNibble << 4) | nibble);
+                    highNibble = -1;
+                }
+            }
+
+            if (highNibble >= 0 || byteIndex != bytes.Length)
+            {
+                return false;
+            }
+
+            thumbprintBytes = bytes;
+            return true;
+        }
+
+        private static int GetHexValue(char c)
+        {
+            if (c >= '0' && c <= '9')
+            {
+                return c - '0';
+            }
+
+            if (c >= 'a' && c <= 'f')
+            {
+                return c - 'a' + 10;
+            }
+
+            if (c >= 'A' && c <= 'F')
+            {
+                return c - 'A' + 10;
+            }
+
+            return -1;
         }
 
         private ServiceFabricManagedIdentitySource(RequestContext requestContext, Uri endpoint, string identityHeaderValue) : 
