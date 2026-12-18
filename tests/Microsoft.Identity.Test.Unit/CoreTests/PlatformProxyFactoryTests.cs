@@ -93,6 +93,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests
         }
 #endif
 
+#pragma warning disable SYSLIB0014 // This regression test intentionally checks legacy ServicePointManager settings.
         [TestMethod]
         public void PlatformProxy_HttpClient_DoesNotSetGlobalProperties()
         {
@@ -124,6 +125,7 @@ namespace Microsoft.Identity.Test.Unit.CoreTests
                 ServicePointManager.DefaultConnectionLimit = originalConnLimit;
             }
         }
+#pragma warning restore SYSLIB0014
 
         [TestMethod]
         public void FlagDefaultsTest()

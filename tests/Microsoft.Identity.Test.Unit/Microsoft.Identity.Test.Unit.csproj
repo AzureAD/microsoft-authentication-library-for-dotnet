@@ -97,9 +97,5 @@
   <PropertyGroup Condition="'$(TargetFramework)' == '$(TargetFrameworkNet8)' or '$(TargetFramework)' == '$(TargetFrameworkNet10)'">
     <DefineConstants>$(DefineConstants);NET_CORE</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' == '$(TargetFrameworkNet10)'">
-    <!-- Existing compatibility tests intentionally exercise legacy ServicePointManager APIs. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);SYSLIB0014</WarningsNotAsErrors>
-  </PropertyGroup>
 
 </Project>
