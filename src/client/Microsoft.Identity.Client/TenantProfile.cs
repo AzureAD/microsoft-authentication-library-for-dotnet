@@ -32,7 +32,7 @@ namespace Microsoft.Identity.Client
         /// <summary>
         /// Represents the tenant that the user is signing in to. 
         /// For work and school accounts, the GUID is the immutable tenant ID of the organization that the user is signing in to.
-        /// For sign-ins to the personal Microsoft account tenant (services like Xbox, Teams for Life, or Outlook), the value is 9188040d-6c67-4c5b-b112-36a304b66dad. 
+        /// For sign-ins to the personal Microsoft account tenant (services like XBOX, Teams for Life, or Outlook), the value is 9188040d-6c67-4c5b-b112-36a304b66dad.
         /// </summary>
         public string TenantId => _msalIdTokenCacheItem?.IdToken.TenantId;
 

@@ -82,7 +82,8 @@ namespace Microsoft.Identity.Client
                         requestParams.AuthenticationScheme.KeyId,
                         CacheKeyFactory.GetOboKey(requestParams.LongRunningOboCacheKey, requestParams.UserAssertion),
                         requestParams.PersistedCacheParameters,
-                        requestParams.CacheKeyComponents);
+                        requestParams.AccessTokenCacheKeyComponents,
+                        requestParams.ScopeCaseSensitive);
             }
 
             if (!string.IsNullOrEmpty(response.RefreshToken))
@@ -270,13 +271,16 @@ namespace Microsoft.Identity.Client
                         instanceDiscoveryMetadata.PreferredCache,
                         response.FamilyId);
 
-                    SaveToLegacyAdalCache(
-                        requestParams,
-                        response,
-                        msalRefreshTokenCacheItem,
-                        msalIdTokenCacheItem,
-                        tenantId,
-                        instanceDiscoveryMetadata);
+                    if (!requestParams.IsIdJagRequest)
+                    {
+                        SaveToLegacyAdalCache(
+                            requestParams,
+                            response,
+                            msalRefreshTokenCacheItem,
+                            msalIdTokenCacheItem,
+                            tenantId,
+                            instanceDiscoveryMetadata);
+                    }
                 }
                 finally
                 {
@@ -487,7 +491,8 @@ namespace Microsoft.Identity.Client
             string partitionKey = CacheKeyFactory.GetKeyFromRequest(requestParams);
             Debug.Assert(partitionKey != null || !requestParams.AppConfig.IsConfidentialClient, "On confidential client, cache must be partitioned.");
 
-            var accessTokens = Accessor.GetAllAccessTokens(partitionKey, logger);
+            var accessTokens = Accessor.GetAllAccessTokens(partitionKey, logger,
+                CacheKeyFactory.GetAccessTokenPartitionDiscriminator(requestParams.AccessTokenCacheKeyComponents));
 
             requestParams.RequestContext.Logger.Always($"[FindAccessTokenAsync] Discovered {accessTokens.Count} access tokens in cache using partition key: {partitionKey}");
 
@@ -536,8 +541,8 @@ namespace Microsoft.Identity.Client
         private void FilterTokensByAdditionalKeyComponents(List<MsalAccessTokenCacheItem> accessTokens, AuthenticationRequestParameters requestParams)
         {
             bool requestHasComponents =
-                requestParams.CacheKeyComponents != null &&
-                requestParams.CacheKeyComponents.Count > 0;
+                requestParams.AccessTokenCacheKeyComponents != null &&
+                requestParams.AccessTokenCacheKeyComponents.Count > 0;
 
             int countBeforeFilter = accessTokens.Count;
 
@@ -545,7 +550,7 @@ namespace Microsoft.Identity.Client
             {
                 accessTokens.FilterWithLogging(item =>
                     item.AdditionalCacheKeyComponents != null &&
-                    CollectionHelpers.AreDictionariesEqual(item.AdditionalCacheKeyComponents, requestParams.CacheKeyComponents),
+                    CollectionHelpers.AreDictionariesEqual(item.AdditionalCacheKeyComponents, requestParams.AccessTokenCacheKeyComponents),
                     requestParams.RequestContext.Logger,
                     "Filtering by additional key components");
             }
@@ -604,13 +609,15 @@ namespace Microsoft.Identity.Client
                 return;
             }
 
-            var requestScopes = requestParams.Scope.Where(s =>
-                !OAuth2Value.ReservedScopes.Contains(s));
+            IEnumerable<string> requestScopes = requestParams.IsIdJagRequest
+                ? requestParams.Scope
+                : requestParams.Scope.Where(s => !OAuth2Value.ReservedScopes.Contains(s));
 
             tokenCacheItems.FilterWithLogging(
                 item =>
                 {
-                    bool accepted = ScopeHelper.ScopeContains(item.ScopeSet, requestScopes);
+                    bool accepted = item.ScopeCaseSensitive == requestParams.ScopeCaseSensitive &&
+                        ScopeHelper.ScopeContains(item.ScopeSet, requestScopes);
 
                     if (logger.IsLoggingEnabled(LogLevel.Verbose))
                     {

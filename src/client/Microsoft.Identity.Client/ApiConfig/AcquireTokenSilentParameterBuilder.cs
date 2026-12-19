@@ -70,6 +70,39 @@ namespace Microsoft.Identity.Client
         }
 
         /// <summary>
+        /// Requests an Identity Assertion Authorization Grant (ID-JAG) from its isolated cache or using an SDK-held refresh token.
+        /// </summary>
+        /// <param name="audience">The external authorization server that will redeem the grant.</param>
+        /// <param name="resource">The optional external API resource.</param>
+        /// <returns>The builder to chain the .With methods.</returns>
+        /// <remarks>
+        /// This experimental feature requires a confidential client with experimental features enabled.
+        /// Grants are cached separately from ordinary access tokens, with audience and resource included in their cache identity.
+        /// Refresh-token rotation and session updates are preserved. A missing or unusable refresh token
+        /// requires the usual <see cref="MsalUiRequiredException"/> recovery.
+        /// Redeem <see cref="AuthenticationResult.AccessToken"/> at the external authorization server,
+        /// not at an API. Public clients are not supported.
+        /// </remarks>
+#if !SUPPORTS_CONFIDENTIAL_CLIENT
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+#endif
+        public AcquireTokenSilentParameterBuilder WithIdJag(string audience, string resource = null)
+        {
+            ValidateUseOfExperimentalFeature();
+            if (string.IsNullOrWhiteSpace(audience))
+            {
+                throw new ArgumentException("An ID-JAG audience is required.", nameof(audience));
+            }
+            if (resource is not null && string.IsNullOrWhiteSpace(resource))
+            {
+                throw new ArgumentException("An ID-JAG resource must be nonempty when specified.", nameof(resource));
+            }
+            CommonParameters.IdJagAudience = audience;
+            CommonParameters.IdJagResource = resource;
+            return this;
+        }
+
+        /// <summary>
         /// Specifies if the client application should ignore access tokens when reading the token cache.
         /// Refresh tokens will still be used. Any new tokens from the Identity Provider will still be written to the token cache.
         /// By default the token is taken from the the user token cache (forceRefresh=false)

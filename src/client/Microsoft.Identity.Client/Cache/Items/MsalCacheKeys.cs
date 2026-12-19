@@ -49,6 +49,29 @@ namespace Microsoft.Identity.Client.Cache.Keys
             return stringBuilder.ToString().ToLowerInvariant();
         }
 
+        public static string GetCaseSensitiveCredentialKey(
+            string homeAccountId,
+            string environment,
+            string keyDescriptor,
+            string clientId,
+            string tenantId,
+            string scopes,
+            params string[] additionalKeys)
+        {
+            string prefix = GetCredentialKey(homeAccountId, environment, keyDescriptor, clientId, tenantId, string.Empty);
+            return AppendCaseSensitiveScopes(prefix, scopes, additionalKeys);
+        }
+
+        private static string AppendCaseSensitiveScopes(string prefix, string scopes, string[] additionalKeys)
+        {
+            var builder = new StringBuilder(prefix).Append(scopes ?? string.Empty);
+            foreach (string key in additionalKeys ?? Enumerable.Empty<string>())
+            {
+                builder.Append(CacheKeyDelimiter).Append(key?.ToLowerInvariant());
+            }
+            return builder.ToString();
+        }
+
         public static string GetiOSAccountKey(string homeAccountId, string environment)
         {
             var stringBuilder = new StringBuilder();
@@ -88,6 +111,17 @@ namespace Microsoft.Identity.Client.Cache.Keys
             }
 
             return stringBuilder.ToString().ToLowerInvariant();
+        }
+
+        public static string GetCaseSensitiveiOSServiceKey(
+            string keyDescriptor,
+            string clientId,
+            string tenantId,
+            string scopes,
+            params string[] extraKeyParts)
+        {
+            string prefix = GetiOSServiceKey(keyDescriptor, clientId, tenantId, string.Empty);
+            return AppendCaseSensitiveScopes(prefix, scopes, extraKeyParts);
         }
 
         public static string GetiOSGenericKey(string keyDescriptor, string clientId, string tenantId)

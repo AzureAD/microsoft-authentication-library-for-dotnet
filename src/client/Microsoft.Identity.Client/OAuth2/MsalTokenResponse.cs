@@ -27,6 +27,7 @@ namespace Microsoft.Identity.Client.OAuth2
         public const string RefreshToken = "refresh_token";
         public const string IdToken = "id_token";
         public const string Scope = "scope";
+        public const string IdJagScope = "idjag_scope";
         public const string ClientInfo = "client_info";
         public const string ExpiresIn = "expires_in";
         public const string CloudInstanceHost = "cloud_instance_host_name";
@@ -102,6 +103,17 @@ namespace Microsoft.Identity.Client.OAuth2
 
         [JsonProperty(TokenResponseClaim.Scope)]
         public string Scope { get; set; }
+
+#if MOBILE
+        [JsonProperty(TokenResponseClaim.IdJagScope)]
+        public string IdJagScope { get; set; }
+#else
+        [JsonIgnore]
+        public string IdJagScope => ExtensionData is not null &&
+            ExtensionData.TryGetValue(TokenResponseClaim.IdJagScope, out JsonElement scope)
+                ? scope.GetString()
+                : null;
+#endif
 
         [JsonProperty(TokenResponseClaim.ClientInfo)]
         public string ClientInfo { get; set; }

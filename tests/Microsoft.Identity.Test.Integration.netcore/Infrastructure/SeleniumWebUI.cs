@@ -26,6 +26,7 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
         private readonly Action<IWebDriver> _seleniumAutomationLogic;
         private readonly TestContext _testContext;
         private readonly ILoggerAdapter _logger;
+        private readonly bool _captureFailureDetails;
 
         private readonly TimeSpan tcpTimeoutAfterSelenium = TimeSpan.FromSeconds(3);
 
@@ -45,11 +46,12 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
   </body>
 </html>";
 
-        public SeleniumWebUI(Action<IWebDriver> seleniumAutomationLogic, TestContext testContext, ILoggerAdapter logger = null)
+        public SeleniumWebUI(Action<IWebDriver> seleniumAutomationLogic, TestContext testContext, ILoggerAdapter logger = null, bool captureFailureDetails = true)
         {
             _seleniumAutomationLogic = seleniumAutomationLogic;
             _testContext = testContext;
             _logger = logger ?? new TraceLogger("[SeleniumWebUi]");
+            _captureFailureDetails = captureFailureDetails;
         }
 
         public async Task<Uri> AcquireAuthorizationCodeAsync(
@@ -191,7 +193,9 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
 
                 if (seleniumAutomationTask.IsFaulted)
                 {
-                    Trace.WriteLine("The selenium automation failed: " + seleniumAutomationTask.Exception.Message);
+                    Trace.WriteLine(_captureFailureDetails
+                        ? "The selenium automation failed: " + seleniumAutomationTask.Exception.Message
+                        : "The selenium automation failed; sensitive diagnostics are disabled.");
                     RecordException(driver, seleniumAutomationTask.Exception);
                     throw seleniumAutomationTask.Exception;
                 }
@@ -244,6 +248,10 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
 
         private void RecordException(IWebDriver driver, Exception ex)
         {
+            if (!_captureFailureDetails)
+            {
+                return;
+            }
             Trace.WriteLine("Error occurred while acquiring auth. Possible cause: the browser never finished auth or the Selenium automation failed. A screenshot may be available");
             Trace.WriteLine($"Exception: {ex.GetType()} with message {ex.ToString()}");
             if (ex is AggregateException aggEx)

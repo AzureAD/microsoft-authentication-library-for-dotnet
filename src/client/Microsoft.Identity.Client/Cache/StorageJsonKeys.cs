@@ -23,6 +23,7 @@ namespace Microsoft.Identity.Client.Cache
         public const string ClientId = "client_id";
         public const string Secret = "secret";
         public const string Target = "target";
+        public const string ScopeCaseSensitive = "scope_case_sensitive";
         public const string CachedAt = "cached_at";
         public const string ExpiresOn = "expires_on";
         public const string RefreshOn = "refresh_on";
