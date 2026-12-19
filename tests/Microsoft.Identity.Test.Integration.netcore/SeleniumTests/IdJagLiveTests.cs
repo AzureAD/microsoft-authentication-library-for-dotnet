@@ -43,14 +43,20 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         public TestContext TestContext { get; set; }
 
         [TestInitialize]
-        public async Task InitializeAsync()
+        public void Initialize()
         {
             ApplicationBase.ResetStateForTest();
+            _httpFactory = new HttpSnifferClientFactory(logHttpTraffic: false);
+        }
+
+        private async Task LoadUserAndCertificateAsync()
+        {
+            TestContext.WriteLine("ID-JAG setup: loading the existing lab user.");
             _user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
             Assert.AreEqual(TenantId, _user.TenantId);
+            TestContext.WriteLine("ID-JAG setup: loading the existing LabAuth application certificate.");
             _certificate = await LabResponseHelper.KeyVaultSecretsProviderMsid
                 .GetCertificateWithPrivateMaterialAsync("LabAuth").ConfigureAwait(false);
-            _httpFactory = new HttpSnifferClientFactory(logHttpTraffic: false);
         }
 
         [TestCleanup]
@@ -73,6 +79,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         public Task AutomatedAuthorizationCodeIssuesIdJagAsync() => RunTokenScenarioAsync(async () =>
         {
             // Arrange
+            await LoadUserAndCertificateAsync().ConfigureAwait(false);
             string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
             var app = ConfidentialClientApplicationBuilder.Create(ClientId)
                 .WithAuthority(Authority)
@@ -105,6 +112,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         public Task AutomatedRefreshTokenGrantPreservesCacheIsolationAsync() => RunTokenScenarioAsync(async () =>
         {
             // Arrange
+            await LoadUserAndCertificateAsync().ConfigureAwait(false);
             string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
             var app = ConfidentialClientApplicationBuilder.Create(ClientId)
                 .WithAuthority(Authority)
@@ -136,7 +144,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             Assert.AreEqual(TokenSource.IdentityProvider, grant.AuthenticationResultMetadata.TokenSource);
             Assert.IsNotNull(await app.GetAccountAsync(session.Account.HomeAccountId.Identifier).ConfigureAwait(false));
             AssertTokenRequest("refresh_token");
-            var ordinary = await app.AcquireTokenSilent(ordinaryScopes, session.Account)
+            var ordinary = await app.AcquireTokenSilent(session.Scopes, session.Account)
                 .ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
             Assert.AreEqual(TokenSource.Cache, ordinary.AuthenticationResultMetadata.TokenSource);
             Assert.IsTrue(string.Equals(session.AccessToken, ordinary.AccessToken, StringComparison.Ordinal), "The ordinary token must remain cached.");
@@ -149,6 +157,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         public Task AutomatedOnBehalfOfIssuesIdJagWithValidatedAssertionAsync() => RunTokenScenarioAsync(async () =>
         {
             // Arrange
+            await LoadUserAndCertificateAsync().ConfigureAwait(false);
             var upstreamConfiguration = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/";
             var upstream = ConfidentialClientApplicationBuilder.Create(upstreamConfiguration.AppId)
@@ -185,6 +194,96 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             AssertTokenRequest("urn:ietf:params:oauth:grant-type:jwt-bearer");
         });
 
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        [TestCategory("IdJagAutomated")]
+        [TestCategory("IdJagHeadless")]
+        [Timeout(180000, CooperativeCancellation = true)]
+        public Task AutomatedPasswordGrantIssuesRequestedTokenAsync(bool idJag) => RunTokenScenarioAsync(async () =>
+        {
+            // Arrange
+            await LoadUserAndCertificateAsync().ConfigureAwait(false);
+            var app = ConfidentialClientApplicationBuilder.Create(ClientId)
+                .WithAuthority(Authority)
+                .WithCertificate(_certificate)
+                .WithHttpClientFactory(_httpFactory)
+                .WithExtraQueryParameters(s_routingParameters)
+                .WithExperimentalFeatures()
+                .Build();
+            TestContext.WriteLine("ID-JAG password scenario: loading the existing lab user's password.");
+            string password = _user.GetOrFetchPassword();
+            string[] scopes = idJag ? s_scopes : new[] { "https://graph.microsoft.com/openid" };
+            var request = ((IByUsernameAndPassword)app).AcquireTokenByUsernamePassword(scopes, _user.Upn, password);
+            if (idJag)
+            {
+                request.WithIdJag(Audience, Resource);
+            }
+            _httpFactory.RequestsAndResponses.Clear();
+            HttpSnifferClientFactory.LastHttpContentData = null;
+
+            // Act
+            TestContext.WriteLine(idJag ? "ID-JAG password scenario: requesting the grant." : "ID-JAG password scenario: requesting the ordinary-token control.");
+            var result = await request.ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(result.AccessToken));
+            Assert.AreEqual("Bearer", result.TokenType);
+            AssertTokenRequest("password", idJag);
+            if (idJag)
+            {
+                AssertGrant(result);
+            }
+        });
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        [TestCategory("IdJagAutomated")]
+        [TestCategory("IdJagHeadless")]
+        [Timeout(180000, CooperativeCancellation = true)]
+        public Task AutomatedUserFicGrantIssuesRequestedTokenAsync(bool idJag) => RunTokenScenarioAsync(async () =>
+        {
+            // Arrange
+            var userObjectId = new Guid("85d5a969-b5bf-4acd-8d9f-43155a92e090");
+            string[] tokenExchangeScopes = { "api://AzureADTokenExchange/.default" };
+            _certificate = CertificateHelper.FindCertificateByName(Microsoft.Identity.Test.Unit.TestConstants.AutomationTestCertName);
+            var app = ConfidentialClientApplicationBuilder.Create(ClientId)
+                .WithAuthority(Authority)
+                .WithCertificate(_certificate)
+                .WithHttpClientFactory(_httpFactory)
+                .WithExtraQueryParameters(s_routingParameters)
+                .WithExperimentalFeatures()
+                .Build();
+            TestContext.WriteLine("ID-JAG UserFIC scenario: acquiring the ordinary-user assertion.");
+            var assertion = await app.AcquireTokenForClient(tokenExchangeScopes)
+                .ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
+            string[] scopes = idJag ? s_scopes : new[] { "https://graph.microsoft.com/openid" };
+            var request = ((IByUserFederatedIdentityCredential)app)
+                .AcquireTokenByUserFederatedIdentityCredential(scopes, userObjectId, assertion.AccessToken);
+            if (idJag)
+            {
+                request.WithIdJag(Audience, Resource);
+            }
+            _httpFactory.RequestsAndResponses.Clear();
+            HttpSnifferClientFactory.LastHttpContentData = null;
+
+            // Act
+            TestContext.WriteLine(idJag ? "ID-JAG UserFIC scenario: requesting the grant." : "ID-JAG UserFIC scenario: requesting the ordinary-token control.");
+            var result = await request.ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(result.AccessToken));
+            Assert.AreEqual("Bearer", result.TokenType);
+            AssertTokenRequest("user_fic", idJag);
+            if (idJag)
+            {
+                AssertGrant(result);
+            }
+        });
+
         private static async Task RunTokenScenarioAsync(Func<Task> scenario)
         {
             try
@@ -194,7 +293,28 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             catch (MsalException exception)
             {
                 string correlation = Guid.TryParse(exception.CorrelationId, out var value) ? value.ToString() : "unavailable";
-                Assert.Fail($"Token acquisition failed ({exception.GetType().Name}); HTTP status: {(exception as MsalServiceException)?.StatusCode ?? 0}; correlation ID: {correlation}.");
+                string[] knownErrors = { "invalid_request", "invalid_client", "invalid_grant", "invalid_scope", "invalid_target", "unauthorized_client", "unsupported_grant_type", "interaction_required", "consent_required", "access_denied", "temporarily_unavailable", "server_error" };
+                string error = knownErrors.Contains(exception.ErrorCode, StringComparer.Ordinal) ? exception.ErrorCode : "unclassified";
+                string serviceCodes = "unavailable";
+                if (exception is MsalServiceException serviceException && !string.IsNullOrWhiteSpace(serviceException.ResponseBody))
+                {
+                    try
+                    {
+                        using var response = JsonDocument.Parse(serviceException.ResponseBody);
+                        if (response.RootElement.ValueKind == JsonValueKind.Object &&
+                            response.RootElement.TryGetProperty("error_codes", out var codes) && codes.ValueKind == JsonValueKind.Array)
+                        {
+                            serviceCodes = string.Join(",", codes.EnumerateArray()
+                                .Where(code => code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out _))
+                                .Take(8).Select(code => code.GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        serviceCodes = "unavailable";
+                    }
+                }
+                Assert.Fail($"Token acquisition failed ({exception.GetType().Name}); HTTP status: {(exception as MsalServiceException)?.StatusCode ?? 0}; error: {error}; service codes: {serviceCodes}; correlation ID: {correlation}.");
             }
         }
 
@@ -252,13 +372,20 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             Assert.IsTrue(jwt.GetPayloadValue<string>("scp").Split(' ').Contains("access_as_user", StringComparer.Ordinal));
         }
 
-        private void AssertTokenRequest(string grantType)
+        private void AssertTokenRequest(string grantType, bool idJag = true)
         {
             Assert.IsTrue(_httpFactory.RequestsAndResponses.Any(pair => pair.Item1.Method == HttpMethod.Post &&
                 pair.Item1.RequestUri.AbsolutePath.EndsWith("/token", StringComparison.Ordinal)), "A token endpoint request must be recorded.");
             Assert.IsNotNull(HttpSnifferClientFactory.LastHttpContentData, "The token request body must be captured before disposal.");
             var body = HttpUtility.ParseQueryString(HttpSnifferClientFactory.LastHttpContentData);
             Assert.AreEqual(grantType, body["grant_type"]);
+            if (!idJag)
+            {
+                Assert.IsNull(body["requested_token_type"]);
+                Assert.IsNull(body["idjag_resource"]);
+                Assert.IsNull(body["idjag_scope"]);
+                return;
+            }
             Assert.AreEqual("urn:ietf:params:oauth:token-type:id-jag", body["requested_token_type"]);
             Assert.AreEqual(Resource, body["idjag_resource"]);
             Assert.AreEqual("files.read", body["idjag_scope"]);
