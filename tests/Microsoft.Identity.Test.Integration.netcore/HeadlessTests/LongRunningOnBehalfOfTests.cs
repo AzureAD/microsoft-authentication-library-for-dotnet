@@ -50,21 +50,14 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task LongRunningAndNormalObo_WithDifferentKeys_TestAsync()
         {
-            var user1 = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            var user1 = UserFicTestUser.Create();
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             var appApi = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppOBOService).ConfigureAwait(false);
 
-            var pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                .Build();
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var userAuthResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user1.Upn, user1.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
+            var userAuthResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user1)
                 .ConfigureAwait(false);
-#pragma warning restore CS0618
 
             var cca = BuildCCA(userAuthResult.TenantId, appApi.AppId);
 
@@ -105,21 +98,14 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task LongRunningThenNormalObo_WithTheSameKey_TestAsync()
         {
-            var user1 = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            var user1 = UserFicTestUser.Create();
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             var appApi = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppOBOService).ConfigureAwait(false);
 
-            var pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                .Build();
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var userAuthResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user1.Upn, user1.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
+            var userAuthResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user1)
                 .ConfigureAwait(false);
-#pragma warning restore CS0618
 
             var cca = BuildCCA(userAuthResult.TenantId, appApi.AppId);
 
@@ -181,22 +167,14 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         public async Task InitiateLRWithCustomKey_ThenAcquireLRWithSameKey_Succeeds_TestAsync()
         {
             // Arrange
-            var user1 = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            var user1 = UserFicTestUser.Create();
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             var appApi = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppOBOService).ConfigureAwait(false);
 
-            IPublicClientApplication pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                .Build();
-
-            // Acquire a token for the user via user name/password
-            #pragma warning disable CS0618 // Type or member is obsolete
-            AuthenticationResult userAuthResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user1.Upn, user1.GetOrFetchPassword())
-                .ExecuteAsync()
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
+            AuthenticationResult userAuthResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user1)
                 .ConfigureAwait(false);
-#pragma warning restore CS0618
 
             // Build the ConfidentialClient for OBO
             var cca = BuildCCA(userAuthResult.TenantId, appApi.AppId);
@@ -255,21 +233,14 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task NormalOboThenLongRunningAcquire_WithTheSameKey_TestAsync()
         {
-            var user1 = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            var user1 = UserFicTestUser.Create();
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             var appApi = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppOBOService).ConfigureAwait(false);
 
-            var pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                .Build();
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var userAuthResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user1.Upn, user1.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
+            var userAuthResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user1)
                 .ConfigureAwait(false);
-#pragma warning restore CS0618
 
             var cca = BuildCCA(userAuthResult.TenantId, appApi.AppId);
 
@@ -329,21 +300,14 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task NormalOboThenLongRunningInitiate_WithTheSameKey_TestAsync()
         {
-            var user1 = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            var user1 = UserFicTestUser.Create();
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             var appApi = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppOBOService).ConfigureAwait(false);
 
-            var pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                .Build();
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var userAuthResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user1.Upn, user1.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
+            var userAuthResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user1)
                 .ConfigureAwait(false);
-#pragma warning restore CS0618
 
             var cca = BuildCCA(userAuthResult.TenantId, appApi.AppId);
 
@@ -388,22 +352,14 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task WithDifferentScopes_TestAsync()
         {
-            var user1 = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserPublicCloud).ConfigureAwait(false);
+            var user1 = UserFicTestUser.Create();
             var app = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
             var appApi = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppOBOService).ConfigureAwait(false);
 
-            var pca = PublicClientApplicationBuilder
-                .Create(app.AppId)
-                .WithAuthority(AadAuthorityAudience.AzureAdMultipleOrgs)
-                .WithRedirectUri("https://login.microsoftonline.com/common/oauth2/nativeclient")
-                .Build();
-
-            #pragma warning disable CS0618 // Type or member is obsolete
-            var userAuthResult = await pca
-                .AcquireTokenByUsernamePassword([appApi.DefaultScopes], user1.Upn, user1.GetOrFetchPassword())
-                .ExecuteAsync(CancellationToken.None)
+            var userClient = UserFicTestHelper.CreateClientBuilder(app.AppId).Build();
+            var userAuthResult = await UserFicTestHelper
+                .AcquireTokenAsync(userClient, [appApi.DefaultScopes], user1)
                 .ConfigureAwait(false);
-            #pragma warning restore CS0618
 
             var cca = BuildCCA(userAuthResult.TenantId, appApi.AppId);
 
