@@ -80,6 +80,11 @@ namespace Microsoft.Identity.Test.LabInfrastructure
         /// </summary>
         public const string MsalAppAzureAdMultipleOrgsRegional = "MSAL-APP-AzureADMultipleOrgsRegional-JSON";
         /// <summary>
+        /// Single-tenant app (MSAL-App-Region) in the ID4SLAB1 tenant, authenticating with the LabAuth certificate.
+        /// Used for regional authority discovery and token acquisition tests.
+        /// </summary>
+        public const string MsalAppRegion = "MSAL-App-Region-JSON";
+        /// <summary>
         /// Represents the application identifier used for Arlington CCA test scenarios in the MSAL App Arlington CCA JSON configuration.
         /// </summary>
         public const string MsalAppArlingtonCCA = "MSAL-App-ArlingtonCCA-JSON";

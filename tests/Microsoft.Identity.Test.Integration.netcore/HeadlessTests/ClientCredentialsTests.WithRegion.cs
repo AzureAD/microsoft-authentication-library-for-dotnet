@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation. All rights reserved.
+// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
 using System;
@@ -29,11 +29,6 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
     [TestClass]
     public class RegionalAuthIntegrationTests
     {
-        // TODO: TENANT MIGRATION - These tests currently use original tenant configuration
-        // Regional endpoints (eastus2.login.microsoft.com) return AADSTS100007 with new tenant
-        // "Only managed identities and Microsoft internal service identities are supported"
-        // Regional endpoints are restricted by Azure AD policy for regular app registrations
-        
         private KeyVaultSecretsProvider _keyVault;
 
         private const string RegionalHost = "centralus.login.microsoft.com";
@@ -64,7 +59,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         {
             // Arrange
             var factory = new HttpSnifferClientFactory();
-            var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.MsalAppAzureAdMultipleOrgsRegional).ConfigureAwait(false);
+            var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.MsalAppRegion).ConfigureAwait(false);
             var cert = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
             string[] appScopes = new[] { "https://vault.azure.net/.default" };
             
@@ -85,7 +80,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         {
             // Arrange
             var factory = new HttpSnifferClientFactory();
-            var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.MsalAppAzureAdMultipleOrgsRegional).ConfigureAwait(false);
+            var appConfig = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.MsalAppRegion).ConfigureAwait(false);
             var cert = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
             string[] appScopes = new[] { "https://vault.azure.net/.default" };
             
