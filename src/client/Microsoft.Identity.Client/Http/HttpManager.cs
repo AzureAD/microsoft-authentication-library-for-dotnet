@@ -229,14 +229,14 @@ namespace Microsoft.Identity.Client.Http
                 }
 
 #if NET471_OR_GREATER || NETSTANDARD || NET
-                // If the factory is not an IMsalSFHttpClientFactory, use it to get a default HttpClient
+                // If the factory is not an IMsalSFHttpClientFactory, create an HttpClient with the custom validation callback.
                 return new HttpClient(new HttpClientHandler()
                 {
-
+                    AllowAutoRedirect = false,
                     ServerCertificateCustomValidationCallback = validateServerCert
                 });
 #else
-                return _httpClientFactory.GetHttpClient();
+                throw new NotSupportedException("Service Fabric logic does not run on net462 - upgrade to a more recent version of .NET or .NET Framework.");
 #endif
             }
 
