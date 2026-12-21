@@ -22,6 +22,14 @@ namespace Microsoft.Identity.Client
     /// </summary>
     public class WwwAuthenticateParameters
     {
+        private static readonly string[] s_authorizationPathSuffixes =
+        {
+            "/v2.0/oauth2/authorize",
+            "/oauth2/v2.0/authorize",
+            "/oauth2/authorize",
+            "/v2.0"
+        };
+
         private static readonly ISet<string> s_knownAuthenticationSchemes = new HashSet<string>(
                                                                               new[] {
                                                                                        Constants.BearerAuthHeaderPrefix,
@@ -420,14 +428,14 @@ namespace Microsoft.Identity.Client
 
             if (values.TryGetValue("authorization_uri", out string value))
             {
-                wwwAuthenticateParameters.Authority = value.Replace("/v2.0", string.Empty).Replace("/oauth2/authorize", string.Empty);
+                wwwAuthenticateParameters.Authority = NormalizeAuthorizationUri(value);
             }
 
             if (string.IsNullOrEmpty(wwwAuthenticateParameters.Authority))
             {
                 if (values.TryGetValue("authorization", out value))
                 {
-                    wwwAuthenticateParameters.Authority = value.Replace("/v2.0", string.Empty).Replace("/oauth2/authorize", string.Empty);
+                    wwwAuthenticateParameters.Authority = NormalizeAuthorizationUri(value);
                 }
             }
 
@@ -455,6 +463,33 @@ namespace Microsoft.Identity.Client
             }
 
             return wwwAuthenticateParameters;
+        }
+
+        private static string NormalizeAuthorizationUri(string value)
+        {
+            if (!Uri.TryCreate(value, UriKind.Absolute, out Uri uri))
+            {
+                return value;
+            }
+
+            // Match the path, but edit the original text to preserve escaping and explicit ports.
+            int pathEnd = value.IndexOfAny(new[] { '?', '#' });
+            if (pathEnd < 0)
+            {
+                pathEnd = value.Length;
+            }
+
+            foreach (string suffix in s_authorizationPathSuffixes)
+            {
+                int start = pathEnd - suffix.Length;
+                if (start >= 0 && uri.AbsolutePath.EndsWith(suffix, StringComparison.Ordinal) &&
+                    string.CompareOrdinal(value, start, suffix, 0, suffix.Length) == 0)
+                {
+                    return value.Remove(start, suffix.Length);
+                }
+            }
+
+            return value;
         }
 
         /// <summary>
