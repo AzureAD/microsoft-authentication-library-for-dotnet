@@ -27,6 +27,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.Identity.Test.Integration.HeadlessTests
 {
     [TestClass]
+    [Ignore("Temporarily disabled: MSAL-APP-AzureADMultipleOrgsRegional is homed in the deprecated MSIDLAB4 tenant and no longer has the current LabAuth certificate. Re-enable after the app is migrated to ID4SLAB1/ID4SLAB2.")]
     public class RegionalAuthIntegrationTests
     {
         // TODO: TENANT MIGRATION - These tests currently use original tenant configuration
