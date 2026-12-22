@@ -14,6 +14,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using Microsoft.Azure.Security.KeyGuardAttestation;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Core;
@@ -2237,93 +2238,33 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
             }
         }
 
-        // ---- Fix 2: native MAA logs are bridged into the MSAL ILoggerAdapter ----
-
         [TestMethod]
-        public void AttestationLogger_MapLevel_MapsNativeLevelsToMsalLevels()
+        public async Task AttestationClient_PreCanceled_DoesNotStartAttestation()
         {
-            // Assert
-            Assert.AreEqual(LogLevel.Error, AttestationLogger.MapLevel(AttestationClientLib.LogLevel.Error));
-            Assert.AreEqual(LogLevel.Warning, AttestationLogger.MapLevel(AttestationClientLib.LogLevel.Warn));
-            Assert.AreEqual(LogLevel.Info, AttestationLogger.MapLevel(AttestationClientLib.LogLevel.Info));
-            Assert.AreEqual(LogLevel.Verbose, AttestationLogger.MapLevel(AttestationClientLib.LogLevel.Debug));
-            Assert.AreEqual(LogLevel.Verbose, AttestationLogger.MapLevel((AttestationClientLib.LogLevel)999));
+            var token = new CancellationToken(canceled: true);
+            var ex = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                AttestationClient.AttestAsync("https://example.invalid", null, null, null, token))
+                .ConfigureAwait(false);
+            Assert.AreEqual(token, ex.CancellationToken);
         }
 
         [TestMethod]
-        public void AttestationLogger_FormatNativeLog_ContainsTagFuncLineAndMessage()
-        {
-            // Act
-            string formatted = AttestationLogger.FormatNativeLog(
-                "AttestationClientLib", AttestationClientLib.LogLevel.Error, "AttestKeyGuardImportKey", 614, "PolicyEvaluationError");
-
-            // Assert
-            StringAssert.Contains(formatted, "AttestationClientLib");
-            StringAssert.Contains(formatted, "AttestKeyGuardImportKey");
-            StringAssert.Contains(formatted, "614");
-            StringAssert.Contains(formatted, "PolicyEvaluationError");
-        }
-
-        [TestMethod]
-        public void AttestationLogger_FormatNativeLog_NullInputs_DoesNotThrow()
-        {
-            // Act
-            string formatted = AttestationLogger.FormatNativeLog(null, AttestationClientLib.LogLevel.Info, null, 0, null);
-
-            // Assert
-            Assert.IsNotNull(formatted);
-        }
-
-        [TestMethod]
-        public void AttestationLogger_CreateLoggerBridge_RoutesEachNativeLevelToMappedMsalLevel()
+        [DataRow(AttestationLogLevel.Error, LogLevel.Error)]
+        [DataRow(AttestationLogLevel.Warning, LogLevel.Warning)]
+        [DataRow(AttestationLogLevel.Information, LogLevel.Info)]
+        [DataRow(AttestationLogLevel.Debug, LogLevel.Verbose)]
+        [DataRow((AttestationLogLevel)999, LogLevel.Verbose)]
+        public void AttestationLogger_MapsSeverityWithoutForwardingSdkPayload(AttestationLogLevel level, LogLevel expected)
         {
             // Arrange
             var logger = Substitute.For<ILoggerAdapter>();
             logger.IsLoggingEnabled(Arg.Any<LogLevel>()).Returns(true);
-            var bridge = AttestationLogger.CreateLoggerBridge(logger);
+            var bridge = AttestationClient.CreateLoggerBridge(logger);
 
             // Act
-            bridge(IntPtr.Zero, "Tag", AttestationClientLib.LogLevel.Error, "Fn", 1, "e-msg");
-            bridge(IntPtr.Zero, "Tag", AttestationClientLib.LogLevel.Warn, "Fn", 2, "w-msg");
-            bridge(IntPtr.Zero, "Tag", AttestationClientLib.LogLevel.Info, "Fn", 3, "i-msg");
-            bridge(IntPtr.Zero, "Tag", AttestationClientLib.LogLevel.Debug, "Fn", 4, "d-msg");
+            bridge(level, "raw-operation", "raw-payload");
 
-            // Assert: Error/Warning/Info are non-PII (scrubbed); Debug->Verbose is routed through the PII slot.
-            logger.Received(1).Log(LogLevel.Error, string.Empty, Arg.Is<string>(s => s.Contains("e-msg")));
-            logger.Received(1).Log(LogLevel.Warning, string.Empty, Arg.Is<string>(s => s.Contains("w-msg")));
-            logger.Received(1).Log(LogLevel.Info, string.Empty, Arg.Is<string>(s => s.Contains("i-msg")));
-            logger.Received(1).Log(LogLevel.Verbose, Arg.Is<string>(s => s.Contains("d-msg")), string.Empty);
-        }
-
-        [TestMethod]
-        public void AttestationLogger_CreateLoggerBridge_VerboseLine_LogsAsPiiNotScrubbed()
-        {
-            // Arrange
-            var logger = Substitute.For<ILoggerAdapter>();
-            logger.IsLoggingEnabled(Arg.Any<LogLevel>()).Returns(true);
-            var bridge = AttestationLogger.CreateLoggerBridge(logger);
-
-            // Act: native Debug maps to Verbose, the most verbose slot that may carry payload fragments.
-            bridge(IntPtr.Zero, "AttestationClientLib", AttestationClientLib.LogLevel.Debug, "Attest", 614, "raw-payload-fragment");
-
-            // Assert: verbose text goes to the PII slot and the scrubbed slot is empty, so it is
-            // redacted unless the caller enables PII logging.
-            logger.Received(1).Log(LogLevel.Verbose, Arg.Is<string>(s => s.Contains("raw-payload-fragment")), string.Empty);
-        }
-
-        [TestMethod]
-        public void AttestationLogger_CreateLoggerBridge_LogsMessageAsScrubbedNotPii()
-        {
-            // Arrange
-            var logger = Substitute.For<ILoggerAdapter>();
-            logger.IsLoggingEnabled(Arg.Any<LogLevel>()).Returns(true);
-            var bridge = AttestationLogger.CreateLoggerBridge(logger);
-
-            // Act
-            bridge(IntPtr.Zero, "AttestationClientLib", AttestationClientLib.LogLevel.Error, "Attest", 614, "PolicyEvaluationError");
-
-            // Assert: diagnostic text goes to the scrubbed slot; the PII slot is empty.
-            logger.Received(1).Log(LogLevel.Error, string.Empty, Arg.Is<string>(s => s.Contains("PolicyEvaluationError")));
+            logger.Received(1).Log(expected, string.Empty, Arg.Is<string>(s => !s.Contains("raw-")));
         }
 
         [TestMethod]
@@ -2332,10 +2273,10 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
             // Arrange
             var logger = Substitute.For<ILoggerAdapter>();
             logger.IsLoggingEnabled(Arg.Any<LogLevel>()).Returns(false);
-            var bridge = AttestationLogger.CreateLoggerBridge(logger);
+            var bridge = AttestationClient.CreateLoggerBridge(logger);
 
             // Act
-            bridge(IntPtr.Zero, "Tag", AttestationClientLib.LogLevel.Error, "Fn", 1, "msg");
+            bridge(AttestationLogLevel.Error, "Fn", "msg");
 
             // Assert
             logger.DidNotReceive().Log(Arg.Any<LogLevel>(), Arg.Any<string>(), Arg.Any<string>());
@@ -2349,21 +2290,20 @@ namespace Microsoft.Identity.Test.Unit.ManagedIdentityTests
             logger.IsLoggingEnabled(Arg.Any<LogLevel>()).Returns(true);
             logger.When(l => l.Log(Arg.Any<LogLevel>(), Arg.Any<string>(), Arg.Any<string>()))
                   .Do(_ => throw new InvalidOperationException("logger blew up"));
-            var bridge = AttestationLogger.CreateLoggerBridge(logger);
+            var bridge = AttestationClient.CreateLoggerBridge(logger);
 
-            // Act + Assert: a logging callback must never throw back into native code.
-            bridge(IntPtr.Zero, "Tag", AttestationClientLib.LogLevel.Error, "Fn", 1, "msg");
+            // Act + Assert: logging must not interrupt the SDK call.
+            bridge(AttestationLogLevel.Error, "Fn", "msg");
         }
 
         [TestMethod]
-        public void AttestationLogger_CreateLoggerBridge_NullLogger_FallsBackWithoutThrowing()
+        public void AttestationLogger_CreateLoggerBridge_NullLogger_DoesNotThrow()
         {
             // Act
-            var bridge = AttestationLogger.CreateLoggerBridge(null);
+            var bridge = AttestationClient.CreateLoggerBridge(null);
 
-            // Assert: returns a usable Trace fallback that does not throw.
             Assert.IsNotNull(bridge);
-            bridge(IntPtr.Zero, "Tag", AttestationClientLib.LogLevel.Info, "Fn", 1, "msg");
+            bridge(AttestationLogLevel.Information, "Fn", "msg");
         }
 
         [TestMethod]

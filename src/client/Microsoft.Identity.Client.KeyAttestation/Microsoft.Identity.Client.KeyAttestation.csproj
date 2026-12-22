@@ -2,13 +2,13 @@
 
   <!-- ─── Target frameworks ─────────────────────────────────────────────── -->
   <PropertyGroup>
-    <TargetFrameworkNetStandard>netstandard2.0</TargetFrameworkNetStandard>
+    <TargetFrameworkNetDesktop472>net472</TargetFrameworkNetDesktop472>
     <TargetFrameworkNet8>net8.0</TargetFrameworkNet8>
     <TargetFrameworkNet10>net10.0</TargetFrameworkNet10>
     <PlatformTarget>AnyCPU</PlatformTarget>
 
     <TargetFrameworks>
-      $(TargetFrameworkNetStandard);$(TargetFrameworkNet8);$(TargetFrameworkNet10)
+      $(TargetFrameworkNetDesktop472);$(TargetFrameworkNet8);$(TargetFrameworkNet10)
     </TargetFrameworks>
 
     <Configurations>Debug;Release</Configurations>
@@ -39,11 +39,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Azure.Security.KeyGuardAttestation" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == '$(TargetFrameworkNetStandard)'">
-    <PackageReference Include="System.Security.Cryptography.Cng" />
+    <PackageReference Include="Microsoft.Azure.Security.KeyGuardAttestation" ExcludeAssets="native;build" />
   </ItemGroup>
 
   <ItemGroup Label="For public api analyzer support">

@@ -231,6 +231,8 @@ var response = await client.GetAsync("https://management.azure.com/subscriptions
 
 For higher security scenarios, MSAL supports **Credential Guard attestation** via the `Microsoft.Identity.Client.KeyAttestation` package. This provides hardware-level proof that the private key lives inside a VBS-protected enclave.
 
+The preview extension targets .NET Framework 4.7.2, .NET 8 and .NET 10 instead of shipping a .NET Standard 2.0 asset. It uses the managed KeyGuard SDK on Windows. Applications no longer need to deploy `AttestationClientLib.dll`. The target frameworks for MSAL core are unchanged.
+
 ### What is MAA?
 
 **MAA (Microsoft Azure Attestation)** is an external Azure service that verifies a KeyGuard RSA key is genuinely protected by [Virtualization-Based Security (VBS)](https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity) on the VM. When called, it returns a **JWT (the MAA token)** that cryptographically proves the key is hardware-backed.
@@ -242,7 +244,7 @@ Without this, IMDS still issues a certificate — it just can't verify the key i
 ```
 [Normal flow]    Step 4: GetOrCreateKey → KeyGuard RSA key
                           │
-[+ Attestation]           ├─→ AttestationClientLib.dll (native)
+[+ Attestation]           ├─→ KeyGuardClient.AttestKeyAsync()
                           │     Collects TPM logs + VBS evidence
                           │
                           ├─→ POST {csrMetadata.attestationEndpoint}/attest/keyguard
@@ -269,7 +271,7 @@ var result = await app
 
 When attestation is configured:
 - The key type must be `KeyGuard` (hardware-backed, requires VBS/Credential Guard enabled on the VM)
-- `AttestationClientLib.dll` (a native Windows DLL) calls the MAA endpoint from `CsrMetadata.AttestationEndpoint`
+- The managed KeyGuard SDK calls the MAA endpoint from `CsrMetadata.AttestationEndpoint`
 - The MAA JWT is embedded in the `/issuecredential` request body as `attestation_token`
 - The token cache partitions attested vs non-attested tokens (`att=1` vs `att=0`) — they are not interchangeable
 
