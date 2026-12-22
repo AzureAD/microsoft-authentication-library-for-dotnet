@@ -21,5 +21,7 @@ namespace Microsoft.Identity.Client.Internal
         public const int Extension = 5;
 
         public const int MtlsPop = 6;
+
+        public const int IdJag = 7;
     }
 }

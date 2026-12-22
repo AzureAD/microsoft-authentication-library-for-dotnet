@@ -2,11 +2,14 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
@@ -90,8 +93,9 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
 
                 return driver;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
+                RecordException(driver, exception);
                 driver?.Dispose();
                 throw;
             }
@@ -107,7 +111,7 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
             authUriBuilder.AppendOrReplaceQueryParameter("response_mode", "form_post");
             authorizationUri = authUriBuilder.Uri;
             
-            _logger.Info($"[SeleniumWebUI] Authorization URI with form_post: {authorizationUri.AbsoluteUri}");
+            _logger.Info("[SeleniumWebUI] Starting browser authorization with form_post.");
             
             using (var driver = InitDriverAndGoToUrl(authorizationUri.OriginalString))
             {
@@ -134,8 +138,7 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
                             if (!string.IsNullOrEmpty(authResponse.RequestUri.Query) && 
                                 authResponse.RequestUri.Query != "?")
                             {
-                                _logger.Error($"[SeleniumWebUI] Security violation: Received form_post response with query parameters. " +
-                                             $"Query: {authResponse.RequestUri.Query}");
+                                _logger.Error("[SeleniumWebUI] Security violation: Received form_post response with query parameters.");
                                 throw new InvalidOperationException(
                                     "Data should only be in POST body.");
                             }
@@ -191,7 +194,7 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
 
                 if (seleniumAutomationTask.IsFaulted)
                 {
-                    Trace.WriteLine("The selenium automation failed: " + seleniumAutomationTask.Exception.Message);
+                    Trace.WriteLine("The selenium automation failed.");
                     RecordException(driver, seleniumAutomationTask.Exception);
                     throw seleniumAutomationTask.Exception;
                 }
@@ -235,27 +238,61 @@ namespace Microsoft.Identity.Test.Integration.Infrastructure
 
                 }
 
-                throw new InvalidOperationException(
+                var exception = new InvalidOperationException(
                     $"Unknown exception: selenium status: {seleniumAutomationTask.Status} TCP listener status: {listenForAuthCodeTask.Status}. " +
-                    $"Possible cause - the redirect Uri used is not the one configured." +
-                    $" A screen shot will be stored in the test results for you to inspect.");
+                    "Possible cause - the redirect Uri used is not the one configured.");
+                RecordException(driver, exception);
+                throw exception;
             }
         }
 
         private void RecordException(IWebDriver driver, Exception ex)
         {
-            Trace.WriteLine("Error occurred while acquiring auth. Possible cause: the browser never finished auth or the Selenium automation failed. A screenshot may be available");
-            Trace.WriteLine($"Exception: {ex.GetType()} with message {ex.ToString()}");
-            if (ex is AggregateException aggEx)
+            _testContext.WriteLine(GetExceptionDiagnostics(ex));
+            if (driver is not null)
             {
-                foreach (var e in aggEx.Flatten().InnerExceptions)
+                try
                 {
-                    Trace.WriteLine($"Aggregate exception detail: {e.ToString()}");
+                    if (Uri.TryCreate(driver.Url, UriKind.Absolute, out var location))
+                    {
+                        _testContext.WriteLine($"Browser location: {location.Scheme}://{location.Host}:{location.Port}; path and query omitted.");
+                    }
+                }
+                catch (WebDriverException)
+                {
+                    _testContext.WriteLine("Browser location unavailable.");
                 }
             }
-            Trace.WriteLine("Page source:");
-            Trace.WriteLine(driver?.PageSource);
-            driver.SaveScreenshot(_testContext);
+        }
+
+        internal static string GetExceptionDiagnostics(Exception exception)
+        {
+            var pending = new List<Exception> { exception };
+            var diagnostics = new List<string>();
+            for (int index = 0; index < pending.Count && index < 8; index++)
+            {
+                var failure = pending[index];
+                string codes = string.Join(",", Regex.Matches(failure.Message, @"\bAADSTS[0-9]+\b")
+                    .Cast<Match>().Select(match => match.Value).Distinct(StringComparer.Ordinal).Take(8));
+                diagnostics.Add($"{failure.GetType().Name}; service codes: {(codes.Length == 0 ? "unavailable" : codes)}.");
+                foreach (var frame in new StackTrace(failure, false).GetFrames()?.Take(5) ?? Enumerable.Empty<StackFrame>())
+                {
+                    var method = frame.GetMethod();
+                    if (method is not null)
+                    {
+                        diagnostics.Add($"at {method.DeclaringType?.FullName}.{method.Name}");
+                    }
+                }
+                if (failure is AggregateException aggregate)
+                {
+                    pending.AddRange(aggregate.InnerExceptions);
+                }
+                else if (failure.InnerException is not null)
+                {
+                    pending.Add(failure.InnerException);
+                }
+            }
+            return string.Join(Environment.NewLine, diagnostics);
         }
 
         private static MessageAndHttpCode GetMessageToShowInBroswerAfterAuth(Uri uri)

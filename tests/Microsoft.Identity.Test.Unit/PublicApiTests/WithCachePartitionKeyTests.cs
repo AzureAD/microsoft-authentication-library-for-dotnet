@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -139,6 +140,82 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             Assert.IsTrue(commonParameters.PartitionRefreshToken,
                 "PartitionRefreshToken must stay true once set, even if a later call omits it");
             Assert.HasCount(2, commonParameters.CacheKeyComponents);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task WithCachePartitionKey_OnlySelectedKeysPartitionRefreshTokensAsync(bool reverseOrder)
+        {
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            byte[] serializedCache = null;
+            var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithAuthority(TestConstants.AuthorityHomeTenant)
+                .WithClientSecret(TestConstants.ClientSecret)
+                .WithHttpManager(httpManager)
+                .WithInstanceDiscovery(false)
+                .BuildConcrete();
+            app.UserTokenCache.SetAfterAccess(args => serializedCache = args.TokenCache.SerializeMsalV3());
+            httpManager.AddSuccessTokenResponseMockHandlerForPost(authority: TestConstants.AuthorityHomeTenant);
+            var request = app.AcquireTokenByAuthorizationCode(TestConstants.s_scope, TestConstants.DefaultAuthorizationCode);
+            if (reverseOrder)
+            {
+                request.WithCachePartitionKey("other", "B")
+                    .WithCachePartitionKey("session", "A", partitionRefreshToken: true);
+            }
+            else
+            {
+                request.WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                    .WithCachePartitionKey("other", "B");
+            }
+
+            // Act
+            var session = await request.ExecuteAsync().ConfigureAwait(false);
+
+            // Assert
+            var accessToken = app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Single();
+            CollectionAssert.AreEquivalent(new[] { "session", "other" }, accessToken.AdditionalCacheKeyComponents.Keys.ToArray());
+            var refreshToken = app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+            CollectionAssert.AreEquivalent(new[] { "session" }, refreshToken.AdditionalCacheKeyComponents.Keys.ToArray());
+            Assert.AreEqual("A", refreshToken.AdditionalCacheKeyComponents["session"]);
+
+            var restarted = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithAuthority(TestConstants.AuthorityHomeTenant)
+                .WithClientSecret(TestConstants.ClientSecret)
+                .WithHttpManager(httpManager)
+                .WithInstanceDiscovery(false)
+                .BuildConcrete();
+            restarted.UserTokenCache.SetBeforeAccess(args => args.TokenCache.DeserializeMsalV3(serializedCache, shouldClearExistingCache: true));
+            restarted.UserTokenCache.SetAfterAccess(args => serializedCache = args.TokenCache.SerializeMsalV3());
+            var handler = httpManager.AddSuccessTokenResponseMockHandlerForPost(authority: TestConstants.AuthorityHomeTenant);
+            handler.ExpectedPostData = new Dictionary<string, string>
+            {
+                [OAuth2Parameter.GrantType] = OAuth2GrantType.RefreshToken,
+                [OAuth2Parameter.RefreshToken] = refreshToken.Secret
+            };
+
+            var refreshed = await restarted.AcquireTokenSilent(TestConstants.s_scope, session.Account)
+                .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                .WithCachePartitionKey("other", "C")
+                .ExecuteAsync().ConfigureAwait(false);
+
+            Assert.AreEqual(TokenSource.IdentityProvider, refreshed.AuthenticationResultMetadata.TokenSource);
+            Assert.IsNotNull(handler.ActualRequestMessage);
+            Assert.HasCount(2, restarted.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
+            CollectionAssert.AreEquivalent(new[] { "session" }, restarted.UserTokenCacheInternal.Accessor
+                .GetAllRefreshTokens().Single().AdditionalCacheKeyComponents.Keys.ToArray());
+
+            var cached = await restarted.AcquireTokenSilent(TestConstants.s_scope, session.Account)
+                .WithCachePartitionKey("other", "C")
+                .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
+                .ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+
+            await Assert.ThrowsAsync<MsalUiRequiredException>(() => restarted.AcquireTokenSilent(TestConstants.s_scope, session.Account)
+                .WithCachePartitionKey("session", "different-session", partitionRefreshToken: true)
+                .WithCachePartitionKey("other", "C")
+                .ExecuteAsync()).ConfigureAwait(false);
         }
 
         private static AcquireTokenCommonParameters GetCommonParameters(object builder)

@@ -38,6 +38,7 @@ namespace Microsoft.Identity.Client.Internal
         public const string BearerTokenType = "bearer";
         public const string PoPTokenType = "pop";
         public const string MtlsPoPTokenType = "mtls_pop";
+        public const string IdJagTokenType = "urn:ietf:params:oauth:token-type:id-jag";
         public const string PoPAuthHeaderPrefix = "PoP";
         public const string MtlsPoPAuthHeaderPrefix = "mtls_pop";
         public const string RequestConfirmation = "req_cnf";
@@ -63,6 +64,10 @@ namespace Microsoft.Identity.Client.Internal
 
         public const int CallerSdkIdMaxLength = 10;
         public const int CallerSdkVersionMaxLength = 20;
+
+        public const string IdJagCacheKeyPrefix = "msal.id_jag.";
+        public const string IdJagAudienceCacheKey = IdJagCacheKeyPrefix + "audience";
+        public const string IdJagResourceCacheKey = IdJagCacheKeyPrefix + "resource";
 
         public static string FormatEnterpriseRegistrationOnPremiseUri(string domain)
         {

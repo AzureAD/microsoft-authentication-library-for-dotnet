@@ -36,6 +36,14 @@ namespace Microsoft.Identity.Test.Common
         /// Used for recording HTTP requests and responses in test scenarios.
         /// </summary>
         public HttpSnifferClientFactory()
+            : this(logHttpTraffic: true)
+        {
+        }
+
+        /// <summary>
+        /// Records traffic while allowing tests to disable raw HTTP tracing.
+        /// </summary>
+        public HttpSnifferClientFactory(bool logHttpTraffic)
         {
             RequestsAndResponses = new List<(HttpRequestMessage, HttpResponseMessage)>();
 
@@ -52,7 +60,7 @@ namespace Microsoft.Identity.Test.Common
                 RequestsAndResponses.Add((req, res));
             
                 // Only print when MSAL_TEST_LOGGING is set
-                if (Environment.GetEnvironmentVariable("MSAL_TEST_LOGGING") != null)
+                if (logHttpTraffic && Environment.GetEnvironmentVariable("MSAL_TEST_LOGGING") != null)
                 {
                     Trace.WriteLine($"[MSAL][HTTP Request]: {req}");
                     Trace.WriteLine($"[MSAL][HTTP Response]: {res}");

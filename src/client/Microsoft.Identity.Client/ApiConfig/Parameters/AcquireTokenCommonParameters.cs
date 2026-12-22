@@ -48,6 +48,8 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
         public string FmiPathSuffix { get; internal set; }
         public string ClientAssertionFmiPath { get; internal set; }
         public bool IsMtlsPopRequested { get; set; }
+        public string IdJagAudience { get; set; }
+        public string IdJagResource { get; set; }
 
         /// <summary>
         /// When true, MSAL uses the full IMDSv2 attested flow (mTLS connection to ESTS via a
