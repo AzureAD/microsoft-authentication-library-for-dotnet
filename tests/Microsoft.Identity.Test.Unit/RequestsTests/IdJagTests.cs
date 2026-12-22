@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
@@ -876,6 +878,88 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
             {
                 CultureInfo.CurrentCulture = originalCulture;
             }
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task PreviewCaseSuffixRestoresWithoutDuplicateTokensAsync(bool clearExisting)
+        {
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            AddTokenResponse(httpManager, CreateResponse("ordinary-at", "ordinary-rt"),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" }, idJag: false);
+            var ordinary = await app.AcquireTokenByAuthorizationCode(s_scopes, "ordinary-code").ExecuteAsync().ConfigureAwait(false);
+            AddTokenResponse(httpManager, CreateResponse("id-jag", "grant-rt"),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" }, resource: Resource);
+            var grant = await app.AcquireTokenByAuthorizationCode(s_scopes, "grant-code")
+                .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+            var cachedGrant = app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Single(item => item.Secret == "id-jag");
+            string currentKey = cachedGrant.CacheKey;
+            string descriptor = cachedGrant.CredentialType.ToLowerInvariant();
+            string previewKey = currentKey.Replace("-" + descriptor + "-", "-" + descriptor + "-cs-");
+            Assert.AreNotEqual(currentKey, previewKey);
+            var serializer = (ITokenCacheSerializer)app.UserTokenCache;
+            var document = JsonNode.Parse(serializer.SerializeMsalV3()).AsObject();
+            var accessTokens = document["AccessToken"].AsObject();
+            var entry = accessTokens[currentKey];
+            accessTokens.Remove(currentKey);
+            accessTokens[previewKey] = entry;
+
+            // Act
+            serializer.DeserializeMsalV3(Encoding.UTF8.GetBytes(document.ToJsonString()), shouldClearExistingCache: clearExisting);
+
+            // Assert
+            Assert.HasCount(2, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens());
+            CollectionAssert.AreEquivalent(new[] { "ordinary-at", "id-jag" },
+                app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Select(item => item.Secret).ToArray());
+            Assert.DoesNotContain(previewKey, app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Select(item => item.CacheKey));
+            var cached = await app.AcquireTokenSilent(s_scopes, grant.Account)
+                .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(grant.AccessToken, cached.AccessToken);
+            var ordinaryCached = await app.AcquireTokenSilent(s_scopes, ordinary.Account).ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, ordinaryCached.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(ordinary.AccessToken, ordinaryCached.AccessToken);
+        }
+
+        [TestMethod]
+        public async Task ExpiredGrantUsesRefreshTokenWithoutEvictingOrdinaryTokenAsync()
+        {
+            // Arrange
+            using var httpManager = new MockHttpManager();
+            var app = BuildApp(httpManager);
+            byte[] serializedCache = null;
+            AttachSerializedCache(app, () => serializedCache, data => serializedCache = data);
+            AddTokenResponse(httpManager, CreateResponse("initial-grant", "initial-rt"),
+                new Dictionary<string, string> { ["grant_type"] = "authorization_code" }, resource: Resource);
+            var grant = await app.AcquireTokenByAuthorizationCode(s_scopes, "code")
+                .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+            AddTokenResponse(httpManager, CreateResponse("ordinary-at", "ordinary-rt"),
+                new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = "initial-rt" }, idJag: false);
+            var ordinary = await app.AcquireTokenSilent(s_scopes, grant.Account).ExecuteAsync().ConfigureAwait(false);
+            var cachedGrant = app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Single(item => item.Secret == "initial-grant");
+            TokenCacheHelper.ExpireAccessToken(app.UserTokenCacheInternal, cachedGrant);
+            var expired = app.UserTokenCacheInternal.Accessor.GetAllAccessTokens().Single(item => item.Secret == "initial-grant");
+            Assert.AreEqual(cachedGrant.CacheKey, expired.CacheKey);
+            Assert.IsTrue(expired.ExpiresOn <= DateTimeOffset.UtcNow);
+            serializedCache = ((ITokenCacheSerializer)app.UserTokenCache).SerializeMsalV3();
+            AddTokenResponse(httpManager, CreateResponse("refreshed-grant", "rotated-rt"),
+                new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = "ordinary-rt" }, resource: Resource);
+
+            // Act
+            var refreshed = await app.AcquireTokenSilent(s_scopes, grant.Account)
+                .WithIdJag(Audience, Resource).ExecuteAsync().ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(TokenSource.IdentityProvider, refreshed.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual("refreshed-grant", refreshed.AccessToken);
+            CollectionAssert.AreEquivalent(new[] { "ordinary-at", "refreshed-grant" }, ReadCacheSecrets(serializedCache, "AccessToken"));
+            CollectionAssert.AreEquivalent(new[] { "rotated-rt" }, ReadCacheSecrets(serializedCache, "RefreshToken"));
+            var ordinaryCached = await app.AcquireTokenSilent(ordinary.Scopes, ordinary.Account).ExecuteAsync().ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.Cache, ordinaryCached.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(ordinary.AccessToken, ordinaryCached.AccessToken);
         }
 
         [TestMethod]

@@ -11,6 +11,7 @@ using Microsoft.Identity.Client.Internal.Logger;
 using Microsoft.Identity.Client.UI;
 using Microsoft.Identity.Test.Common;
 using Microsoft.Identity.Test.Common.Core.Helpers;
+using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.Identity.Test.Integration.Infrastructure;
 using Microsoft.Identity.Test.LabInfrastructure;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -89,7 +90,9 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 .WithExtraQueryParameters(s_routingParameters)
                 .WithExperimentalFeatures()
                 .Build();
-            var authorization = await GetAuthorizationCodeAsync(app, redirectUri, s_signInScopes, Prompt.Consent).ConfigureAwait(false);
+            app.UserTokenCache.SetBeforeAccess(BeforeCacheAccess);
+            app.UserTokenCache.SetAfterAccess(AfterCacheAccess);
+            var authorization = await GetAuthorizationCodeAsync(app, redirectUri, s_signInScopes, Prompt.SelectAccount).ConfigureAwait(false);
             _httpFactory.RequestsAndResponses.Clear();
             HttpSnifferClientFactory.LastHttpContentData = null;
 
@@ -103,45 +106,35 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             AssertGrant(grant);
             Assert.AreEqual(TokenSource.IdentityProvider, grant.AuthenticationResultMetadata.TokenSource);
             AssertTokenRequest("authorization_code");
-        });
+            Assert.IsNotNull(grant.Account);
+            _httpFactory.RequestsAndResponses.Clear();
+            HttpSnifferClientFactory.LastHttpContentData = null;
 
-        [TestMethod]
-        [TestCategory(TestCategories.Selenium)]
-        [TestCategory("IdJagAutomated")]
-        [Timeout(180000, CooperativeCancellation = true)]
-        public Task AutomatedRefreshTokenGrantPreservesCacheIsolationAsync() => RunTokenScenarioAsync(async () =>
-        {
-            // Arrange
-            await LoadUserAndCertificateAsync().ConfigureAwait(false);
-            string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/web";
-            var app = ConfidentialClientApplicationBuilder.Create(ClientId)
-                .WithAuthority(Authority)
-                .WithCertificate(_certificate)
-                .WithRedirectUri(redirectUri)
-                .WithHttpClientFactory(_httpFactory)
-                .WithExtraQueryParameters(s_routingParameters)
-                .WithExperimentalFeatures()
-                .Build();
-            app.UserTokenCache.SetBeforeAccess(BeforeCacheAccess);
-            app.UserTokenCache.SetAfterAccess(AfterCacheAccess);
             string[] ordinaryScopes = { "https://graph.microsoft.com/openid" };
-            var authorization = await GetAuthorizationCodeAsync(app, redirectUri, ordinaryScopes, Prompt.Consent).ConfigureAwait(false);
-            var session = await app.AcquireTokenByAuthorizationCode(ordinaryScopes, authorization.Code)
-                .WithPkceCodeVerifier(authorization.Verifier)
+            var session = await app.AcquireTokenSilent(ordinaryScopes, grant.Account)
                 .ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
+            Assert.AreEqual(TokenSource.IdentityProvider, session.AuthenticationResultMetadata.TokenSource);
+            AssertTokenRequest("refresh_token", idJag: false);
+
+            var cache = ((ConfidentialClientApplication)app).UserTokenCacheInternal;
+            var cachedGrant = cache.Accessor.GetAllAccessTokens()
+                .Single(item => string.Equals(item.Secret, grant.AccessToken, StringComparison.Ordinal));
+            TokenCacheHelper.ExpireAccessToken(cache, cachedGrant);
+            var expiredGrant = cache.Accessor.GetAllAccessTokens()
+                .Single(item => string.Equals(item.Secret, grant.AccessToken, StringComparison.Ordinal));
+            Assert.AreEqual(cachedGrant.CacheKey, expiredGrant.CacheKey);
+            Assert.IsTrue(expiredGrant.ExpiresOn <= DateTimeOffset.UtcNow);
+            _serializedCache = ((ITokenCacheSerializer)app.UserTokenCache).SerializeMsalV3();
             Assert.IsNotNull(_serializedCache);
             _httpFactory.RequestsAndResponses.Clear();
             HttpSnifferClientFactory.LastHttpContentData = null;
 
-            // Act
-            var grant = await app.AcquireTokenSilent(s_scopes, session.Account)
+            var refreshedGrant = await app.AcquireTokenSilent(s_scopes, grant.Account)
                 .WithIdJag(Audience, Resource)
-                .WithForceRefresh(true)
                 .ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
 
-            // Assert
-            AssertGrant(grant);
-            Assert.AreEqual(TokenSource.IdentityProvider, grant.AuthenticationResultMetadata.TokenSource);
+            AssertGrant(refreshedGrant);
+            Assert.AreEqual(TokenSource.IdentityProvider, refreshedGrant.AuthenticationResultMetadata.TokenSource);
             Assert.IsNotNull(await app.GetAccountAsync(session.Account.HomeAccountId.Identifier).ConfigureAwait(false));
             AssertTokenRequest("refresh_token");
             var ordinary = await app.AcquireTokenSilent(session.Scopes, session.Account)
@@ -151,19 +144,17 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
         });
 
         [TestMethod]
-        [TestCategory(TestCategories.Selenium)]
         [TestCategory("IdJagAutomated")]
+        [TestCategory("IdJagHeadless")]
         [Timeout(180000, CooperativeCancellation = true)]
         public Task AutomatedOnBehalfOfIssuesIdJagWithValidatedAssertionAsync() => RunTokenScenarioAsync(async () =>
         {
             // Arrange
             await LoadUserAndCertificateAsync().ConfigureAwait(false);
             var upstreamConfiguration = await LabResponseHelper.GetAppConfigAsync(KeyVaultSecrets.AppS2S).ConfigureAwait(false);
-            string redirectUri = SeleniumWebUI.FindFreeLocalhostRedirectUri() + "/";
             var upstream = ConfidentialClientApplicationBuilder.Create(upstreamConfiguration.AppId)
                 .WithAuthority(Authority)
                 .WithCertificate(_certificate)
-                .WithRedirectUri(redirectUri)
                 .WithHttpClientFactory(_httpFactory)
                 .WithExtraQueryParameters(s_routingParameters)
                 .Build();
@@ -175,9 +166,8 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
                 .WithExperimentalFeatures()
                 .Build();
             string[] upstreamScopes = { $"api://{ClientId}/access_as_user" };
-            var authorization = await GetAuthorizationCodeAsync(upstream, redirectUri, upstreamScopes, Prompt.SelectAccount).ConfigureAwait(false);
-            var upstreamToken = await upstream.AcquireTokenByAuthorizationCode(upstreamScopes, authorization.Code)
-                .WithPkceCodeVerifier(authorization.Verifier)
+            var upstreamToken = await ((IByUsernameAndPassword)upstream)
+                .AcquireTokenByUsernamePassword(upstreamScopes, _user.Upn, _user.GetOrFetchPassword())
                 .ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
             await ValidateIncomingAssertionAsync(upstreamToken.AccessToken, upstreamConfiguration.AppId).ConfigureAwait(false);
             _httpFactory.RequestsAndResponses.Clear();
@@ -326,7 +316,7 @@ namespace Microsoft.Identity.Test.Integration.SeleniumTests
             request.WithExtraQueryParameters(new Dictionary<string, (string, bool)> { ["state"] = (state, false), ["dc"] = s_routingParameters["dc"] });
             var authorizationUri = await request.ExecuteAsync(TestContext.CancellationToken).ConfigureAwait(false);
             var browser = new SeleniumWebUI(driver => driver.PerformLogin(_user, prompt, false, false),
-                TestContext, new NullLogger(), captureFailureDetails: false);
+                TestContext, new NullLogger());
             Uri response;
             try
             {

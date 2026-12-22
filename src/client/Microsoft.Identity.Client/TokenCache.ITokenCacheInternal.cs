@@ -271,16 +271,13 @@ namespace Microsoft.Identity.Client
                         instanceDiscoveryMetadata.PreferredCache,
                         response.FamilyId);
 
-                    if (!requestParams.IsIdJagRequest)
-                    {
-                        SaveToLegacyAdalCache(
-                            requestParams,
-                            response,
-                            msalRefreshTokenCacheItem,
-                            msalIdTokenCacheItem,
-                            tenantId,
-                            instanceDiscoveryMetadata);
-                    }
+                    SaveToLegacyAdalCache(
+                        requestParams,
+                        response,
+                        msalRefreshTokenCacheItem,
+                        msalIdTokenCacheItem,
+                        tenantId,
+                        instanceDiscoveryMetadata);
                 }
                 finally
                 {
@@ -401,7 +398,8 @@ namespace Microsoft.Identity.Client
             string tenantId,
             InstanceDiscoveryMetadataEntry instanceDiscoveryMetadata)
         {
-            if (msalRefreshTokenCacheItem?.RawClientInfo != null &&
+            if (!requestParams.IsIdJagRequest &&
+                msalRefreshTokenCacheItem?.RawClientInfo != null &&
                 msalIdTokenCacheItem?.IdToken?.GetUniqueId() != null &&
                 IsLegacyAdalCacheEnabled(requestParams))
             {
