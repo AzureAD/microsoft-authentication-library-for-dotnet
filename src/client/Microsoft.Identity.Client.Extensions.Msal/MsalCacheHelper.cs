@@ -177,6 +177,13 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             {
                 _cacheWatcher.Changed += OnCacheFileChangedAsync;
                 _cacheWatcher.Deleted += OnCacheFileChangedAsync;
+
+                // Unix plaintext writes can appear as a rename or creation instead of an in-place change.
+                if (CacheStore.CacheAccessor is FileAccessor && !SharedUtilities.IsWindowsPlatform())
+                {
+                    _cacheWatcher.Renamed += OnCacheFileChangedAsync;
+                    _cacheWatcher.Created += OnCacheFileChangedAsync;
+                }
             }
         }
 
