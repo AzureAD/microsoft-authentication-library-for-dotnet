@@ -19,27 +19,14 @@ namespace Microsoft.Identity.Client.Extensions.Msal.Accessors
     {
         #region Unix specific
 
-        /// <summary>
-        /// Calls open(2) with caller-supplied flags and mode. Used instead of creat(2) so that
-        /// O_NOFOLLOW can be included to atomically reject symlinks at the kernel level.
-        /// See https://man7.org/linux/man-pages/man2/open.2.html
-        /// </summary>
-        [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-        private static extern int PosixOpen([MarshalAs(UnmanagedType.LPStr)] string pathname, int flags, int mode);
+        [DllImport("libc", EntryPoint = "mkstemp", SetLastError = true)]
+        private static extern int PosixMkstemp([In, Out] byte[] template);
 
-        [DllImport("libc", EntryPoint = "chmod", SetLastError = true)]
-        private static extern int PosixChmod([MarshalAs(UnmanagedType.LPStr)] string pathname, int mode);
+        [DllImport("libc", EntryPoint = "fchmod", SetLastError = true)]
+        private static extern int PosixFchmod(SafeFileHandle handle, int mode);
 
-        // open(2) flags — values differ between Linux and macOS.
-        // Linux:  O_WRONLY=0x1, O_CREAT=0x40,  O_TRUNC=0x200,  O_NOFOLLOW=0x20000
-        // macOS:  O_WRONLY=0x1, O_CREAT=0x200, O_TRUNC=0x400,  O_NOFOLLOW=0x100
-        private static readonly int s_openFlags = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
-            ? 0x1 | 0x200 | 0x400 | 0x100   // macOS
-            : 0x1 | 0x40  | 0x200 | 0x20000; // Linux
-
-        // ELOOP errno — kernel returns this when O_NOFOLLOW encounters a symlink.
-        // Linux: 40  macOS: 62
-        private static readonly int s_eloop = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? 62 : 40;
+        [DllImport("libc", EntryPoint = "rename", SetLastError = true)]
+        private static extern int PosixRename(string source, string destination);
 
         #endregion
 
@@ -69,50 +56,44 @@ namespace Microsoft.Identity.Client.Extensions.Msal.Accessors
         }
 
         /// <summary>
-        /// Based on https://stackoverflow.com/questions/45132081/file-permissions-on-linux-unix-with-net-core and on 
-        /// https://github.com/NuGet/NuGet.Client/commit/d62db666c710bf95121fe8f5c6a6cbe01985456f
+        /// Publish a fresh file so neither the previous permissions nor open handles carry over.
+        /// The caller rejects symbolic links. A link that appears later is replaced by rename(2),
+        /// never followed.
         /// </summary>
-        /// <remarks>
-        /// <paramref name="path"/> must not be a symbolic link. Two layers enforce this:
-        /// <list type="number">
-        ///   <item>The caller (<see cref="FileIOWithRetries.CreateAndWriteToFile"/> with
-        ///   <c>setChmod600: true</c>) runs a pre-check via <c>lstat(2)</c> before entering the
-        ///   retry loop, throwing <see cref="InvalidOperationException"/> with a clear message for
-        ///   the non-adversarial case.</item>
-        ///   <item><c>open(2)</c> is called with <c>O_NOFOLLOW</c> so the kernel atomically rejects
-        ///   a symlink that appears in the race window between the pre-check and the write,
-        ///   returning <c>ELOOP</c> which is also surfaced as <see cref="InvalidOperationException"/>.</item>
-        /// </list>
-        /// </remarks>
         private static void WriteToNewFileWithOwnerRWPermissionsUnix(string path, byte[] data)
         {
-            int _0600 = Convert.ToInt32("600", 8);
-
-            int fileDescriptor = PosixOpen(path, s_openFlags, _0600);
-
+            path = Path.GetFullPath(path);
+            byte[] template = Encoding.UTF8.GetBytes(Path.Combine(Path.GetDirectoryName(path), ".msal-XXXXXX") + '\0');
+            int fileDescriptor = PosixMkstemp(template);
             if (fileDescriptor == -1)
             {
-                int errno = Marshal.GetLastWin32Error();
-
-                if (errno == s_eloop)
-                {
-                    throw new InvalidOperationException(
-                        $"The cache file path '{path}' is a symbolic link. MSAL cache paths must not be symbolic links.");
-                }
-
-                // For any other error fall back to File.Create which will throw a meaningful exception.
-                using (File.Create(path))
-                {
-                    // File.Create() should have thrown an exception with an appropriate error message
-                }
-                File.Delete(path);
-                throw new InvalidOperationException($"libc open() failed with last error code {errno}, but File.Create did not");
+                throw new IOException($"Cache file creation failed (errno {Marshal.GetLastWin32Error()}).");
             }
 
-            var safeFileHandle = new SafeFileHandle((IntPtr)fileDescriptor, ownsHandle: true);
-            using (var fileStream = new FileStream(safeFileHandle, FileAccess.ReadWrite))
+            string tempPath = Encoding.UTF8.GetString(template, 0, template.Length - 1);
+            try
             {
-                fileStream.Write(data, 0, data.Length);
+                using (var handle = new SafeFileHandle((IntPtr)fileDescriptor, ownsHandle: true))
+                {
+                    // Restore owner access even under a restrictive umask, before writing any bytes.
+                    if (PosixFchmod(handle, Convert.ToInt32("600", 8)) != 0)
+                    {
+                        throw new IOException($"Setting cache file permissions failed (errno {Marshal.GetLastWin32Error()}).");
+                    }
+
+                    using var stream = new FileStream(handle, FileAccess.Write);
+                    stream.Write(data, 0, data.Length);
+                }
+
+                if (PosixRename(tempPath, path) != 0)
+                {
+                    throw new IOException($"Cache file replacement failed (errno {Marshal.GetLastWin32Error()}).");
+                }
+            }
+            catch
+            {
+                File.Delete(tempPath);
+                throw;
             }
         }
 
