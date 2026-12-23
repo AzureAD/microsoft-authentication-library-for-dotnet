@@ -160,6 +160,7 @@ namespace Android.Content
 namespace Java.Lang
 {
     public sealed class IllegalArgumentException : Exception { }
+    public sealed class SecurityException : Exception { }
 }
 
 namespace Java.Sql { }
@@ -184,7 +185,26 @@ namespace Microsoft.Identity.Client.Platforms.Android.Broker
 
 namespace Android.Content.PM
 {
-    public enum PackageInfoFlags { MatchDefaultOnly = 0x10000, MatchAll = 0x20000 }
+    public enum PackageInfoFlags { Signatures = 0x40, MatchDefaultOnly = 0x10000, SigningCertificates = 0x8000000 }
+    public sealed class Signature
+    {
+        private readonly byte[] _bytes;
+        public Signature(byte[] bytes) => _bytes = bytes;
+        public byte[] ToByteArray() => _bytes;
+    }
+
+    public sealed class SigningInfo
+    {
+        public Signature[] Signers { get; set; }
+        public Signature[] GetApkContentsSigners() => Signers;
+    }
+
+    public sealed class PackageInfo
+    {
+        public IList<Signature> Signatures { get; set; }
+        public SigningInfo SigningInfo { get; set; }
+    }
+
     public sealed class ActivityInfo
     {
         public string PackageName { get; set; }
@@ -200,6 +220,18 @@ namespace Android.Content.PM
     }
     public sealed class PackageManager
     {
+        public sealed class NameNotFoundException : Exception { }
+        public Dictionary<string, PackageInfo> Packages { get; } = new Dictionary<string, PackageInfo>(StringComparer.Ordinal);
+        public PackageInfo GetPackageInfo(string package, PackageInfoFlags flags)
+        {
+            if (!Packages.TryGetValue(package, out PackageInfo info))
+            {
+                throw new NameNotFoundException();
+            }
+
+            return flags == PackageInfoFlags.Signatures || flags == PackageInfoFlags.SigningCertificates ? info : null;
+        }
+
         public ResolveInfo DefaultBrowser { get; set; }
         public Content.Intent BrowserProbe { get; private set; }
         public Content.Intent ServiceProbe { get; private set; }

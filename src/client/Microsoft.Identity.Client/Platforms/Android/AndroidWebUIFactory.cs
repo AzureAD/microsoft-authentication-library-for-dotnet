@@ -31,7 +31,7 @@ namespace Microsoft.Identity.Client.Platforms.Android
         }
 
         public bool IsSystemWebViewAvailable =>
-            AuthenticationActivity.GetDefaultBrowserWithCustomTabs(Application.Context.PackageManager) is not null;
+            AuthenticationActivity.GetTrustedCustomTabsBrowser(Application.Context.PackageManager) is not null;
 
         public bool IsUserInteractive => true;
 

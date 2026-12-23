@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -104,36 +105,16 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
         }
 
         [TestMethod]
-        [DataRow("test.browser", "test.browser", true)]
-        [DataRow("test.browser", "test.Browser", false)]
-        [DataRow("test.browser", null, false)]
-        [DataRow(null, "test.browser", false)]
-        [DataRow("android", "android", false)]
-        public void OnlyDefaultBrowserWithMatchingServiceUsesCustomTabs(string defaultPackage, string servicePackage, bool customTabs)
+        [DataRow("test.browser")]
+        [DataRow("com.android.chrome")]
+        public void UnverifiedDefaultUsesSystemBrowser(string package)
         {
             // Arrange
             AuthenticationActivity.PendingRequest = CreateRequest();
             var activity = CreateActivity();
             var manager = activity.PackageManager;
-            if (defaultPackage is not null)
-            {
-                manager.DefaultBrowser = new ResolveInfo
-                {
-                    ActivityInfo = new ActivityInfo { PackageName = defaultPackage }
-                };
-            }
-
-            if (servicePackage is not null)
-            {
-                manager.Services.Add(new ResolveInfo
-                {
-                    ServiceInfo = new ServiceInfo { PackageName = "other.browser" }
-                });
-                manager.Services.Add(new ResolveInfo
-                {
-                    ServiceInfo = new ServiceInfo { PackageName = servicePackage }
-                });
-            }
+            manager.DefaultBrowser = new ResolveInfo { ActivityInfo = new ActivityInfo { PackageName = package } };
+            AddProvider(manager, package, new Signature(new byte[] { 1 }));
 
             // Act
             activity.Create();
@@ -144,20 +125,89 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             Assert.HasCount(1, activity.StartedActivities);
             Intent launch = activity.StartedActivities[0];
             Assert.AreEqual(AuthorizationUri, launch.DataString);
-            Assert.AreEqual(customTabs ? defaultPackage : null, launch.Package);
-            if (customTabs)
+            Assert.IsNull(launch.Package);
+            Assert.AreEqual(Intent.ActionView, launch.Action);
+            Assert.Contains(Intent.CategoryBrowsable, launch.Categories);
+        }
+
+        private const string FirstHash = "e1S2aDbB-90T0kQdnhQ03GLKZ3-2j1_makZLqt7NvQBXb41rWsO8yAhEt9ULHMZgNES758_Pj8CqHuPGNtnjOQ==";
+        private const string SecondHash = "-rhIybZXqFPuN8Ccv90UnQs4B7GR3em2I8zZUoHdGHBbSMibFQOQOEW7pXU5RTUf5rRUhSdg9zUpzwHKj2ncyg==";
+
+        [TestMethod]
+        [DataRow("second", "second")]
+        [DataRow("wrong.signer", "first")]
+        [DataRow("missing", "first")]
+        [DataRow("no.service", "first")]
+        [DataRow("FIRST", "first")]
+        [DataRow(null, "first")]
+        public void SelectsTrustedDefaultOrFirstVerifiedProvider(string defaultPackage, string expected)
+        {
+            // Arrange
+            var manager = new PackageManager();
+            var trusted = new Dictionary<string, string[]>(StringComparer.Ordinal)
             {
-                Assert.AreEqual(Intent.ActionView, manager.BrowserProbe.Action);
-                Assert.Contains(Intent.CategoryBrowsable, manager.BrowserProbe.Categories);
-                Assert.AreEqual("https://", manager.BrowserProbe.DataString);
-                Assert.AreEqual("android.support.customtabs.action.CustomTabsService", manager.ServiceProbe.Action);
-                Assert.AreEqual(defaultPackage, manager.ServiceProbe.Package);
-            }
-            else
+                ["missing"] = new[] { FirstHash },
+                ["wrong.signer"] = new[] { SecondHash },
+                ["first"] = new[] { FirstHash },
+                ["second"] = new[] { SecondHash, FirstHash },
+                ["no.service"] = new[] { FirstHash }
+            };
+            var first = new Signature(new byte[] { 1 });
+            var second = new Signature(new byte[] { 2 });
+            manager.DefaultBrowser = defaultPackage is null ? null :
+                new ResolveInfo { ActivityInfo = new ActivityInfo { PackageName = defaultPackage } };
+            manager.Services.Add(new ResolveInfo());
+            manager.Services.Add(new ResolveInfo { ServiceInfo = new ServiceInfo { PackageName = "missing" } });
+            AddProvider(manager, "FIRST", first);
+            AddProvider(manager, "wrong.signer", first);
+            AddProvider(manager, "first", first);
+            AddProvider(manager, "second", first, second);
+            manager.Packages["no.service"] = manager.Packages["first"];
+
+            // Act
+            string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);
+
+            // Assert
+            Assert.AreEqual(expected, selected);
+            Assert.AreEqual(Intent.ActionView, manager.BrowserProbe.Action);
+            Assert.Contains(Intent.CategoryBrowsable, manager.BrowserProbe.Categories);
+            Assert.AreEqual("https://", manager.BrowserProbe.DataString);
+            Assert.AreEqual("android.support.customtabs.action.CustomTabsService", manager.ServiceProbe.Action);
+            Assert.IsNull(manager.ServiceProbe.Package);
+        }
+
+        [TestMethod]
+        public void RejectsIncompleteOrPartiallyTrustedSignerSets()
+        {
+            // Arrange
+            var manager = new PackageManager();
+            var trusted = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            var first = new Signature(new byte[] { 1 });
+            AddProvider(manager, "empty");
+            AddProvider(manager, "unavailable", null);
+            AddProvider(manager, "missing.signer", first, null);
+            AddProvider(manager, "missing.bytes", new Signature(null));
+            AddProvider(manager, "mixed", first, new Signature(new byte[] { 2 }));
+            foreach (string package in manager.Packages.Keys)
             {
-                Assert.AreEqual(Intent.ActionView, launch.Action);
-                Assert.Contains(Intent.CategoryBrowsable, launch.Categories);
+                trusted[package] = new[] { FirstHash };
             }
+
+            // Act
+            string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);
+
+            // Assert
+            Assert.IsNull(selected);
+        }
+
+        private static void AddProvider(PackageManager manager, string package, params Signature[] signers)
+        {
+            manager.Services.Add(new ResolveInfo { ServiceInfo = new ServiceInfo { PackageName = package } });
+            manager.Packages[package] = new PackageInfo
+            {
+                Signatures = signers,
+                SigningInfo = new SigningInfo { Signers = signers }
+            };
         }
 
         [TestMethod]
