@@ -184,19 +184,37 @@ namespace Microsoft.Identity.Client.Platforms.Android.Broker
 
 namespace Android.Content.PM
 {
-    public enum PackageInfoFlags { MatchAll }
+    public enum PackageInfoFlags { MatchDefaultOnly = 0x10000, MatchAll = 0x20000 }
+    public sealed class ActivityInfo
+    {
+        public string PackageName { get; set; }
+    }
     public sealed class ServiceInfo
     {
         public string PackageName { get; set; }
     }
     public sealed class ResolveInfo
     {
+        public ActivityInfo ActivityInfo { get; set; }
         public ServiceInfo ServiceInfo { get; set; }
     }
     public sealed class PackageManager
     {
+        public ResolveInfo DefaultBrowser { get; set; }
+        public Content.Intent BrowserProbe { get; private set; }
+        public Content.Intent ServiceProbe { get; private set; }
         public List<ResolveInfo> Services { get; } = new List<ResolveInfo>();
-        public IEnumerable<ResolveInfo> QueryIntentServices(Content.Intent intent, PackageInfoFlags flags) => Services;
+        public ResolveInfo ResolveActivity(Content.Intent intent, PackageInfoFlags flags)
+        {
+            BrowserProbe = intent;
+            return flags == PackageInfoFlags.MatchDefaultOnly ? DefaultBrowser : null;
+        }
+
+        public IEnumerable<ResolveInfo> QueryIntentServices(Content.Intent intent, PackageInfoFlags flags)
+        {
+            ServiceProbe = intent;
+            return Services;
+        }
     }
 }
 

@@ -104,18 +104,34 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
         }
 
         [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void InitializedActivityLaunchesExpectedBrowser(bool customTabs)
+        [DataRow("test.browser", "test.browser", true)]
+        [DataRow("test.browser", "test.Browser", false)]
+        [DataRow("test.browser", null, false)]
+        [DataRow(null, "test.browser", false)]
+        [DataRow("android", "android", false)]
+        public void OnlyDefaultBrowserWithMatchingServiceUsesCustomTabs(string defaultPackage, string servicePackage, bool customTabs)
         {
             // Arrange
             AuthenticationActivity.PendingRequest = CreateRequest();
             var activity = CreateActivity();
-            if (customTabs)
+            var manager = activity.PackageManager;
+            if (defaultPackage is not null)
             {
-                activity.PackageManager.Services.Add(new ResolveInfo
+                manager.DefaultBrowser = new ResolveInfo
                 {
-                    ServiceInfo = new ServiceInfo { PackageName = "test.browser" }
+                    ActivityInfo = new ActivityInfo { PackageName = defaultPackage }
+                };
+            }
+
+            if (servicePackage is not null)
+            {
+                manager.Services.Add(new ResolveInfo
+                {
+                    ServiceInfo = new ServiceInfo { PackageName = "other.browser" }
+                });
+                manager.Services.Add(new ResolveInfo
+                {
+                    ServiceInfo = new ServiceInfo { PackageName = servicePackage }
                 });
             }
 
@@ -126,8 +142,22 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             // Assert
             Assert.IsFalse(activity.IsFinishing);
             Assert.HasCount(1, activity.StartedActivities);
-            Assert.AreEqual(AuthorizationUri, activity.StartedActivities[0].DataString);
-            Assert.AreEqual(customTabs ? "test.browser" : null, activity.StartedActivities[0].Package);
+            Intent launch = activity.StartedActivities[0];
+            Assert.AreEqual(AuthorizationUri, launch.DataString);
+            Assert.AreEqual(customTabs ? defaultPackage : null, launch.Package);
+            if (customTabs)
+            {
+                Assert.AreEqual(Intent.ActionView, manager.BrowserProbe.Action);
+                Assert.Contains(Intent.CategoryBrowsable, manager.BrowserProbe.Categories);
+                Assert.AreEqual("https://", manager.BrowserProbe.DataString);
+                Assert.AreEqual("android.support.customtabs.action.CustomTabsService", manager.ServiceProbe.Action);
+                Assert.AreEqual(defaultPackage, manager.ServiceProbe.Package);
+            }
+            else
+            {
+                Assert.AreEqual(Intent.ActionView, launch.Action);
+                Assert.Contains(Intent.CategoryBrowsable, launch.Categories);
+            }
         }
 
         [TestMethod]

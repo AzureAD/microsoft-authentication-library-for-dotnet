@@ -1,7 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Collections.Generic;
+using System;
 using System.Globalization;
 using System.Linq;
 using Android.App;
@@ -33,9 +33,7 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
         public AuthenticationActivity()
         { }
 
-        // this is used to check if anything can open custom tabs.
-        // Must use the classic support. Leaving the reference AndroidX intent
-        private readonly string _customTabsServiceAction =
+        private const string CustomTabsServiceAction =
             "android.support.customtabs.action.CustomTabsService";
 
         private string _requestUrl;
@@ -130,16 +128,16 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
 
             _restarted = true;
 
-            string chromePackageWithCustomTabSupport = GetChromePackageWithCustomTabSupport(ApplicationContext);
+            string browserPackage = GetDefaultBrowserWithCustomTabs(ApplicationContext.PackageManager);
 
-            if (string.IsNullOrEmpty(chromePackageWithCustomTabSupport))
+            if (browserPackage is null)
             {
                 Intent browserIntent = new Intent(Intent.ActionView, Uri.Parse(_requestUrl));
                 browserIntent.AddCategory(Intent.CategoryBrowsable);
 
                 _request.RequestContext.Logger.Warning(
-                    "Browser with custom tabs package not available. " +
-                    "Launching with alternate browser. See https://aka.ms/msal-net-system-browsers for details.");
+                    "No default browser with custom tabs available. " +
+                    "Using system browser resolution. See https://aka.ms/msal-net-system-browsers for details.");
 
                 try
                 {
@@ -158,10 +156,10 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
                     string.Format(
                     CultureInfo.CurrentCulture,
                     "Browser with custom tabs package available. Using {0}. ",
-                    chromePackageWithCustomTabSupport));
+                    browserPackage));
 
                 CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder().Build();
-                customTabsIntent.Intent.SetPackage(chromePackageWithCustomTabSupport);
+                customTabsIntent.Intent.SetPackage(browserPackage);
                 customTabsIntent.LaunchUrl(this, Uri.Parse(_requestUrl));
             }
         }
@@ -210,34 +208,25 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
             return false;
         }
 
-        private string GetChromePackageWithCustomTabSupport(Context context)
+        internal static string GetDefaultBrowserWithCustomTabs(PackageManager packageManager)
         {
-            if (context.PackageManager == null)
+            // Resolve generic browsing, not an app link for the authorization host.
+            var browserIntent = new Intent(Intent.ActionView, Uri.Parse("https://"));
+            browserIntent.AddCategory(Intent.CategoryBrowsable);
+            string package = packageManager?.ResolveActivity(browserIntent, PackageInfoFlags.MatchDefaultOnly)
+                ?.ActivityInfo?.PackageName;
+            // Android can return its resolver activity when the user has no default.
+            if (string.IsNullOrEmpty(package) || string.Equals(package, "android", StringComparison.Ordinal))
             {
                 return null;
             }
 
-            Intent customTabServiceIntent = new Intent(_customTabsServiceAction);
-
-            IEnumerable<ResolveInfo> resolveInfoListWithCustomTabs = context.PackageManager.QueryIntentServices(
-                    customTabServiceIntent, PackageInfoFlags.MatchAll);
-
-            // queryIntentServices could return null or an empty list if no matching service existed.
-            if (resolveInfoListWithCustomTabs == null || !resolveInfoListWithCustomTabs.Any())
-            {
-                return null;
-            }
-
-            foreach (ResolveInfo resolveInfo in resolveInfoListWithCustomTabs)
-            {
-                ServiceInfo serviceInfo = resolveInfo.ServiceInfo;
-                if (serviceInfo != null)
-                {
-                    return serviceInfo.PackageName;
-                }
-            }
-
-            return null;
+            var serviceIntent = new Intent(CustomTabsServiceAction);
+            serviceIntent.SetPackage(package);
+            var services = packageManager.QueryIntentServices(serviceIntent, 0);
+            return services?.Any(service => string.Equals(service?.ServiceInfo?.PackageName, package, StringComparison.Ordinal)) == true
+                ? package
+                : null;
         }
     }
 }
