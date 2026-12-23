@@ -75,7 +75,7 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
             {
                 // Act
                 AssertException.Throws<IOException>(() =>
-                    FileWithPermissions.WriteToNewFileWithOwnerRWPermissions(destination, new byte[] { 1, 2, 3 }));
+                    FileWithPermissions.WriteToNewFileWithOwnerRWPermissions(destination, new byte[] { 1, 2, 3 }, new TraceSourceLogger(_logger)));
 
                 // Assert
                 Assert.IsTrue(Directory.Exists(destination));

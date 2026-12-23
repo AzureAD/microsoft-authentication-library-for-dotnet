@@ -23,6 +23,44 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
     public class UnixPlaintextCacheTests
     {
         [TestMethod]
+        public async Task SaveUnencryptedTokenCache_NotifiesLegacyLinuxWatcherAsync()
+        {
+            // Arrange
+            if (!OperatingSystem.IsLinux())
+            {
+                Assert.Inconclusive("Requires Linux file notifications.");
+            }
+
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var properties = new StorageCreationPropertiesBuilder("cache", directory.FullName)
+                    .WithLinuxUnprotectedFile()
+                    .Build();
+                var helper = await MsalCacheHelper.CreateAsync(properties).ConfigureAwait(false);
+                helper.SaveUnencryptedTokenCache(Encoding.UTF8.GetBytes("initial"));
+                byte[] replacement = Encoding.UTF8.GetBytes("replacement");
+                var observed = new TaskCompletionSource<WatcherChangeTypes>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var watcher = new FileSystemWatcher(directory.FullName, properties.CacheFileName);
+                watcher.Changed += (_, args) => observed.TrySetResult(args.ChangeType);
+                watcher.Deleted += (_, args) => observed.TrySetResult(args.ChangeType);
+                watcher.EnableRaisingEvents = true;
+
+                // Act
+                helper.SaveUnencryptedTokenCache(replacement);
+
+                // Assert
+                var change = await observed.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                Assert.AreEqual(WatcherChangeTypes.Changed, change);
+                CollectionAssert.AreEqual(replacement, helper.LoadUnencryptedTokenCache());
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task SaveUnencryptedTokenCache_RestrictsNewAndExistingFilesAsync(bool linuxOnly)
