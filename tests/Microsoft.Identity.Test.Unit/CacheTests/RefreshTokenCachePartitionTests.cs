@@ -447,11 +447,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        [DataRow(false, false)]
-        [DataRow(false, true)]
-        [DataRow(true, false)]
-        [DataRow(true, true)]
-        public async Task AcquireTokenSilent_ExistingPartition_RoundTripPreservesPartitionAfterRefresh_Async(bool returnRefreshToken, bool partitionRefreshToken)
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task AcquireTokenSilent_ExistingPartition_RoundTripPreservesPartitionAfterRefresh_Async(bool returnRefreshToken)
         {
             using (var httpManager = new MockHttpManager())
             {
@@ -506,7 +504,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 // Act
                 var refreshed = await restarted.AcquireTokenSilent(TestConstants.s_scope, result.Account)
-                    .WithCachePartitionKey("session", "A", partitionRefreshToken: partitionRefreshToken)
+                    .WithCachePartitionKey("session", "A", partitionRefreshToken: true)
                     .WithCachePartitionKey("other", "B")
                     .WithForceRefresh(true)
                     .ExecuteAsync().ConfigureAwait(false);
@@ -765,13 +763,13 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        public async Task AcquireTokenSilent_WithoutRtPartition_FindsPartitionedRT_BackwardCompat_Async()
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task AcquireTokenSilent_WithoutRtPartition_RejectsPartitionedRT_Async(bool useMatchingAccessTokenKey)
         {
             using (var httpManager = new MockHttpManager())
             {
-                // Arrange: a partitioned RT exists in cache, but the silent caller
-                // does not opt into RT partitioning. The RT filter should not engage,
-                // so the partitioned RT is still found (backward compat).
+                // Arrange
                 const string partitionKey = "session_type";
                 const string partitionValue = "transfer";
 
@@ -789,25 +787,22 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                     .ExecuteAsync()
                     .ConfigureAwait(false);
 
-                // Expire all ATs so silent must use the RT
-                TokenCacheHelper.ExpireAllAccessTokens(app.UserTokenCacheInternal);
-
-                // Mock the refresh token grant response
-                var handler = httpManager.AddSuccessTokenResponseMockHandlerForPost(
-                    TestConstants.AuthorityUtidTenant);
-                handler.ExpectedPostData = new Dictionary<string, string>
+                var original = app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single();
+                Assert.AreEqual(partitionValue, original.AdditionalCacheKeyComponents[partitionKey]);
+                var request = app.AcquireTokenSilent(TestConstants.s_scope, result.Account)
+                    .WithForceRefresh(true);
+                if (useMatchingAccessTokenKey)
                 {
-                    { OAuth2Parameter.GrantType, OAuth2GrantType.RefreshToken }
-                };
+                    request.WithCachePartitionKey(partitionKey, partitionValue);
+                }
 
-                // Act: silent acquire WITHOUT partitionRefreshToken should still find the RT
-                var account = await app.GetAccountAsync(result.Account.HomeAccountId.Identifier).ConfigureAwait(false);
-                var silentResult = await app.AcquireTokenSilent(TestConstants.s_scope, account)
-                    .ExecuteAsync()
-                    .ConfigureAwait(false);
+                // Act
+                var exception = await AssertException.TaskThrowsAsync<MsalUiRequiredException>(
+                    () => request.ExecuteAsync()).ConfigureAwait(false);
 
-                // Assert: token came from IDP via RT refresh (filter was not engaged)
-                Assert.AreEqual(TokenSource.IdentityProvider, silentResult.AuthenticationResultMetadata.TokenSource);
+                // Assert
+                Assert.AreEqual(MsalError.NoTokensFoundError, exception.ErrorCode);
+                Assert.AreEqual(original.CacheKey, app.UserTokenCacheInternal.Accessor.GetAllRefreshTokens().Single().CacheKey);
             }
         }
 

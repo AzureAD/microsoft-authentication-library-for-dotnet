@@ -397,7 +397,7 @@ namespace Microsoft.Identity.Client
             string tenantId,
             InstanceDiscoveryMetadataEntry instanceDiscoveryMetadata)
         {
-            // A non-partitioned request can also renew an existing partitioned MSAL token.
+            // ADAL cannot represent a refresh-token partition.
             if (!requestParams.PartitionRefreshToken &&
                 msalRefreshTokenCacheItem?.RawClientInfo != null &&
                 msalRefreshTokenCacheItem.AdditionalCacheKeyComponents is not { Count: > 0 } &&
@@ -571,6 +571,13 @@ namespace Microsoft.Identity.Client
 
         private void FilterRefreshTokensByAdditionalKeyComponents(List<MsalRefreshTokenCacheItem> refreshTokens, AuthenticationRequestParameters requestParams)
         {
+            if (!requestParams.PartitionRefreshToken)
+            {
+                // Access-token-only keys must never trigger the legacy full-key fallback.
+                refreshTokens.RemoveAll(static item => !MatchesRefreshTokenPartition(item, null));
+                return;
+            }
+
             int countBeforeFilter = refreshTokens.Count;
             var components = requestParams.RefreshTokenCacheKeyComponents;
             if (requestParams.CacheKeyComponents?.Count > (components?.Count ?? 0) &&
@@ -916,7 +923,7 @@ namespace Microsoft.Identity.Client
                         item => !aliases.ContainsOrdinalIgnoreCase(item.Environment));
                 }
 
-                if (string.IsNullOrEmpty(familyId) && requestParams.PartitionRefreshToken)
+                if (string.IsNullOrEmpty(familyId))
                 {
                     FilterRefreshTokensByAdditionalKeyComponents(refreshTokens, requestParams);
                 }

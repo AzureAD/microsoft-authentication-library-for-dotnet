@@ -81,7 +81,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var request = CreatePartitionRequest(bundle, cache, partitionRefreshToken);
             if (!partitionRefreshToken)
             {
-                // A legacy lookup can refresh an existing partitioned MSAL token.
+                // Verify the write guard independently of the request flag.
                 request.RefreshTokenCacheKeyComponents = request.CacheKeyComponents;
             }
 
