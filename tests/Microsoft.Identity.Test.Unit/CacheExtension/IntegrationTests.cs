@@ -18,6 +18,56 @@ using NSubstitute.ExceptionExtensions;
 
 namespace Microsoft.Identity.Test.Unit.CacheExtension
 {
+#if NET8_0_OR_GREATER
+    [TestClass]
+    public class UnixPlaintextCacheTests
+    {
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task SaveUnencryptedTokenCache_RestrictsNewAndExistingFilesAsync(bool linuxOnly)
+        {
+            // Arrange
+            if (!OperatingSystem.IsLinux() && (linuxOnly || !OperatingSystem.IsMacOS()))
+            {
+                Assert.Inconclusive("Requires a supported Unix plaintext cache.");
+            }
+
+            const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var builder = new StorageCreationPropertiesBuilder("cache", directory.FullName);
+                var properties = (linuxOnly ? builder.WithLinuxUnprotectedFile() : builder.WithUnprotectedFile()).Build();
+                var helper = await MsalCacheHelper.CreateAsync(properties).ConfigureAwait(false);
+                helper.VerifyPersistence();
+                Assert.IsFalse(File.Exists(properties.CacheFilePath));
+
+                // Act
+                byte[] initial = Encoding.UTF8.GetBytes("initial synthetic data");
+                helper.SaveUnencryptedTokenCache(initial);
+
+                // Assert
+                Assert.AreEqual(ownerOnly, File.GetUnixFileMode(properties.CacheFilePath));
+                CollectionAssert.AreEqual(initial, helper.LoadUnencryptedTokenCache());
+
+                // Act
+                File.SetUnixFileMode(properties.CacheFilePath, ownerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                byte[] replacement = Encoding.UTF8.GetBytes("replacement");
+                helper.SaveUnencryptedTokenCache(replacement);
+
+                // Assert
+                Assert.AreEqual(ownerOnly, File.GetUnixFileMode(properties.CacheFilePath));
+                CollectionAssert.AreEqual(replacement, helper.LoadUnencryptedTokenCache());
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+    }
+#endif
+
     [TestClass]
     public class ImportExportTest 
     {
