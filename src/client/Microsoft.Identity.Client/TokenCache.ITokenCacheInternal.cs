@@ -569,15 +569,29 @@ namespace Microsoft.Identity.Client
             }
         }
 
-        private void FilterRefreshTokensByAdditionalKeyComponents(List<MsalRefreshTokenCacheItem> refreshTokens, AuthenticationRequestParameters requestParams)
+        private static HashSet<string> RemovePartitionedRefreshTokens(List<MsalRefreshTokenCacheItem> refreshTokens)
         {
-            if (!requestParams.PartitionRefreshToken)
+            // Older caches can contain ADAL copies without the MSAL partition metadata.
+            HashSet<string> partitionedSecrets = null;
+            foreach (var item in refreshTokens)
             {
-                // Access-token-only keys must never trigger the legacy full-key fallback.
-                refreshTokens.RemoveAll(static item => !MatchesRefreshTokenPartition(item, null));
-                return;
+                if (!MatchesRefreshTokenPartition(item, null))
+                {
+                    partitionedSecrets ??= new HashSet<string>(StringComparer.Ordinal);
+                    partitionedSecrets.Add(item.Secret);
+                }
             }
 
+            if (partitionedSecrets is not null)
+            {
+                refreshTokens.RemoveAll(static item => !MatchesRefreshTokenPartition(item, null));
+            }
+
+            return partitionedSecrets;
+        }
+
+        private void FilterRefreshTokensByAdditionalKeyComponents(List<MsalRefreshTokenCacheItem> refreshTokens, AuthenticationRequestParameters requestParams)
+        {
             int countBeforeFilter = refreshTokens.Count;
             var components = requestParams.RefreshTokenCacheKeyComponents;
             if (requestParams.CacheKeyComponents?.Count > (components?.Count ?? 0) &&
@@ -901,6 +915,7 @@ namespace Microsoft.Identity.Client
 
             var requestKey = CacheKeyFactory.GetKeyFromRequest(requestParams);
             var refreshTokens = Accessor.GetAllRefreshTokens(requestKey);
+            HashSet<string> partitionedSecrets = null;
             requestParams.RequestContext.Logger.Always($"[FindRefreshTokenAsync] Discovered {refreshTokens.Count} refresh tokens in cache using key: {requestKey}");
 
             if (refreshTokens.Count != 0)
@@ -925,7 +940,14 @@ namespace Microsoft.Identity.Client
 
                 if (string.IsNullOrEmpty(familyId))
                 {
-                    FilterRefreshTokensByAdditionalKeyComponents(refreshTokens, requestParams);
+                    if (requestParams.PartitionRefreshToken)
+                    {
+                        FilterRefreshTokensByAdditionalKeyComponents(refreshTokens, requestParams);
+                    }
+                    else
+                    {
+                        partitionedSecrets = RemovePartitionedRefreshTokens(refreshTokens);
+                    }
                 }
 
                 FilterAmbiguousAccountIdentities(refreshTokens, lookupEnvironments, requestParams.RequestContext.Logger);
@@ -976,7 +998,8 @@ namespace Microsoft.Identity.Client
                     aliases,
                     requestParams.AppConfig.ClientId,
                     requestParams.Account,
-                    accountFilter);
+                    accountFilter,
+                    partitionedSecrets);
 
                 if (refreshToken is not null && identityFilter is not null)
                 {

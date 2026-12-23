@@ -93,6 +93,47 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             legacy.DidNotReceive().WriteCache(Arg.Any<byte[]>());
         }
 
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task FindRefreshTokenAsync_UpgradedCache_SkipsOnlyPartitionedAdalCopiesAsync(bool includeDistinctToken)
+        {
+            // Arrange: older versions wrote the same token to both cache formats.
+            using var http = new MockHttpManager();
+            var bundle = TestCommon.CreateServiceBundleWithCustomHttpManager(http, isInstanceDiscoveryEnabled: false);
+            var legacy = new InMemoryLegacyCachePersistence();
+            ITokenCacheInternal cache = new TokenCache(bundle, false, legacy);
+            cache.SetBeforeAccess(_ => { });
+            var request = CreatePartitionRequest(bundle, cache, partitionRefreshToken: false);
+            var response = TestConstants.CreateMsalTokenResponse();
+            var partitioned = new MsalRefreshTokenCacheItem(
+                request.AuthorityInfo.Host, bundle.Config.ClientId, response, request.Account.HomeAccountId.Identifier, request.CacheKeyComponents);
+            cache.Accessor.SaveRefreshToken(partitioned);
+            var idToken = new MsalIdTokenCacheItem(
+                partitioned.Environment, partitioned.ClientId, response, TestConstants.Utid, partitioned.HomeAccountId);
+            CacheFallbackOperations.WriteAdalRefreshToken(bundle.ApplicationLogger, legacy, partitioned, idToken,
+                TestConstants.AuthorityUtidTenant, request.Account.HomeAccountId.ObjectId, response.Scope);
+            if (includeDistinctToken)
+            {
+                response.RefreshToken = "distinct-legacy-token";
+                var distinct = new MsalRefreshTokenCacheItem(
+                    partitioned.Environment, partitioned.ClientId, response, partitioned.HomeAccountId);
+                CacheFallbackOperations.WriteAdalRefreshToken(bundle.ApplicationLogger, legacy, distinct, idToken,
+                    ClientApplicationBase.DefaultAuthority, request.Account.HomeAccountId.ObjectId, response.Scope);
+            }
+
+            var serialized = ((ITokenCacheSerializer)cache).SerializeMsalV3();
+            ((ITokenCacheSerializer)cache).DeserializeMsalV3(serialized, shouldClearExistingCache: true);
+            Assert.HasCount(includeDistinctToken ? 2 : 1, AdalCacheOperations.Deserialize(bundle.ApplicationLogger, legacy.LoadCache()));
+
+            // Act
+            var result = await cache.FindRefreshTokenAsync(request).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(includeDistinctToken ? "distinct-legacy-token" : null, result?.Secret);
+            Assert.AreEqual(partitioned.CacheKey, cache.Accessor.GetAllRefreshTokens().Single().CacheKey);
+        }
+
         private static AuthenticationRequestParameters CreatePartitionRequest(
             IServiceBundle bundle, ITokenCacheInternal cache, bool partitionRefreshToken)
         {

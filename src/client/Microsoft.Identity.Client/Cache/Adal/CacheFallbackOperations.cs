@@ -241,7 +241,8 @@ namespace Microsoft.Identity.Client.Cache
            IEnumerable<string> environmentAliases,
            string clientId,
            IAccount account,
-           Func<IAccount, string, bool> accountFilter = null)
+           Func<IAccount, string, bool> accountFilter = null,
+           ISet<string> partitionedSecrets = null)
         {
             try
             {
@@ -280,7 +281,8 @@ namespace Microsoft.Identity.Client.Cache
                     return null;
                 }
 
-                return listToProcess.Where(entry => IsAccountAllowed(entry, accountFilter))
+                return listToProcess.Where(entry => IsAccountAllowed(entry, accountFilter) &&
+                    partitionedSecrets?.Contains(entry.Value.RefreshToken) != true)
                     .Select(adalEntry => new MsalRefreshTokenCacheItem(
                       new Uri(adalEntry.Key.Authority).Host,
                       adalEntry.Key.ClientId,
