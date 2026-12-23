@@ -31,6 +31,7 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
         [TestCleanup]
         public void Cleanup()
         {
+            Build.VERSION.SdkInt = BuildVersionCodes.OMr1;
             AuthenticationActivity.PendingRequest?.Completion.TrySetCanceled();
             AuthenticationActivity.PendingRequest = null;
             Android.Util.Log.Warnings.Clear();
@@ -192,6 +193,46 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             {
                 trusted[package] = new[] { FirstHash };
             }
+
+            // Act
+            string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);
+
+            // Assert
+            Assert.IsNull(selected);
+        }
+
+        [TestMethod]
+        [DataRow(BuildVersionCodes.OMr1, null)]
+        [DataRow(BuildVersionCodes.P, "browser")]
+        public void UsesCurrentApkSignersStartingAtApi28(BuildVersionCodes version, string expected)
+        {
+            // Arrange
+            Build.VERSION.SdkInt = version;
+            var manager = new PackageManager();
+            var trusted = new Dictionary<string, string[]>(StringComparer.Ordinal) { ["browser"] = new[] { FirstHash, SecondHash } };
+            AddProvider(manager, "browser", new Signature(new byte[] { 3 }));
+            manager.Packages["browser"].SigningInfo.Signers = new[] { new Signature(new byte[] { 1 }), new Signature(new byte[] { 2 }) };
+
+            // Act
+            string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);
+
+            // Assert
+            Assert.AreEqual(expected, selected);
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void Api28DoesNotUseTrustedLegacySignaturesWhenCurrentSignersCannotBeVerified(bool missingInfo)
+        {
+            // Arrange
+            Build.VERSION.SdkInt = BuildVersionCodes.P;
+            var manager = new PackageManager();
+            var trusted = new Dictionary<string, string[]>(StringComparer.Ordinal) { ["browser"] = new[] { FirstHash } };
+            var first = new Signature(new byte[] { 1 });
+            AddProvider(manager, "browser", first);
+            manager.Packages["browser"].SigningInfo = missingInfo ? null :
+                new SigningInfo { Signers = new[] { first, new Signature(new byte[] { 2 }) } };
 
             // Act
             string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);

@@ -229,7 +229,11 @@ namespace Android.Content.PM
                 throw new NameNotFoundException();
             }
 
-            return flags == PackageInfoFlags.Signatures || flags == PackageInfoFlags.SigningCertificates ? info : null;
+            return new PackageInfo
+            {
+                Signatures = flags == PackageInfoFlags.Signatures ? info.Signatures : null,
+                SigningInfo = flags == PackageInfoFlags.SigningCertificates ? info.SigningInfo : null
+            };
         }
 
         public ResolveInfo DefaultBrowser { get; set; }
@@ -252,6 +256,16 @@ namespace Android.Content.PM
 
 namespace Android.OS
 {
+    public enum BuildVersionCodes { OMr1 = 27, P = 28 }
+
+    public static class Build
+    {
+        public static class VERSION
+        {
+            public static BuildVersionCodes SdkInt { get; set; } = BuildVersionCodes.OMr1;
+        }
+    }
+
     public sealed class Bundle
     {
         public Dictionary<string, string> Values { get; } = new Dictionary<string, string>();

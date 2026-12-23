@@ -266,19 +266,22 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
             return candidates.FirstOrDefault(package => HasTrustedSigners(packageManager, package, trustedSigners[package]));
         }
 
+#if NET8_0_OR_GREATER
+        [System.Runtime.Versioning.SupportedOSPlatformGuard("android28.0")]
+#endif
+        private static bool SupportsSigningInfo => Build.VERSION.SdkInt >= BuildVersionCodes.P;
+
         private static bool HasTrustedSigners(PackageManager manager, string package, string[] expectedHashes)
         {
             IList<Signature> signers;
             try
             {
-#if NET8_0_OR_GREATER
-                if (OperatingSystem.IsAndroidVersionAtLeast(28))
+                if (SupportsSigningInfo)
                 {
                     signers = manager.GetPackageInfo(package, PackageInfoFlags.SigningCertificates)
                         ?.SigningInfo?.GetApkContentsSigners();
                 }
                 else
-#endif
                 {
 #pragma warning disable CS0618, CA1422 // Required before Android API 28.
                     signers = manager.GetPackageInfo(package, PackageInfoFlags.Signatures)?.Signatures;
