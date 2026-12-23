@@ -397,7 +397,10 @@ namespace Microsoft.Identity.Client
             string tenantId,
             InstanceDiscoveryMetadataEntry instanceDiscoveryMetadata)
         {
-            if (msalRefreshTokenCacheItem?.RawClientInfo != null &&
+            // A non-partitioned request can also renew an existing partitioned MSAL token.
+            if (!requestParams.PartitionRefreshToken &&
+                msalRefreshTokenCacheItem?.RawClientInfo != null &&
+                msalRefreshTokenCacheItem.AdditionalCacheKeyComponents is not { Count: > 0 } &&
                 msalIdTokenCacheItem?.IdToken?.GetUniqueId() != null &&
                 IsLegacyAdalCacheEnabled(requestParams))
             {
@@ -930,6 +933,12 @@ namespace Microsoft.Identity.Client
             else
             {
                 requestParams.RequestContext.Logger.Verbose(() => "[FindRefreshTokenAsync] No RTs found in the MSAL cache ");
+            }
+
+            // ADAL cannot match refresh-token partition keys.
+            if (requestParams.PartitionRefreshToken)
+            {
+                return null;
             }
 
             requestParams.RequestContext.Logger.Verbose(() => "[FindRefreshTokenAsync] Checking ADAL cache for matching RT. ");

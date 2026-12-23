@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Castle.Core.Internal;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Client.ApiConfig.Parameters;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Cache;
 using Microsoft.Identity.Client.Cache.Items;
@@ -43,6 +44,74 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             _homeAccountId = ClientInfo.CreateFromJson(_clientInfo).ToAccountIdentifier();
 
             base.TestInitialize();
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task FindRefreshTokenAsync_PartitionMiss_SkipsLegacyCacheAsync(bool partitionRefreshToken)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var bundle = TestCommon.CreateServiceBundleWithCustomHttpManager(http, isInstanceDiscoveryEnabled: false);
+            var legacy = Substitute.For<ILegacyCachePersistence>();
+            ITokenCacheInternal cache = new TokenCache(bundle, false, legacy);
+            cache.SetBeforeAccess(_ => { });
+            var request = CreatePartitionRequest(bundle, cache, partitionRefreshToken);
+
+            // Act
+            var result = await cache.FindRefreshTokenAsync(request).ConfigureAwait(false);
+
+            // Assert
+            Assert.IsNull(result);
+            legacy.Received(partitionRefreshToken ? 0 : 1).LoadCache();
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task SaveTokenResponseAsync_PartitionedRefreshToken_SkipsLegacyCacheAsync(bool partitionRefreshToken)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var bundle = TestCommon.CreateServiceBundleWithCustomHttpManager(http, isInstanceDiscoveryEnabled: false);
+            var legacy = Substitute.For<ILegacyCachePersistence>();
+            ITokenCacheInternal cache = new TokenCache(bundle, false, legacy);
+            cache.SetBeforeAccess(_ => { });
+            var request = CreatePartitionRequest(bundle, cache, partitionRefreshToken);
+            if (!partitionRefreshToken)
+            {
+                // A legacy lookup can refresh an existing partitioned MSAL token.
+                request.RefreshTokenCacheKeyComponents = request.CacheKeyComponents;
+            }
+
+            // Act
+            await cache.SaveTokenResponseAsync(request, TestConstants.CreateMsalTokenResponse()).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual("A", cache.Accessor.GetAllRefreshTokens().Single().AdditionalCacheKeyComponents["session"]);
+            legacy.DidNotReceive().WriteCache(Arg.Any<byte[]>());
+        }
+
+        private static AuthenticationRequestParameters CreatePartitionRequest(
+            IServiceBundle bundle, ITokenCacheInternal cache, bool partitionRefreshToken)
+        {
+            var common = new AcquireTokenCommonParameters
+            {
+                Scopes = TestConstants.s_scope,
+                PartitionRefreshToken = partitionRefreshToken
+            };
+            var context = new RequestContext(bundle, Guid.NewGuid(), null)
+            {
+                ApiEvent = new ApiEvent(Guid.NewGuid())
+            };
+            return new AuthenticationRequestParameters(
+                bundle, cache, common, context,
+                Authority.CreateAuthority(TestConstants.AuthorityUtidTenant),
+                cacheKeyComponents: new SortedList<string, string> { { "session", "A" } })
+            {
+                Account = new Account(TestConstants.s_userIdentifier, TestConstants.DisplayableId, TestConstants.ProductionPrefNetworkEnvironment)
+            };
         }
 
         [TestMethod]
