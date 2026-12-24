@@ -106,6 +106,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         #endregion
 
         [RunOn(TargetFrameworks.NetCore)]
+        [Ignore("Temporarily disabled pending migration away from the msidlabb2c test tenant.")]
         public async Task ROPC_B2C_Async()
         {
             var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserB2C).ConfigureAwait(false);
