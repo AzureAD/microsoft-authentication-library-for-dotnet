@@ -106,33 +106,66 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
         }
 
         [TestMethod]
+        [DataRow(null)]
         [DataRow("test.browser")]
         [DataRow("com.android.chrome")]
-        public void UnverifiedDefaultUsesSystemBrowser(string package)
+        public async Task NoVerifiedProviderFaultsRequestWithoutLaunchingBrowser(string package)
         {
             // Arrange
-            AuthenticationActivity.PendingRequest = CreateRequest();
-            var activity = CreateActivity();
+            var parent = new Activity();
+            Task<AuthorizationResult> result = AcquireAsync(parent);
+            var activity = new TestAuthenticationActivity { Intent = parent.StartedActivities[0] };
             var manager = activity.PackageManager;
-            manager.DefaultBrowser = new ResolveInfo { ActivityInfo = new ActivityInfo { PackageName = package } };
-            AddProvider(manager, package, new Signature(new byte[] { 1 }));
+            if (package is not null)
+            {
+                manager.DefaultBrowser = new ResolveInfo { ActivityInfo = new ActivityInfo { PackageName = package } };
+                AddProvider(manager, package, new Signature(new byte[] { 1 }));
+            }
 
             // Act
             activity.Create();
             activity.Resume();
 
             // Assert
-            Assert.IsFalse(activity.IsFinishing);
-            Assert.HasCount(1, activity.StartedActivities);
-            Intent launch = activity.StartedActivities[0];
-            Assert.AreEqual(AuthorizationUri, launch.DataString);
-            Assert.IsNull(launch.Package);
-            Assert.AreEqual(Intent.ActionView, launch.Action);
-            Assert.Contains(Intent.CategoryBrowsable, launch.Categories);
+            Assert.IsEmpty(activity.StartedActivities);
+            Assert.IsTrue(activity.IsFinishing);
+            Assert.IsNull(AuthenticationActivity.PendingRequest);
+            Assert.AreEqual(1, parent.ActivityManager.AppTasks[0].ForegroundCount);
+            var exception = await Assert.ThrowsExactlyAsync<MsalClientException>(() => result).ConfigureAwait(false);
+            Assert.AreEqual("android_activity_not_found", exception.ErrorCode);
+            Assert.DoesNotContain(AuthorizationUri, exception.Message);
         }
 
         private const string FirstHash = "e1S2aDbB-90T0kQdnhQ03GLKZ3-2j1_makZLqt7NvQBXb41rWsO8yAhEt9ULHMZgNES758_Pj8CqHuPGNtnjOQ==";
         private const string SecondHash = "-rhIybZXqFPuN8Ccv90UnQs4B7GR3em2I8zZUoHdGHBbSMibFQOQOEW7pXU5RTUf5rRUhSdg9zUpzwHKj2ncyg==";
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task VerifiedBrowserLaunchFailureFaultsRequestWithoutRetry(bool denied)
+        {
+            // Arrange
+            var parent = new Activity();
+            Task<AuthorizationResult> result = AcquireAsync(parent);
+            var activity = new VerifiedBrowserActivity
+            {
+                Intent = parent.StartedActivities[0],
+                StartException = denied ? new Java.Lang.SecurityException() : new ActivityNotFoundException()
+            };
+
+            // Act
+            activity.Create();
+            activity.Resume();
+
+            // Assert
+            Assert.IsTrue(activity.IsFinishing);
+            Assert.IsNull(AuthenticationActivity.PendingRequest);
+            var exception = await Assert.ThrowsExactlyAsync<MsalClientException>(() => result).ConfigureAwait(false);
+            Assert.AreEqual("android_activity_not_found", exception.ErrorCode);
+            Assert.AreSame(activity.StartException, exception.InnerException);
+            Assert.HasCount(1, activity.LaunchAttempts);
+            Assert.AreEqual("verified.browser", activity.LaunchAttempts[0].Package);
+        }
 
         [TestMethod]
         [DataRow("second", "second")]
@@ -450,9 +483,12 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             // Arrange
             var parent = new Activity();
             Task<AuthorizationResult> result = AcquireAsync(parent);
-            var activity = new TestAuthenticationActivity { Intent = parent.StartedActivities[0] };
+            var activity = new VerifiedBrowserActivity { Intent = parent.StartedActivities[0] };
             activity.Create();
             activity.Resume();
+            Assert.HasCount(1, activity.StartedActivities);
+            Assert.AreEqual("verified.browser", activity.StartedActivities[0].Package);
+            Assert.AreEqual(AuthorizationUri, activity.StartedActivities[0].DataString);
 
             // Model Android's NEW_DOCUMENT routing and task-affinity lookup. The callback
             // foregrounds the app task; a separate browser leaves the waiting activity exposed.
@@ -553,7 +589,7 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             // Arrange
             var parent = new Activity();
             Task<AuthorizationResult> result = AcquireAsync(parent);
-            var activity = new TestAuthenticationActivity { Intent = parent.StartedActivities[0] };
+            TestAuthenticationActivity activity = new VerifiedBrowserActivity { Intent = parent.StartedActivities[0] };
             activity.Create();
             activity.Resume();
             var callback = new TestBrowserTabActivity { Intent = new Intent { DataString = ValidResponse } };
@@ -651,7 +687,7 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
         private static TestAuthenticationActivity CreateActivity()
         {
             var intent = AuthenticationActivity.PendingRequest?.CreateIntent(new Context()) ?? new Intent();
-            return new TestAuthenticationActivity { Intent = intent };
+            return new VerifiedBrowserActivity { Intent = intent };
         }
 
         private static TestAuthenticationActivity CreateActivity(string activityUri)
@@ -661,7 +697,18 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             return activity;
         }
 
-        private sealed class TestAuthenticationActivity : AuthenticationActivity
+        private sealed class VerifiedBrowserActivity : TestAuthenticationActivity
+        {
+            internal VerifiedBrowserActivity()
+            {
+                AddProvider(PackageManager, "verified.browser", new Signature(new byte[] { 1 }));
+            }
+
+            internal override IReadOnlyDictionary<string, string[]> BrowserSigners { get; } =
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["verified.browser"] = new[] { FirstHash } };
+        }
+
+        private class TestAuthenticationActivity : AuthenticationActivity
         {
             internal void Create(Bundle bundle = null) => OnCreate(bundle);
             internal void Resume() => OnResume();

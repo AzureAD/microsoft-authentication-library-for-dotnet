@@ -66,6 +66,8 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
                 ["mark.via.gp"] = new[] { "oTJf5e5nB1NinkdBpkkmhPnwbVRmDlHZ-s_QhvyuGKM5nq5XtjA439O31wxrkL6ReHyyKfDHFUHpQnoXoj--Ig==" }
             };
 
+        internal virtual IReadOnlyDictionary<string, string[]> BrowserSigners => s_browserSigners;
+
         private string _requestUrl;
         private bool _restarted;
         private SystemWebViewRequest _request;
@@ -158,30 +160,15 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
 
             _restarted = true;
 
-            string browserPackage = GetTrustedCustomTabsBrowser(ApplicationContext.PackageManager);
-
-            if (browserPackage is null)
+            try
             {
-                Intent browserIntent = new Intent(Intent.ActionView, Uri.Parse(_requestUrl));
-                browserIntent.AddCategory(Intent.CategoryBrowsable);
-
-                _request.RequestContext.Logger.Warning(
-                    "No trusted browser with custom tabs available. " +
-                    "Using system browser resolution. See https://aka.ms/msal-net-system-browsers for details.");
-
-                try
+                string browserPackage = SelectCustomTabsBrowser(ApplicationContext.PackageManager, BrowserSigners);
+                if (browserPackage is null)
                 {
-                    StartActivity(browserIntent);
+                    FailBrowserLaunch();
+                    return;
                 }
-                catch (ActivityNotFoundException ex)
-                {
-                    throw new MsalClientException(
-                           MsalError.AndroidActivityNotFound,
-                           MsalErrorMessage.AndroidActivityNotFound, ex);
-                }
-            }
-            else
-            {
+
                 _request.RequestContext.Logger.Info(() =>
                     string.Format(
                     CultureInfo.CurrentCulture,
@@ -191,6 +178,14 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
                 CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder().Build();
                 customTabsIntent.Intent.SetPackage(browserPackage);
                 customTabsIntent.LaunchUrl(this, Uri.Parse(_requestUrl));
+            }
+            catch (ActivityNotFoundException ex)
+            {
+                FailBrowserLaunch(ex);
+            }
+            catch (Java.Lang.SecurityException ex)
+            {
+                FailBrowserLaunch(ex);
             }
         }
 
@@ -217,6 +212,19 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
          */
         private void CompleteRequest(AuthorizationResult result)
         {
+            FinishRequest();
+            _request.Completion.TrySetResult(result);
+        }
+
+        private void FailBrowserLaunch(Exception cause = null)
+        {
+            FinishRequest();
+            _request.Completion.TrySetException(new MsalClientException(
+                MsalError.AndroidActivityNotFound, MsalErrorMessage.AndroidActivityNotFound, cause));
+        }
+
+        private void FinishRequest()
+        {
             if (ReferenceEquals(PendingRequest, _request))
             {
                 PendingRequest = null;
@@ -224,7 +232,6 @@ namespace Microsoft.Identity.Client.Platforms.Android.SystemWebview
 
             _request.RestoreCallerTask();
             Finish();
-            _request.Completion.TrySetResult(result);
         }
 
         private bool HasPendingRequest()

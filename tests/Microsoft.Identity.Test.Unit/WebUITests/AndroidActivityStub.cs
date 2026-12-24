@@ -25,6 +25,7 @@ namespace Android.App
         public Content.Context ApplicationContext => this;
         public bool IsFinishing { get; private set; }
         public List<Content.Intent> StartedActivities { get; } = new List<Content.Intent>();
+        public List<Content.Intent> LaunchAttempts { get; } = new List<Content.Intent>();
         public Result? ResultCode { get; private set; }
         public Content.Intent ResultData { get; private set; }
         public int TaskId { get; set; } = 1;
@@ -58,6 +59,7 @@ namespace Android.App
 
         public void StartActivity(Content.Intent intent)
         {
+            LaunchAttempts.Add(intent);
             if (StartException is not null)
             {
                 throw StartException;

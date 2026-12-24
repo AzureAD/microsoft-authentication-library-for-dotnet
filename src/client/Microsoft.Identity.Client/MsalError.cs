@@ -1003,11 +1003,9 @@ namespace Microsoft.Identity.Client
 
 #if ANDROID
         /// <summary>
-        /// Xamarin.Android specific. This error indicates that a system browser was not installed on the user's device, and authentication
-        /// using system browser could not be attempted because there was no available Android activity to handle the intent.
-        /// <para>Mitigation</para>If you want to use the System web browser (for instance to get SSO with the browser), notify the end
-        /// user that chrome or a browser implementing chrome custom tabs needs to be installed on the device. For a list of supported browsers with
-        /// custom tab support, please see https://aka.ms/msal-net-system-browsers.
+        /// MSAL could not verify or launch an Android browser with Custom Tabs support.
+        /// <para>Mitigation</para>Install or enable a supported browser and ensure it is visible to the app.
+        /// See https://aka.ms/msal-net-system-browsers.
         /// </summary>
         public const string AndroidActivityNotFound = "android_activity_not_found";
 
