@@ -132,6 +132,58 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             // Assert
             Assert.AreEqual(includeDistinctToken ? "distinct-legacy-token" : null, result?.Secret);
             Assert.AreEqual(partitioned.CacheKey, cache.Accessor.GetAllRefreshTokens().Single().CacheKey);
+
+            // Act: rotate the partitioned token, then reload both persisted formats into a fresh cache.
+            var optedIn = CreatePartitionRequest(bundle, cache, partitionRefreshToken: true);
+            Assert.AreEqual(partitioned.Secret, (await cache.FindRefreshTokenAsync(optedIn).ConfigureAwait(false)).Secret);
+            response.RefreshToken = "rotated-partitioned-token";
+            await cache.SaveTokenResponseAsync(optedIn, response).ConfigureAwait(false);
+
+            ITokenCacheInternal restarted = new TokenCache(bundle, false, new InMemoryLegacyCachePersistence());
+            restarted.SetBeforeAccess(_ => { });
+            var serializer = (ITokenCacheSerializer)restarted;
+            serializer.DeserializeMsalV3(((ITokenCacheSerializer)cache).SerializeMsalV3(), shouldClearExistingCache: true);
+            serializer.DeserializeAdalV3(((ITokenCacheSerializer)cache).SerializeAdalV3());
+
+            // Assert
+            var rotated = restarted.Accessor.GetAllRefreshTokens().Single();
+            Assert.AreEqual(partitioned.CacheKey, rotated.CacheKey);
+            Assert.AreEqual(response.RefreshToken, rotated.Secret);
+            var fallback = await restarted.FindRefreshTokenAsync(
+                CreatePartitionRequest(bundle, restarted, partitionRefreshToken: false)).ConfigureAwait(false);
+            Assert.AreEqual(includeDistinctToken ? "distinct-legacy-token" : null, fallback?.Secret);
+            Assert.HasCount(includeDistinctToken ? 1 : 0, AdalCacheOperations.Deserialize(bundle.ApplicationLogger, serializer.SerializeAdalV3()));
+        }
+
+        [TestMethod]
+        public async Task SaveTokenResponseAsync_LegacyCopyRemovalNotPersisted_StopsRotationAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var bundle = TestCommon.CreateServiceBundleWithCustomHttpManager(http, isInstanceDiscoveryEnabled: false);
+            var legacy = Substitute.For<ILegacyCachePersistence>();
+            ITokenCacheInternal cache = new TokenCache(bundle, false, legacy);
+            cache.SetBeforeAccess(_ => { });
+            var request = CreatePartitionRequest(bundle, cache, partitionRefreshToken: true);
+            var response = TestConstants.CreateMsalTokenResponse();
+            var previous = new MsalRefreshTokenCacheItem(
+                request.AuthorityInfo.Host, bundle.Config.ClientId, response, request.Account.HomeAccountId.Identifier, request.CacheKeyComponents);
+            cache.Accessor.SaveRefreshToken(previous);
+            var seed = new InMemoryLegacyCachePersistence();
+            var idToken = new MsalIdTokenCacheItem(previous.Environment, previous.ClientId, response, TestConstants.Utid, previous.HomeAccountId);
+            CacheFallbackOperations.WriteAdalRefreshToken(bundle.ApplicationLogger, seed, previous, idToken,
+                TestConstants.AuthorityUtidTenant, request.Account.HomeAccountId.ObjectId, response.Scope);
+            legacy.LoadCache().Returns(seed.LoadCache());
+            response.RefreshToken = "rotated-partitioned-token";
+
+            // Act
+            await AssertException.TaskThrowsAsync<InvalidOperationException>(
+                () => cache.SaveTokenResponseAsync(request, response)).ConfigureAwait(false);
+
+            // Assert
+            legacy.Received(1).WriteCache(Arg.Any<byte[]>());
+            Assert.AreEqual(previous.Secret, cache.Accessor.GetAllRefreshTokens().Single().Secret);
+            Assert.IsEmpty(cache.Accessor.GetAllAccessTokens());
         }
 
         private static AuthenticationRequestParameters CreatePartitionRequest(

@@ -233,6 +233,18 @@ namespace Microsoft.Identity.Client
                         }
                     }
 
+                    // Clean up the hydrated legacy cache before committing any part of a rotation.
+                    if (msalRefreshTokenCacheItem?.AdditionalCacheKeyComponents is { Count: > 0 } &&
+                        IsLegacyAdalCacheEnabled(requestParams))
+                    {
+                        var previous = Accessor.GetAllRefreshTokens(CacheKeyFactory.GetKeyFromCachedItem(msalRefreshTokenCacheItem))
+                            .FirstOrDefault(item => string.Equals(item.CacheKey, msalRefreshTokenCacheItem.CacheKey, StringComparison.Ordinal));
+                        if (previous is not null && !string.Equals(previous.Secret, msalRefreshTokenCacheItem.Secret, StringComparison.Ordinal))
+                        {
+                            CacheFallbackOperations.RemoveAdalRefreshTokenCopies(logger, LegacyCachePersistence, previous);
+                        }
+                    }
+
                     // Don't cache access tokens from broker
                     if (ShouldCacheAccessToken(msalAccessTokenCacheItem, response.TokenSource))
                     {

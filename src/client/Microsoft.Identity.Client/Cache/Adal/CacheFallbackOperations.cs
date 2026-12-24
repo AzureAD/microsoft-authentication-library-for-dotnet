@@ -235,6 +235,33 @@ namespace Microsoft.Identity.Client.Cache
             }
         }
 
+        internal static void RemoveAdalRefreshTokenCopies(
+            ILoggerAdapter logger, ILegacyCachePersistence legacyCachePersistence, MsalRefreshTokenCacheItem previous)
+        {
+            bool IsCopy(KeyValuePair<AdalTokenCacheKey, AdalResultWrapper> entry) =>
+                string.Equals(entry.Key.ClientId, previous.ClientId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(entry.Value.RefreshToken, previous.Secret, StringComparison.Ordinal);
+
+            var entries = AdalCacheOperations.Deserialize(logger, legacyCachePersistence.LoadCache());
+            var copies = entries.Where(IsCopy).Select(entry => entry.Key).ToList();
+            if (copies.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var key in copies)
+            {
+                entries.Remove(key);
+            }
+
+            legacyCachePersistence.WriteCache(AdalCacheOperations.Serialize(logger, entries));
+            // Some platform stores report write failures only through logging.
+            if (AdalCacheOperations.Deserialize(logger, legacyCachePersistence.LoadCache()).Any(IsCopy))
+            {
+                throw new InvalidOperationException("Could not remove a partitioned refresh token from the legacy cache.");
+            }
+        }
+
         public static MsalRefreshTokenCacheItem GetRefreshToken(
            ILoggerAdapter logger,
            ILegacyCachePersistence legacyCachePersistence,
