@@ -23,6 +23,50 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
     public class UnixPlaintextCacheTests
     {
         [TestMethod]
+        public void WriteData_NonWritableDirectoryThrowsAndPreservesExistingCache()
+        {
+            // Arrange
+            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            {
+                Assert.Inconclusive("Requires Unix directory permissions.");
+            }
+
+            var directory = Directory.CreateTempSubdirectory();
+            var originalMode = File.GetUnixFileMode(directory.FullName);
+            try
+            {
+                var properties = new StorageCreationPropertiesBuilder("cache", directory.FullName)
+                    .WithUnprotectedFile()
+                    .Build();
+                var storage = Storage.Create(properties);
+                byte[] initial = Encoding.UTF8.GetBytes("initial");
+                storage.WriteData(initial);
+                File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                try
+                {
+                    File.Create(Path.Combine(directory.FullName, "probe")).Dispose();
+                    Assert.Inconclusive("The current user can bypass directory permissions.");
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // The directory prevents replacement but the existing cache is still writable.
+                }
+
+                // Act
+                Assert.ThrowsExactly<IOException>(() => storage.WriteData(Encoding.UTF8.GetBytes("replacement")));
+
+                // Assert
+                CollectionAssert.AreEqual(initial, File.ReadAllBytes(properties.CacheFilePath));
+                Assert.AreEqual(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(properties.CacheFilePath));
+            }
+            finally
+            {
+                File.SetUnixFileMode(directory.FullName, originalMode);
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
         public async Task SaveUnencryptedTokenCache_NotifiesLegacyLinuxWatcherAsync()
         {
             // Arrange
