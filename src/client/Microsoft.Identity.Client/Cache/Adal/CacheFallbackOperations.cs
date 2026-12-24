@@ -242,19 +242,36 @@ namespace Microsoft.Identity.Client.Cache
                 string.Equals(entry.Key.ClientId, previous.ClientId, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(entry.Value.RefreshToken, previous.Secret, StringComparison.Ordinal);
 
-            var entries = AdalCacheOperations.Deserialize(logger, legacyCachePersistence.LoadCache());
-            var copies = entries.Where(IsCopy).Select(entry => entry.Key).ToList();
-            if (copies.Count == 0)
+            byte[] RemoveCopies(byte[] state)
+            {
+                var entries = AdalCacheOperations.Deserialize(logger, state);
+                var copies = entries.Where(IsCopy).Select(entry => entry.Key).ToList();
+                if (copies.Count == 0)
+                {
+                    return null;
+                }
+
+                foreach (var key in copies)
+                {
+                    entries.Remove(key);
+                }
+
+                return AdalCacheOperations.Serialize(logger, entries);
+            }
+
+            if (legacyCachePersistence is ILegacyCacheRotationPersistence rotationPersistence)
+            {
+                rotationPersistence.PersistRotationCleanup(RemoveCopies);
+                return;
+            }
+
+            var updated = RemoveCopies(legacyCachePersistence.LoadCache());
+            if (updated is null)
             {
                 return;
             }
 
-            foreach (var key in copies)
-            {
-                entries.Remove(key);
-            }
-
-            legacyCachePersistence.WriteCache(AdalCacheOperations.Serialize(logger, entries));
+            legacyCachePersistence.WriteCache(updated);
             // Some platform stores report write failures only through logging.
             if (AdalCacheOperations.Deserialize(logger, legacyCachePersistence.LoadCache()).Any(IsCopy))
             {

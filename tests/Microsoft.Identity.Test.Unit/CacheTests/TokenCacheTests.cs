@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Android.Content;
 using Castle.Core.Internal;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.ApiConfig.Parameters;
@@ -25,6 +26,7 @@ using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NSubstitute;
+using AndroidLegacyCachePersistence = Microsoft.Identity.Client.Platforms.Android.AndroidLegacyCachePersistence;
 
 namespace Microsoft.Identity.Test.Unit.CacheTests
 {
@@ -184,6 +186,96 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             legacy.Received(1).WriteCache(Arg.Any<byte[]>());
             Assert.AreEqual(previous.Secret, cache.Accessor.GetAllRefreshTokens().Single().Secret);
             Assert.IsEmpty(cache.Accessor.GetAllAccessTokens());
+        }
+
+        [TestMethod]
+        public async Task AndroidLegacyCleanup_FailedDiskWrite_BlocksRotationAcrossRetryAndRestartAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var bundle = TestCommon.CreateServiceBundleWithCustomHttpManager(http, isInstanceDiscoveryEnabled: false);
+            var preferences = Substitute.For<ISharedPreferences>();
+            var editor = Substitute.For<ISharedPreferencesEditor>();
+            preferences.Edit().Returns(editor);
+            var seed = new InMemoryLegacyCachePersistence();
+            ITokenCacheInternal original = new TokenCache(bundle, false, seed);
+            var request = CreatePartitionRequest(bundle, original, partitionRefreshToken: true);
+            var response = TestConstants.CreateMsalTokenResponse();
+            var previous = new MsalRefreshTokenCacheItem(
+                request.AuthorityInfo.Host, bundle.Config.ClientId, response, request.Account.HomeAccountId.Identifier, request.CacheKeyComponents);
+            original.Accessor.SaveRefreshToken(previous);
+            var idToken = new MsalIdTokenCacheItem(previous.Environment, previous.ClientId, response, TestConstants.Utid, previous.HomeAccountId);
+            CacheFallbackOperations.WriteAdalRefreshToken(bundle.ApplicationLogger, seed, previous, idToken,
+                TestConstants.AuthorityUtidTenant, request.Account.HomeAccountId.ObjectId, response.Scope);
+            var persistedMsal = ((ITokenCacheSerializer)original).SerializeMsalV3();
+            string disk = Convert.ToBase64String(seed.LoadCache());
+            string memory = disk;
+            string pending = memory;
+            string retryMarker = null;
+            string pendingMarker = null;
+            bool writable = false;
+            preferences.GetString("cache", null).Returns(_ => memory);
+            editor.PutString("cache", Arg.Any<string>()).Returns(call =>
+            {
+                pending = call.ArgAt<string>(1);
+                return editor;
+            });
+            editor.When(e => e.Apply()).Do(_ => memory = pending);
+            editor.PutString("msal.rotation.retry", Arg.Any<string>()).Returns(call =>
+            {
+                pendingMarker = call.ArgAt<string>(1);
+                return editor;
+            });
+            editor.Commit().Returns(_ =>
+            {
+                // An unchanged edit can succeed without attempting a disk write.
+                if (memory == pending && retryMarker == pendingMarker)
+                {
+                    return true;
+                }
+
+                retryMarker = pendingMarker;
+                memory = pending;
+                if (writable)
+                {
+                    disk = memory;
+                }
+                return writable;
+            });
+            response.RefreshToken = "rotated-partitioned-token";
+
+            ITokenCacheInternal Reload()
+            {
+                ITokenCacheInternal cache = new TokenCache(bundle, false,
+                    new AndroidLegacyCachePersistence(bundle.ApplicationLogger, () => preferences));
+                cache.SetBeforeAccess(_ => { });
+                ((ITokenCacheSerializer)cache).DeserializeMsalV3(persistedMsal, shouldClearExistingCache: true);
+                return cache;
+            }
+
+            // Act: Android exposes the deletion in memory even when disk persistence fails.
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var cache = Reload();
+                await AssertException.TaskThrowsAsync<InvalidOperationException>(() => cache.SaveTokenResponseAsync(
+                    CreatePartitionRequest(bundle, cache, partitionRefreshToken: true), response)).ConfigureAwait(false);
+                Assert.AreNotEqual(disk, memory);
+                Assert.AreEqual(previous.Secret, cache.Accessor.GetAllRefreshTokens().Single().Secret);
+                persistedMsal = ((ITokenCacheSerializer)cache).SerializeMsalV3();
+            }
+
+            // Assert: a restart still pairs the old ADAL copy with its partitioned MSAL entry.
+            memory = pending = disk;
+            var restarted = Reload();
+            Assert.IsNull(await restarted.FindRefreshTokenAsync(
+                CreatePartitionRequest(bundle, restarted, partitionRefreshToken: false)).ConfigureAwait(false));
+            writable = true;
+            await restarted.SaveTokenResponseAsync(
+                CreatePartitionRequest(bundle, restarted, partitionRefreshToken: true), response).ConfigureAwait(false);
+            Assert.AreEqual(response.RefreshToken, restarted.Accessor.GetAllRefreshTokens().Single().Secret);
+            Assert.IsEmpty(AdalCacheOperations.Deserialize(bundle.ApplicationLogger, Convert.FromBase64String(disk)));
+            editor.Received(3).Commit();
+            editor.DidNotReceive().Apply();
         }
 
         private static AuthenticationRequestParameters CreatePartitionRequest(
