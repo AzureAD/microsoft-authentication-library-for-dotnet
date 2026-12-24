@@ -6,6 +6,8 @@ trigger:
   paths:
     include:
     - src/client/Microsoft.Identity.Client/*
+    - tests/Microsoft.Identity.Test.Performance/*
+    - build/pipeline-perf-tests-automation.yaml
 
 pr: none
 
@@ -46,7 +48,27 @@ jobs:
           /p:Configuration="$(BuildConfiguration)"
           /p:RunCodeAnalysis=false
 
-    # The parameters currently are not used, but can be uploaded into the reporting system in the future.
-    # Currently the build runs automatically but the results have to be compared manually.
+    - task: DotNetCoreCLI@2
+      displayName: 'Validate cache strategy benchmark scenarios'
+      inputs:
+        command: 'test'
+        projects: 'tests/Microsoft.Identity.Test.Performance/Microsoft.Identity.Test.Performance.csproj'
+        arguments: '--no-build --no-restore --configuration $(BuildConfiguration) --filter FullyQualifiedName~TokenCacheStrategyBenchmarkTests'
+
     - script: '$(Build.SourcesDirectory)\tests\Microsoft.Identity.Test.Performance\bin\$(BuildConfiguration)\$(BuildRuntime)\Microsoft.Identity.Test.Performance.exe --join'
       displayName: 'Run performance tests'
+
+    - powershell: |
+        $report = '$(Build.SourcesDirectory)\BenchmarkDotNet.Artifacts\results\token-cache-strategies.md'
+        if (-not (Test-Path -LiteralPath $report)) {
+          throw "Cache strategy comparison report was not generated."
+        }
+        Write-Host "##vso[task.uploadsummary]$report"
+      displayName: 'Publish cache strategy result and comparison tables'
+
+    - task: PublishPipelineArtifact@1
+      displayName: 'Publish benchmark reports and raw results'
+      condition: succeededOrFailed()
+      inputs:
+        targetPath: '$(Build.SourcesDirectory)\BenchmarkDotNet.Artifacts'
+        artifact: 'performance-benchmarks'

@@ -164,5 +164,18 @@ app.AppTokenCache.SetAfterAccess(args =>
 
 - `TokenCacheSnapshotBenchmarks` compares JSON and snapshots for capture, restore, and warm `AcquireTokenForClient` calls with 1, 10, and 100 tokens per partition.
 - `TokenCacheRetentionBenchmarks` reports estimated live memory as `Retained/partition`, using the median of three full-GC measurements. Time and `Allocated` measure the whole batch, not one partition.
+- `TokenCacheStrategyBenchmarks` compares three application-token caching strategies: MSAL with snapshots, MSAL with JSON serialization, and an external in-memory cache of `AuthenticationResult` objects with MSAL's internal cache disabled. All three use the same synthetic tokens, two tenant partitions, and 1, 10, or 100 tokens per partition.
+
+Run the three-strategy comparison from the repository root:
+
+```powershell
+dotnet run --project tests\Microsoft.Identity.Test.Performance -c Release -f net10.0 -- --filter "*TokenCacheStrategyBenchmarks*"
+```
+
+The scenarios are warm hits, misses for an absent scope, and expiry-triggered acquisition of a new access token. Client credentials do not use refresh tokens. Miss/refresh state is reset before each single-invocation iteration, outside the measured operation, so repeated measurements cannot become cache hits. Setup verifies token contents, tenant/scope isolation, network-call counts, external-cache MSAL-call counts, and persistence after each acquisition. Iteration cleanup also checks that every measured miss/refresh makes exactly one mocked HTTP request.
+
+`BenchmarkDotNet.Artifacts\results\token-cache-strategies.md` contains a table of mean time, standard deviation, and allocated bytes for all three strategies, followed by a side-by-side speedup and allocation comparison against JSON. Standard BenchmarkDotNet reports and full JSON results are emitted alongside it. Pipeline 1697 publishes the tables in its build summary and retains the reports as the `performance-benchmarks` artifact.
+
+These are single-threaded, process-local microbenchmarks with mocked HTTP. They do not measure identity-service or distributed-cache latency, concurrent cache access, or stampede protection. External cache hits include an expiry check and bypass MSAL entirely; misses and expired entries acquire through MSAL and update the external cache. Allocations per operation are not retained cache size; use the retention benchmarks for that distinction. Results depend on the machine, runtime, and run and are not performance guarantees.
 
 These benchmarks use local MSAL and are excluded from the existing Identity.Web package mode.
