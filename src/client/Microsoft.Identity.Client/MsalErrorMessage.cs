@@ -240,8 +240,8 @@ namespace Microsoft.Identity.Client
             "Also, use the WithIosKeychainSecurityGroup api to set the keychain access group. " +
             "See https://aka.ms/msal-net-enable-keychain-groups for more details on enabling keychain access groups and entitlements.";
 
-        public const string AndroidActivityNotFound = "The Activity cannot be found to launch the given Intent. To ensure authentication, a browser with custom tab support " +
-            "is recommended. See https://aka.ms/msal-net-system-browsers for more details on using system browser on Android.";
+        public const string AndroidActivityNotFound = "MSAL could not launch a verified Android browser. Install or enable a supported browser with Custom Tabs " +
+            "and ensure it is visible to your app. See https://aka.ms/msal-net-system-browsers.";
 
         public const string DefaultRedirectUriIsInvalid = "The OAuth2 redirect URI {0} should not be used with the system browser, because the operating system cannot go back to the app. Consider using the default redirect URI for this platform. See https://aka.ms/msal-client-apps for more details. ";
 

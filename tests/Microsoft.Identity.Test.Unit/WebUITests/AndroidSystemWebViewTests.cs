@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,6 +31,7 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
         [TestCleanup]
         public void Cleanup()
         {
+            Build.VERSION.SdkInt = BuildVersionCodes.OMr1;
             AuthenticationActivity.PendingRequest?.Completion.TrySetCanceled();
             AuthenticationActivity.PendingRequest = null;
             Android.Util.Log.Warnings.Clear();
@@ -104,19 +106,20 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
         }
 
         [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void InitializedActivityLaunchesExpectedBrowser(bool customTabs)
+        [DataRow(null)]
+        [DataRow("test.browser")]
+        [DataRow("com.android.chrome")]
+        public async Task NoVerifiedProviderFaultsRequestWithoutLaunchingBrowser(string package)
         {
             // Arrange
-            AuthenticationActivity.PendingRequest = CreateRequest();
-            var activity = CreateActivity();
-            if (customTabs)
+            var parent = new Activity();
+            Task<AuthorizationResult> result = AcquireAsync(parent);
+            var activity = new TestAuthenticationActivity { Intent = parent.StartedActivities[0] };
+            var manager = activity.PackageManager;
+            if (package is not null)
             {
-                activity.PackageManager.Services.Add(new ResolveInfo
-                {
-                    ServiceInfo = new ServiceInfo { PackageName = "test.browser" }
-                });
+                manager.DefaultBrowser = new ResolveInfo { ActivityInfo = new ActivityInfo { PackageName = package } };
+                AddProvider(manager, package, new Signature(new byte[] { 1 }));
             }
 
             // Act
@@ -124,10 +127,161 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             activity.Resume();
 
             // Assert
-            Assert.IsFalse(activity.IsFinishing);
-            Assert.HasCount(1, activity.StartedActivities);
-            Assert.AreEqual(AuthorizationUri, activity.StartedActivities[0].DataString);
-            Assert.AreEqual(customTabs ? "test.browser" : null, activity.StartedActivities[0].Package);
+            Assert.IsEmpty(activity.StartedActivities);
+            Assert.IsTrue(activity.IsFinishing);
+            Assert.IsNull(AuthenticationActivity.PendingRequest);
+            Assert.AreEqual(1, parent.ActivityManager.AppTasks[0].ForegroundCount);
+            var exception = await Assert.ThrowsExactlyAsync<MsalClientException>(() => result).ConfigureAwait(false);
+            Assert.AreEqual("android_activity_not_found", exception.ErrorCode);
+            Assert.DoesNotContain(AuthorizationUri, exception.Message);
+        }
+
+        private const string FirstHash = "e1S2aDbB-90T0kQdnhQ03GLKZ3-2j1_makZLqt7NvQBXb41rWsO8yAhEt9ULHMZgNES758_Pj8CqHuPGNtnjOQ==";
+        private const string SecondHash = "-rhIybZXqFPuN8Ccv90UnQs4B7GR3em2I8zZUoHdGHBbSMibFQOQOEW7pXU5RTUf5rRUhSdg9zUpzwHKj2ncyg==";
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task VerifiedBrowserLaunchFailureFaultsRequestWithoutRetry(bool denied)
+        {
+            // Arrange
+            var parent = new Activity();
+            Task<AuthorizationResult> result = AcquireAsync(parent);
+            var activity = new VerifiedBrowserActivity
+            {
+                Intent = parent.StartedActivities[0],
+                StartException = denied ? new Java.Lang.SecurityException() : new ActivityNotFoundException()
+            };
+
+            // Act
+            activity.Create();
+            activity.Resume();
+
+            // Assert
+            Assert.IsTrue(activity.IsFinishing);
+            Assert.IsNull(AuthenticationActivity.PendingRequest);
+            var exception = await Assert.ThrowsExactlyAsync<MsalClientException>(() => result).ConfigureAwait(false);
+            Assert.AreEqual("android_activity_not_found", exception.ErrorCode);
+            Assert.AreSame(activity.StartException, exception.InnerException);
+            Assert.HasCount(1, activity.LaunchAttempts);
+            Assert.AreEqual("verified.browser", activity.LaunchAttempts[0].Package);
+        }
+
+        [TestMethod]
+        [DataRow("second", "second")]
+        [DataRow("wrong.signer", "first")]
+        [DataRow("missing", "first")]
+        [DataRow("no.service", "first")]
+        [DataRow("FIRST", "first")]
+        [DataRow(null, "first")]
+        public void SelectsTrustedDefaultOrFirstVerifiedProvider(string defaultPackage, string expected)
+        {
+            // Arrange
+            var manager = new PackageManager();
+            var trusted = new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                ["missing"] = new[] { FirstHash },
+                ["wrong.signer"] = new[] { SecondHash },
+                ["first"] = new[] { FirstHash },
+                ["second"] = new[] { SecondHash, FirstHash },
+                ["no.service"] = new[] { FirstHash }
+            };
+            var first = new Signature(new byte[] { 1 });
+            var second = new Signature(new byte[] { 2 });
+            manager.DefaultBrowser = defaultPackage is null ? null :
+                new ResolveInfo { ActivityInfo = new ActivityInfo { PackageName = defaultPackage } };
+            manager.Services.Add(new ResolveInfo());
+            manager.Services.Add(new ResolveInfo { ServiceInfo = new ServiceInfo { PackageName = "missing" } });
+            AddProvider(manager, "FIRST", first);
+            AddProvider(manager, "wrong.signer", first);
+            AddProvider(manager, "first", first);
+            AddProvider(manager, "second", first, second);
+            manager.Packages["no.service"] = manager.Packages["first"];
+
+            // Act
+            string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);
+
+            // Assert
+            Assert.AreEqual(expected, selected);
+            Assert.AreEqual(Intent.ActionView, manager.BrowserProbe.Action);
+            Assert.Contains(Intent.CategoryBrowsable, manager.BrowserProbe.Categories);
+            Assert.AreEqual("https://", manager.BrowserProbe.DataString);
+            Assert.AreEqual("android.support.customtabs.action.CustomTabsService", manager.ServiceProbe.Action);
+            Assert.IsNull(manager.ServiceProbe.Package);
+        }
+
+        [TestMethod]
+        public void RejectsIncompleteOrPartiallyTrustedSignerSets()
+        {
+            // Arrange
+            var manager = new PackageManager();
+            var trusted = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            var first = new Signature(new byte[] { 1 });
+            AddProvider(manager, "empty");
+            AddProvider(manager, "unavailable", null);
+            AddProvider(manager, "missing.signer", first, null);
+            AddProvider(manager, "missing.bytes", new Signature(null));
+            AddProvider(manager, "mixed", first, new Signature(new byte[] { 2 }));
+            foreach (string package in manager.Packages.Keys)
+            {
+                trusted[package] = new[] { FirstHash };
+            }
+
+            // Act
+            string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);
+
+            // Assert
+            Assert.IsNull(selected);
+        }
+
+        [TestMethod]
+        [DataRow(BuildVersionCodes.OMr1, null)]
+        [DataRow(BuildVersionCodes.P, "browser")]
+        public void UsesCurrentApkSignersStartingAtApi28(BuildVersionCodes version, string expected)
+        {
+            // Arrange
+            Build.VERSION.SdkInt = version;
+            var manager = new PackageManager();
+            var trusted = new Dictionary<string, string[]>(StringComparer.Ordinal) { ["browser"] = new[] { FirstHash, SecondHash } };
+            AddProvider(manager, "browser", new Signature(new byte[] { 3 }));
+            manager.Packages["browser"].SigningInfo.Signers = new[] { new Signature(new byte[] { 1 }), new Signature(new byte[] { 2 }) };
+
+            // Act
+            string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);
+
+            // Assert
+            Assert.AreEqual(expected, selected);
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void Api28DoesNotUseTrustedLegacySignaturesWhenCurrentSignersCannotBeVerified(bool missingInfo)
+        {
+            // Arrange
+            Build.VERSION.SdkInt = BuildVersionCodes.P;
+            var manager = new PackageManager();
+            var trusted = new Dictionary<string, string[]>(StringComparer.Ordinal) { ["browser"] = new[] { FirstHash } };
+            var first = new Signature(new byte[] { 1 });
+            AddProvider(manager, "browser", first);
+            manager.Packages["browser"].SigningInfo = missingInfo ? null :
+                new SigningInfo { Signers = new[] { first, new Signature(new byte[] { 2 }) } };
+
+            // Act
+            string selected = AuthenticationActivity.SelectCustomTabsBrowser(manager, trusted);
+
+            // Assert
+            Assert.IsNull(selected);
+        }
+
+        private static void AddProvider(PackageManager manager, string package, params Signature[] signers)
+        {
+            manager.Services.Add(new ResolveInfo { ServiceInfo = new ServiceInfo { PackageName = package } });
+            manager.Packages[package] = new PackageInfo
+            {
+                Signatures = signers,
+                SigningInfo = new SigningInfo { Signers = signers }
+            };
         }
 
         [TestMethod]
@@ -329,9 +483,12 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             // Arrange
             var parent = new Activity();
             Task<AuthorizationResult> result = AcquireAsync(parent);
-            var activity = new TestAuthenticationActivity { Intent = parent.StartedActivities[0] };
+            var activity = new VerifiedBrowserActivity { Intent = parent.StartedActivities[0] };
             activity.Create();
             activity.Resume();
+            Assert.HasCount(1, activity.StartedActivities);
+            Assert.AreEqual("verified.browser", activity.StartedActivities[0].Package);
+            Assert.AreEqual(AuthorizationUri, activity.StartedActivities[0].DataString);
 
             // Model Android's NEW_DOCUMENT routing and task-affinity lookup. The callback
             // foregrounds the app task; a separate browser leaves the waiting activity exposed.
@@ -432,7 +589,7 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             // Arrange
             var parent = new Activity();
             Task<AuthorizationResult> result = AcquireAsync(parent);
-            var activity = new TestAuthenticationActivity { Intent = parent.StartedActivities[0] };
+            TestAuthenticationActivity activity = new VerifiedBrowserActivity { Intent = parent.StartedActivities[0] };
             activity.Create();
             activity.Resume();
             var callback = new TestBrowserTabActivity { Intent = new Intent { DataString = ValidResponse } };
@@ -530,7 +687,7 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
         private static TestAuthenticationActivity CreateActivity()
         {
             var intent = AuthenticationActivity.PendingRequest?.CreateIntent(new Context()) ?? new Intent();
-            return new TestAuthenticationActivity { Intent = intent };
+            return new VerifiedBrowserActivity { Intent = intent };
         }
 
         private static TestAuthenticationActivity CreateActivity(string activityUri)
@@ -540,7 +697,18 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             return activity;
         }
 
-        private sealed class TestAuthenticationActivity : AuthenticationActivity
+        private sealed class VerifiedBrowserActivity : TestAuthenticationActivity
+        {
+            internal VerifiedBrowserActivity()
+            {
+                AddProvider(PackageManager, "verified.browser", new Signature(new byte[] { 1 }));
+            }
+
+            internal override IReadOnlyDictionary<string, string[]> BrowserSigners { get; } =
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["verified.browser"] = new[] { FirstHash } };
+        }
+
+        private class TestAuthenticationActivity : AuthenticationActivity
         {
             internal void Create(Bundle bundle = null) => OnCreate(bundle);
             internal void Resume() => OnResume();
