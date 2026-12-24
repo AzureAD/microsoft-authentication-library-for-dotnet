@@ -7,6 +7,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client.Extensions.Msal;
+using Microsoft.Identity.Client.Extensions.Msal.Accessors;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Identity.Client.PlatformsCommon.Shared;
 using Microsoft.Identity.Test.Common.Core.Helpers;
@@ -27,6 +28,65 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
 
             _logger.Listeners.Add(_testListener);
         }
+
+#if NET8_0_OR_GREATER
+        [DoNotRunOnWindows]
+        public void CreateAndWriteToFile_RewriteReplacesFileWithOwnerOnlyPermissions()
+        {
+            // Arrange
+            string dir = Directory.CreateTempSubdirectory().FullName;
+            string path = Path.Combine(dir, "cache.bin");
+            byte[] original = { 1, 2, 3 };
+            byte[] replacement = { 4, 5 };
+            const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            var logger = new TraceSourceLogger(_logger);
+
+            try
+            {
+                FileIOWithRetries.CreateAndWriteToFile(path, original, setChmod600: true, logger);
+                Assert.AreEqual(OwnerOnly, File.GetUnixFileMode(path));
+                File.SetUnixFileMode(path, OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                using var previous = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+                // Act
+                FileIOWithRetries.CreateAndWriteToFile(path, replacement, setChmod600: true, logger);
+
+                // Assert
+                Assert.AreEqual(OwnerOnly, File.GetUnixFileMode(path));
+                CollectionAssert.AreEqual(replacement, File.ReadAllBytes(path));
+                using var snapshot = new MemoryStream();
+                previous.CopyTo(snapshot);
+                CollectionAssert.AreEqual(original, snapshot.ToArray());
+                Assert.HasCount(1, Directory.GetFiles(dir));
+            }
+            finally
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        [DoNotRunOnWindows]
+        public void WriteToNewFileWithOwnerRWPermissions_ReplacementFails_CleansUpTemporaryFile()
+        {
+            // Arrange
+            string dir = Directory.CreateTempSubdirectory().FullName;
+            string destination = Directory.CreateDirectory(Path.Combine(dir, "cache.bin")).FullName;
+            try
+            {
+                // Act
+                AssertException.Throws<IOException>(() =>
+                    FileWithPermissions.WriteToNewFileWithOwnerRWPermissions(destination, new byte[] { 1, 2, 3 }, new TraceSourceLogger(_logger)));
+
+                // Assert
+                Assert.IsTrue(Directory.Exists(destination));
+                Assert.IsEmpty(Directory.GetFiles(dir));
+            }
+            finally
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+#endif
 
         [DoNotRunOnWindows]
         public void CreateAndWriteToFile_SymlinkAtCachePath_ThrowsInvalidOperationException()

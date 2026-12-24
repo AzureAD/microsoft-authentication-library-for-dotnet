@@ -459,6 +459,52 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
             Assert.AreEqual(1, cacheChangedEventFired);
         }
 
+#if NET8_0_OR_GREATER
+        [TestMethod]
+        [DeploymentItem(@"Resources/token_cache_one_acc_seed.json")]
+        public async Task CacheChanged_ReportsAccountAddedByAtomicReplacementAsync()
+        {
+            // Arrange
+            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            {
+                Assert.Inconclusive("Requires Unix file replacement notifications.");
+            }
+
+            var properties = new StorageCreationPropertiesBuilder(
+                Path.GetFileName(_cacheFilePath), Path.GetDirectoryName(_cacheFilePath))
+                .WithUnprotectedFile()
+                .WithCacheChangedEvent(ClientId, "https://login.microsoftonline.com/common")
+                .Build();
+            var replacement = new StorageCreationPropertiesBuilder(properties.CacheFileName + ".new", properties.CacheDirectory)
+                .WithUnprotectedFile()
+                .Build();
+            var changed = new TaskCompletionSource<CacheChangedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnChanged(object sender, CacheChangedEventArgs args) => changed.TrySetResult(args);
+
+            Storage.Create(properties).WriteData(Encoding.UTF8.GetBytes("{}"));
+            var helper = await MsalCacheHelper.CreateAsync(properties).ConfigureAwait(false);
+            helper.CacheChanged += OnChanged;
+            try
+            {
+                // Act
+                string seed = File.ReadAllText(ResourceHelper.GetTestResourceRelativePath("token_cache_one_acc_seed.json"));
+                Storage.Create(replacement).WriteData(Encoding.UTF8.GetBytes(seed));
+                File.Move(replacement.CacheFilePath, _cacheFilePath, overwrite: true);
+
+                // Assert
+                var args = await changed.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                Assert.HasCount(1, args.AccountsAdded);
+                Assert.IsEmpty(args.AccountsRemoved);
+            }
+            finally
+            {
+                helper.CacheChanged -= OnChanged;
+                File.Delete(replacement.CacheFilePath);
+                File.Delete(_cacheFilePath);
+            }
+        }
+#endif
+
         [TestMethod]
         [DeploymentItem(@"Resources/token_cache_adfs.json")]
         [WorkItem(89)] // https://github.com/AzureAD/microsoft-authentication-extensions-for-dotnet/issues/89
