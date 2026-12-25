@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client.ApiConfig.Executors;
 using Microsoft.Identity.Client.ApiConfig.Parameters;
+using Microsoft.Identity.Client.Cache.AppTokens;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.Internal.Requests;
@@ -40,6 +41,7 @@ namespace Microsoft.Identity.Client
             GuardMobileFrameworks();
 
             AppTokenCacheInternal = configuration.AppTokenCacheInternalForTest ?? new TokenCache(ServiceBundle, true);
+            AppTokenStore = configuration.AppTokenStoreOptions is null ? null : new AppTokenStore(configuration.AppTokenStoreOptions);
             Certificate = configuration.ClientCredentialCertificate;
 
             this.ServiceBundle.ApplicationLogger.Verbose(() => $"ConfidentialClientApplication {configuration.GetHashCode()} created");
@@ -230,6 +232,11 @@ namespace Microsoft.Identity.Client
 
         // Stores all app tokens
         internal ITokenCacheInternal AppTokenCacheInternal { get; }
+
+        /// <summary>
+        /// Experimental app token store used by AcquireTokenForClient instead of <see cref="AppTokenCacheInternal"/>, or null.
+        /// </summary>
+        internal AppTokenStore AppTokenStore { get; }
 
         internal override async Task<AuthenticationRequestParameters> CreateRequestParametersAsync(
             AcquireTokenCommonParameters commonParameters,

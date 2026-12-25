@@ -500,5 +500,13 @@ namespace Microsoft.Identity.Client
         public const string InternalCacheDisabledNotSupportedForPublicClient =
             "CacheOptions.DisableInternalCacheOptions is not supported for public client applications. " +
             "This option is intended for confidential client flows where the application manages its own token cache.";
+
+        public const string AppTokenStoreWithCacheOptions =
+            "WithAppTokenStore cannot be combined with CacheOptions.UseSharedCache or CacheOptions.DisableInternalCacheOptions. " +
+            "The app token store replaces the internal app token cache for AcquireTokenForClient.";
+
+        public const string AppTokenStoreWithSerializationCallbacks =
+            "The app token store is enabled, but app token cache serialization callbacks are registered. " +
+            "The store does not use the app token cache; use AppTokenStoreOptions.DistributedStore to share tokens instead.";
     }
 }

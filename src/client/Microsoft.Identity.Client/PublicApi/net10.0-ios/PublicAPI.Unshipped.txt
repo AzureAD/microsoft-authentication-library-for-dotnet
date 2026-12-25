@@ -1,0 +1,11 @@
+const Microsoft.Identity.Client.MsalError.AppTokenStoreIncompatibleConfiguration = "app_token_store_incompatible_configuration" -> string
+Microsoft.Identity.Client.AppTokenStoreOptions
+Microsoft.Identity.Client.AppTokenStoreOptions.AppTokenStoreOptions() -> void
+Microsoft.Identity.Client.AppTokenStoreOptions.DistributedStore.get -> Microsoft.Identity.Client.IAppTokenDistributedStore
+Microsoft.Identity.Client.AppTokenStoreOptions.DistributedStore.set -> void
+Microsoft.Identity.Client.AppTokenStoreOptions.SizeLimitInBytes.get -> long
+Microsoft.Identity.Client.AppTokenStoreOptions.SizeLimitInBytes.set -> void
+Microsoft.Identity.Client.ConfidentialClientApplicationBuilder.WithAppTokenStore(Microsoft.Identity.Client.AppTokenStoreOptions options) -> Microsoft.Identity.Client.ConfidentialClientApplicationBuilder
+Microsoft.Identity.Client.IAppTokenDistributedStore
+Microsoft.Identity.Client.IAppTokenDistributedStore.GetAsync(string key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<byte[]>
+Microsoft.Identity.Client.IAppTokenDistributedStore.SetAsync(string key, byte[] value, System.DateTimeOffset absoluteExpiration, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task
