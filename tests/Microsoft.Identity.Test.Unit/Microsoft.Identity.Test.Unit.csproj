@@ -78,6 +78,8 @@
     <!-- Exercise the Android accessor with a small SharedPreferences test double on desktop test hosts. -->
     <Compile Include="..\..\src\client\Microsoft.Identity.Client\Platforms\Android\AndroidTokenCacheAccessor.cs"
              Link="CacheTests\AndroidTokenCacheAccessor.cs" />
+    <Compile Include="..\..\src\client\Microsoft.Identity.Client\Platforms\Android\AndroidLegacyCachePersistance.cs"
+             Link="CacheTests\AndroidLegacyCachePersistance.cs" />
     <!-- Exercise the Android browser lifecycle with platform test doubles; also build the real Android target. -->
     <Compile Include="..\..\src\client\Microsoft.Identity.Client\Platforms\Android\SystemWebview\AuthenticationActivity.cs"
              Link="WebUITests\AuthenticationActivity.cs" />

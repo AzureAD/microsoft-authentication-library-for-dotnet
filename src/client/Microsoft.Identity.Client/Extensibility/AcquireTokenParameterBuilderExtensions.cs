@@ -56,6 +56,7 @@ namespace Microsoft.Identity.Client.Extensibility
         /// Use this to partition cached access tokens (e.g., isolating short-lived sessions from regular
         /// sessions for the same user). Both <c>AcquireTokenByAuthorizationCode</c> and
         /// <c>AcquireTokenSilent</c> must use the same partition key to match cached entries.
+        /// This overload does not opt in to refresh-token partitioning.
         /// </summary>
         /// <param name="builder">The builder to chain .With methods.</param>
         /// <param name="key">The partition key name.</param>
@@ -86,7 +87,16 @@ namespace Microsoft.Identity.Client.Extensibility
         /// partitioning for this key or undo an earlier opt-in for the same key.
         /// </param>
         /// <returns>The builder to chain .With methods.</returns>
-        /// <remarks>Existing cached refresh tokens retain their partition components when refreshed.</remarks>
+        /// <remarks>
+        /// Without an explicit refresh-token partition key, only unpartitioned refresh tokens
+        /// match, even if the access-token keys match a stored refresh-token partition.
+        /// To reuse a partitioned refresh token, also set <paramref name="partitionRefreshToken"/>
+        /// to <see langword="true"/> on the silent request for the corresponding key.
+        /// Existing cached refresh tokens retain their partition components when refreshed.
+        /// Partitioned refresh tokens are not written to the legacy ADAL cache, and requests
+        /// that enable refresh-token partitioning do not fall back to ADAL on a cache miss.
+        /// Family refresh tokens remain unpartitioned.
+        /// </remarks>
         public static T WithCachePartitionKey<T>(
             this BaseAbstractAcquireTokenParameterBuilder<T> builder,
             string key,
