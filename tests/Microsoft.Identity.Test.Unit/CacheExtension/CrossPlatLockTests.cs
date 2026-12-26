@@ -116,6 +116,78 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
         private static extern int Link(string target, string path);
 
 #if NET8_0_OR_GREATER
+        [RunOnWindows]
+        public void LongLocalPathSupportsAcquisitionContentionAndCleanup()
+        {
+            // Arrange
+            string path = Path.Combine(_root, new string('a', 120), new string('b', 120), "cache.lockfile");
+            Assert.IsGreaterThanOrEqualTo(260, path.Length);
+
+            // Act
+            using (new CrossPlatLock(path, 0, 1))
+            {
+                // Assert
+                Assert.IsTrue(File.Exists(path));
+                Assert.ThrowsExactly<InvalidOperationException>(() => new CrossPlatLock(path, 0, 1));
+            }
+
+            Assert.IsFalse(File.Exists(path));
+        }
+
+        [TestMethod]
+        public void LongWindowsPathsPreserveLocalAndNetworkRoots()
+        {
+            // Arrange
+            string suffix = new string('a', 130) + @"\" + new string('b', 130) + @"\cache.lockfile";
+
+            // Act
+            string local = LockFile.WindowsPath(@"C:\" + suffix);
+            string network = LockFile.WindowsPath(@"\\server\share\" + suffix);
+
+            // Assert
+            Assert.AreEqual(@"\\?\C:\" + suffix, local);
+            Assert.AreEqual(@"\\?\UNC\server\share\" + suffix, network);
+            Assert.AreEqual(network, LockFile.WindowsPath(network));
+            Assert.AreEqual(local, LockFile.WindowsPath(local));
+            Assert.AreEqual(@"\\.\C:\" + suffix, LockFile.WindowsPath(@"\\.\C:\" + suffix));
+        }
+
+        [RunOnLinux]
+        public void LinuxAcquisitionSupportsBufferedOwnerRecordOnPowerPC()
+        {
+            // Arrange
+            int flags = LockFile.LinuxOpenFlags(Architecture.Ppc64le);
+            Assert.AreEqual(0x8000, flags & (0x8000 | 0x20000), "PowerPC requires O_NOFOLLOW without O_DIRECT.");
+
+            // Act
+            using var owner = new CrossPlatLock(LockPath, 0, 1);
+
+            // Assert
+            Assert.IsGreaterThan(0L, new FileInfo(LockPath).Length);
+        }
+
+        [RunOnLinux]
+        public void LinuxStatxWithoutLibcWrapperValidatesLinksAndIdentity()
+        {
+            // Arrange
+            using var stream = File.Create(LockPath);
+            string other = Path.Combine(_root, "other");
+            bool OwnsName(bool acquiring) => LockFile.LinuxOwnsName(LockPath, stream.SafeFileHandle, acquiring, LockFile.StatxSyscall);
+
+            // Act and assert
+            Assert.IsTrue(OwnsName(true));
+            Assert.AreEqual(0, Link(LockPath, other));
+            Assert.ThrowsExactly<InvalidOperationException>(() => OwnsName(true));
+            Assert.IsFalse(OwnsName(false));
+            File.Delete(other);
+            File.Move(LockPath, other);
+            File.CreateSymbolicLink(LockPath, other);
+            Assert.IsFalse(OwnsName(false));
+            File.Delete(LockPath);
+            File.WriteAllText(LockPath, "replacement");
+            Assert.IsFalse(OwnsName(false));
+        }
+
         [TestMethod]
         [DataRow(true)]
         [DataRow(false)]

@@ -63,13 +63,27 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         {
             const uint ReadWriteDelete = 0xC0010000;
             const uint OpenReparsePoint = 0x00200000;
-            var handle = CreateFileW(path, ReadWriteDelete, FileShare.Read, IntPtr.Zero, FileMode.OpenOrCreate, OpenReparsePoint, IntPtr.Zero);
+            var handle = CreateFileW(WindowsPath(path), ReadWriteDelete, FileShare.Read, IntPtr.Zero, FileMode.OpenOrCreate, OpenReparsePoint, IntPtr.Zero);
             if (handle.IsInvalid)
             {
                 throw NativeError();
             }
 
             return handle;
+        }
+
+        internal static string WindowsPath(string fullPath)
+        {
+            // CreateFileW does not add the extended prefix that FileStream uses for long paths.
+            if (fullPath.Length < 260 || fullPath.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+                fullPath.StartsWith(@"\\.\", StringComparison.Ordinal) || fullPath.StartsWith(@"\??\", StringComparison.Ordinal))
+            {
+                return fullPath;
+            }
+
+            return fullPath.StartsWith(@"\\", StringComparison.Ordinal)
+                ? @"\\?\UNC\" + fullPath.Substring(2)
+                : @"\\?\" + fullPath;
         }
 
         [StructLayout(LayoutKind.Explicit, Size = 52)]
@@ -98,8 +112,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
 
             // O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK (never truncate).
             var architecture = RuntimeInformation.ProcessArchitecture;
-            int noFollow = architecture == Architecture.Arm64 || architecture == Architecture.Arm ? 0x8000 : 0x20000;
-            int flags = mac ? 2 | 0x200 | 0x100 | 0x1000000 | 4 : 2 | 0x40 | noFollow | 0x80000 | 0x800;
+            int flags = mac ? 2 | 0x200 | 0x100 | 0x1000000 | 4 : LinuxOpenFlags(architecture);
             const int OwnerReadWrite = 0x180;
             int fd = mac && architecture == Architecture.Arm64
                 ? OpenAppleArm64(path, flags, 0, 0, 0, 0, 0, 0, OwnerReadWrite)
@@ -115,6 +128,19 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             }
 
             return new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+        }
+
+        // These Architecture members are not available in the netstandard2.0 reference assembly.
+        private const Architecture S390x = (Architecture)5;
+        private const Architecture LoongArch64 = (Architecture)6;
+        private const Architecture Armv6 = (Architecture)7;
+        private const Architecture Ppc64le = (Architecture)8;
+        private const Architecture RiscV64 = (Architecture)9;
+
+        internal static int LinuxOpenFlags(Architecture architecture)
+        {
+            int noFollow = architecture is Architecture.Arm64 or Architecture.Arm or Armv6 or Ppc64le ? 0x8000 : 0x20000;
+            return 2 | 0x40 | noFollow | 0x80000 | 0x800;
         }
 
         internal static void RemoveIfOwned(string path, SafeFileHandle handle)
@@ -161,11 +187,26 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 return result == 0 && file.Links == 1 && file.Device == entry.Device && file.Inode == entry.Inode;
             }
 
+            try
+            {
+                return LinuxOwnsName(path, handle, acquiring, Statx);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // Older glibc and musl may lack the wrapper even when the kernel supports statx.
+                return LinuxOwnsName(path, handle, acquiring, StatxSyscall);
+            }
+        }
+
+        internal static bool LinuxOwnsName(string path, SafeFileHandle handle, bool acquiring, StatxOperation stat)
+        {
             const int EmptyPath = 0x1000;
             const int NoFollow = 0x100;
             const int CurrentDirectory = -100;
             const uint BasicStats = 0x7ff;
-            if (Statx(handle.DangerousGetHandle().ToInt32(), "", EmptyPath, BasicStats, out LinuxStat fileInfo) != 0)
+            int result = stat(handle.DangerousGetHandle().ToInt32(), "", EmptyPath, BasicStats, out LinuxStat fileInfo);
+            GC.KeepAlive(handle);
+            if (result != 0)
             {
                 throw NativeError();
             }
@@ -175,8 +216,23 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 Validate(fileInfo.Mode, fileInfo.Links);
             }
 
-            return fileInfo.Links == 1 && Statx(CurrentDirectory, path, NoFollow, BasicStats, out LinuxStat nameInfo) == 0
+            return fileInfo.Links == 1 && stat(CurrentDirectory, path, NoFollow, BasicStats, out LinuxStat nameInfo) == 0
                 && fileInfo.Device == nameInfo.Device && fileInfo.Inode == nameInfo.Inode;
+        }
+
+        internal static int StatxSyscall(int fd, string path, int flags, uint mask, out LinuxStat info)
+        {
+            // Linux UAPI syscall tables; never guess a syscall number for an unknown ABI.
+            int number = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X64 => 332,
+                Architecture.X86 or Ppc64le => 383,
+                Architecture.Arm or Armv6 => 397,
+                Architecture.Arm64 or LoongArch64 or RiscV64 => 291,
+                S390x => 379,
+                _ => throw new PlatformNotSupportedException()
+            };
+            return Syscall((IntPtr)number, (IntPtr)fd, path, (IntPtr)flags, (UIntPtr)mask, out info).ToInt32();
         }
 
         private static void Validate(ushort mode, uint links)
@@ -189,7 +245,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
 
         // Linux statx has the same layout on all architectures. Darwin uses the 64-bit inode ABI.
         [StructLayout(LayoutKind.Explicit, Size = 256)]
-        private struct LinuxStat
+        internal struct LinuxStat
         {
             [FieldOffset(16)] internal uint Links;
             [FieldOffset(28)] internal ushort Mode;
@@ -215,6 +271,11 @@ namespace Microsoft.Identity.Client.Extensions.Msal
 
         [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
         private static extern int Flock(SafeFileHandle handle, int operation);
+
+        internal delegate int StatxOperation(int fd, string path, int flags, uint mask, out LinuxStat info);
+
+        [DllImport("libc", EntryPoint = "syscall", SetLastError = true)]
+        private static extern IntPtr Syscall(IntPtr number, IntPtr fd, string path, IntPtr flags, UIntPtr mask, out LinuxStat info);
 
         [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
         private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStat info);
