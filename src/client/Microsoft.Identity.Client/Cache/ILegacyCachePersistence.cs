@@ -5,6 +5,8 @@ namespace Microsoft.Identity.Client.Cache
 {
     internal interface ILegacyCacheRotationPersistence
     {
+        object TransactionLock { get; }
+
         // A null update means no matching copies were found.
         void PersistRotationCleanup(System.Func<byte[], byte[]> removeCopies);
     }

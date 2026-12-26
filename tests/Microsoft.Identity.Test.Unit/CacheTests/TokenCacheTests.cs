@@ -96,9 +96,14 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public async Task FindRefreshTokenAsync_UpgradedCache_SkipsOnlyPartitionedAdalCopiesAsync(bool includeDistinctToken)
+        [DataRow(false, false, false)]
+        [DataRow(true, false, false)]
+        [DataRow(false, true, false)]
+        [DataRow(true, true, false)]
+        [DataRow(false, false, true)]
+        [DataRow(true, true, true)]
+        public async Task FindRefreshTokenAsync_UpgradedCache_SkipsOnlyPartitionedAdalCopiesAsync(
+            bool includeDistinctToken, bool usernameOnly, bool includeHistoricalCopy)
         {
             // Arrange: older versions wrote the same token to both cache formats.
             using var http = new MockHttpManager();
@@ -115,18 +120,32 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 partitioned.Environment, partitioned.ClientId, response, TestConstants.Utid, partitioned.HomeAccountId);
             CacheFallbackOperations.WriteAdalRefreshToken(bundle.ApplicationLogger, legacy, partitioned, idToken,
                 TestConstants.AuthorityUtidTenant, request.Account.HomeAccountId.ObjectId, response.Scope);
+            if (includeHistoricalCopy)
+            {
+                response.RefreshToken = TestConstants.RTSecret;
+                var historical = new MsalRefreshTokenCacheItem(
+                    partitioned.Environment, partitioned.ClientId, response, partitioned.HomeAccountId, request.CacheKeyComponents);
+                CacheFallbackOperations.WriteAdalRefreshToken(bundle.ApplicationLogger, legacy, historical, idToken,
+                    $"https://{partitioned.Environment}/previous-tenant/", request.Account.HomeAccountId.ObjectId, response.Scope);
+            }
+
             if (includeDistinctToken)
             {
-                response.RefreshToken = TestConstants.RTSecret2;
+                // Native ADAL entries do not carry MSAL client info.
                 var distinct = new MsalRefreshTokenCacheItem(
-                    partitioned.Environment, partitioned.ClientId, response, partitioned.HomeAccountId);
+                    partitioned.Environment, partitioned.ClientId, TestConstants.RTSecret2, null, null, partitioned.HomeAccountId);
                 CacheFallbackOperations.WriteAdalRefreshToken(bundle.ApplicationLogger, legacy, distinct, idToken,
                     ClientApplicationBase.DefaultAuthority, request.Account.HomeAccountId.ObjectId, response.Scope);
             }
 
             var serialized = ((ITokenCacheSerializer)cache).SerializeMsalV3();
             ((ITokenCacheSerializer)cache).DeserializeMsalV3(serialized, shouldClearExistingCache: true);
-            Assert.HasCount(includeDistinctToken ? 2 : 1, AdalCacheOperations.Deserialize(bundle.ApplicationLogger, legacy.LoadCache()));
+            int legacyCount = 1 + (includeDistinctToken ? 1 : 0) + (includeHistoricalCopy ? 1 : 0);
+            Assert.HasCount(legacyCount, AdalCacheOperations.Deserialize(bundle.ApplicationLogger, legacy.LoadCache()));
+            if (usernameOnly)
+            {
+                request.Account = new Account(null, request.Account.Username, partitioned.Environment);
+            }
 
             // Act
             var result = await cache.FindRefreshTokenAsync(request).ConfigureAwait(false);
@@ -151,10 +170,50 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             var rotated = restarted.Accessor.GetAllRefreshTokens().Single();
             Assert.AreEqual(partitioned.CacheKey, rotated.CacheKey);
             Assert.AreEqual(response.RefreshToken, rotated.Secret);
-            var fallback = await restarted.FindRefreshTokenAsync(
-                CreatePartitionRequest(bundle, restarted, partitionRefreshToken: false)).ConfigureAwait(false);
+            var retry = CreatePartitionRequest(bundle, restarted, partitionRefreshToken: false);
+            retry.Account = request.Account;
+            var fallback = await restarted.FindRefreshTokenAsync(retry).ConfigureAwait(false);
             Assert.AreEqual(includeDistinctToken ? TestConstants.RTSecret2 : null, fallback?.Secret);
-            Assert.HasCount(includeDistinctToken ? 1 : 0, AdalCacheOperations.Deserialize(bundle.ApplicationLogger, serializer.SerializeAdalV3()));
+            Assert.HasCount(legacyCount - 1, AdalCacheOperations.Deserialize(bundle.ApplicationLogger, serializer.SerializeAdalV3()));
+        }
+
+        [TestMethod]
+        [DataRow("account")]
+        [DataRow("client")]
+        [DataRow("environment")]
+        public async Task FindRefreshTokenAsync_UsernameOnly_PreservesIndependentLegacyIdentityAsync(string difference)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var bundle = TestCommon.CreateServiceBundleWithCustomHttpManager(http, isInstanceDiscoveryEnabled: false);
+            var legacy = new InMemoryLegacyCachePersistence();
+            ITokenCacheInternal cache = new TokenCache(bundle, false, legacy);
+            cache.SetBeforeAccess(_ => { });
+            var request = CreatePartitionRequest(bundle, cache, partitionRefreshToken: false);
+            var response = TestConstants.CreateMsalTokenResponse();
+            var independent = new MsalRefreshTokenCacheItem(
+                request.AuthorityInfo.Host, bundle.Config.ClientId, response, request.Account.HomeAccountId.Identifier);
+            var idToken = new MsalIdTokenCacheItem(
+                independent.Environment, independent.ClientId, response, TestConstants.Utid, independent.HomeAccountId);
+            CacheFallbackOperations.WriteAdalRefreshToken(bundle.ApplicationLogger, legacy, independent, idToken,
+                TestConstants.AuthorityUtidTenant, request.Account.HomeAccountId.ObjectId, response.Scope);
+            request.Account = new Account(null, request.Account.Username, independent.Environment);
+
+            var otherAccount = difference == "account";
+            cache.Accessor.SaveRefreshToken(new MsalRefreshTokenCacheItem(
+                difference == "environment" ? TestConstants.SovereignNetworkEnvironmentDE : independent.Environment,
+                difference == "client" ? "other-client" : independent.ClientId,
+                TestConstants.RTSecret2,
+                otherAccount ? MockHelpers.CreateClientInfo("other", TestConstants.Utid) : independent.RawClientInfo,
+                null,
+                otherAccount ? "other." + TestConstants.Utid : independent.HomeAccountId,
+                request.CacheKeyComponents));
+
+            // Act
+            var result = await cache.FindRefreshTokenAsync(request).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(independent.Secret, result?.Secret);
         }
 
         [TestMethod]
@@ -276,6 +335,58 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.IsEmpty(AdalCacheOperations.Deserialize(bundle.ApplicationLogger, Convert.FromBase64String(disk)));
             editor.Received(3).Commit();
             editor.DidNotReceive().Apply();
+        }
+
+        [TestMethod]
+        public void AndroidLegacyCache_TransactionsShareCleanupLockAcrossInstances()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var logger = TestCommon.CreateServiceBundleWithCustomHttpManager(http).ApplicationLogger;
+            var preferences = Substitute.For<ISharedPreferences>();
+            var editor = Substitute.For<ISharedPreferencesEditor>();
+            preferences.Edit().Returns(editor);
+            var writer = new AndroidLegacyCachePersistence(logger, () => preferences);
+            var cleaner = new AndroidLegacyCachePersistence(logger, () => preferences);
+            var gate = ((ILegacyCacheRotationPersistence)cleaner).TransactionLock;
+            var observations = new List<bool>();
+            string state = null;
+            preferences.GetString("cache", null).Returns(_ =>
+            {
+                observations.Add(System.Threading.Monitor.IsEntered(gate));
+                return state;
+            });
+            editor.PutString("cache", Arg.Any<string>()).Returns(call =>
+            {
+                state = call.ArgAt<string>(1);
+                return editor;
+            });
+            editor.When(e => e.Apply()).Do(_ => observations.Add(System.Threading.Monitor.IsEntered(gate)));
+            editor.Commit().Returns(_ =>
+            {
+                observations.Add(System.Threading.Monitor.IsEntered(gate));
+                return true;
+            });
+            var response = TestConstants.CreateMsalTokenResponse();
+            var item = new MsalRefreshTokenCacheItem(TestConstants.ProductionPrefNetworkEnvironment,
+                TestConstants.ClientId, response, TestConstants.HomeAccountId);
+            var id = new MsalIdTokenCacheItem(item.Environment, item.ClientId, response, TestConstants.Utid, item.HomeAccountId);
+
+            // Act
+            CacheFallbackOperations.WriteAdalRefreshToken(logger, writer, item, id,
+                TestConstants.AuthorityUtidTenant, TestConstants.Uid, response.Scope);
+            CacheFallbackOperations.RemoveAdalUser(logger, writer, item.ClientId, TestConstants.DisplayableId, null,
+                (_, _) =>
+                {
+                    observations.Add(System.Threading.Monitor.IsEntered(gate));
+                    return false;
+                });
+            CacheFallbackOperations.RemoveAdalRefreshTokenCopies(logger, cleaner, item);
+
+            // Assert: both snapshots, the intermediate account filter and all writes share the cleanup gate.
+            Assert.HasCount(7, observations);
+            Assert.IsTrue(observations.All(held => held));
+            Assert.IsEmpty(AdalCacheOperations.Deserialize(logger, Convert.FromBase64String(state)));
         }
 
         private static AuthenticationRequestParameters CreatePartitionRequest(

@@ -14,7 +14,8 @@ namespace Microsoft.Identity.Client.Platforms.Android
     {
         private const string SharedPreferencesName = "ActiveDirectoryAuthenticationLibrary";
         private const string SharedPreferencesKey = "cache";
-        private static readonly object s_rotationLock = new object();
+        private static readonly object s_transactionLock = new object();
+        object ILegacyCacheRotationPersistence.TransactionLock => s_transactionLock;
         private static bool s_cleanupPending;
 
         private readonly ILoggerAdapter _logger;
@@ -34,7 +35,7 @@ namespace Microsoft.Identity.Client.Platforms.Android
         void ILegacyCacheRotationPersistence.PersistRotationCleanup(Func<byte[], byte[]> removeCopies)
         {
             // All application instances share the same preferences file and in-memory view.
-            lock (s_rotationLock)
+            lock (s_transactionLock)
             {
                 var preferences = _getPreferences();
                 string state = preferences.GetString(SharedPreferencesKey, null);

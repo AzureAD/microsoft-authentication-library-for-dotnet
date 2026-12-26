@@ -581,25 +581,22 @@ namespace Microsoft.Identity.Client
             }
         }
 
-        private static HashSet<string> RemovePartitionedRefreshTokens(List<MsalRefreshTokenCacheItem> refreshTokens)
+        private static List<MsalRefreshTokenCacheItem> GetPartitionedRefreshTokens(
+            List<MsalRefreshTokenCacheItem> refreshTokens, string clientId)
         {
-            // Older caches can contain ADAL copies without the MSAL partition metadata.
-            HashSet<string> partitionedSecrets = null;
+            // Username-only ADAL accounts have no home ID to match until the legacy entry is read.
+            List<MsalRefreshTokenCacheItem> partitioned = null;
             foreach (var item in refreshTokens)
             {
-                if (!MatchesRefreshTokenPartition(item, null))
+                if (!item.IsFRT && !MatchesRefreshTokenPartition(item, null) &&
+                    string.Equals(item.ClientId, clientId, StringComparison.OrdinalIgnoreCase))
                 {
-                    partitionedSecrets ??= new HashSet<string>(StringComparer.Ordinal);
-                    partitionedSecrets.Add(item.Secret);
+                    partitioned ??= new List<MsalRefreshTokenCacheItem>();
+                    partitioned.Add(item);
                 }
             }
 
-            if (partitionedSecrets is not null)
-            {
-                refreshTokens.RemoveAll(static item => !MatchesRefreshTokenPartition(item, null));
-            }
-
-            return partitionedSecrets;
+            return partitioned;
         }
 
         private void FilterRefreshTokensByAdditionalKeyComponents(List<MsalRefreshTokenCacheItem> refreshTokens, AuthenticationRequestParameters requestParams)
@@ -927,11 +924,16 @@ namespace Microsoft.Identity.Client
 
             var requestKey = CacheKeyFactory.GetKeyFromRequest(requestParams);
             var refreshTokens = Accessor.GetAllRefreshTokens(requestKey);
-            HashSet<string> partitionedSecrets = null;
+            List<MsalRefreshTokenCacheItem> partitioned = null;
             requestParams.RequestContext.Logger.Always($"[FindRefreshTokenAsync] Discovered {refreshTokens.Count} refresh tokens in cache using key: {requestKey}");
 
             if (refreshTokens.Count != 0)
             {
+                if (string.IsNullOrEmpty(familyId) && !requestParams.PartitionRefreshToken)
+                {
+                    partitioned = GetPartitionedRefreshTokens(refreshTokens, requestParams.AppConfig.ClientId);
+                }
+
                 FilterRefreshTokensByHomeAccountIdOrAssertion(refreshTokens, requestParams, familyId);
 
                 IEnumerable<string> lookupEnvironments = null;
@@ -950,16 +952,13 @@ namespace Microsoft.Identity.Client
                         item => !aliases.ContainsOrdinalIgnoreCase(item.Environment));
                 }
 
-                if (string.IsNullOrEmpty(familyId))
+                if (string.IsNullOrEmpty(familyId) && requestParams.PartitionRefreshToken)
                 {
-                    if (requestParams.PartitionRefreshToken)
-                    {
-                        FilterRefreshTokensByAdditionalKeyComponents(refreshTokens, requestParams);
-                    }
-                    else
-                    {
-                        partitionedSecrets = RemovePartitionedRefreshTokens(refreshTokens);
-                    }
+                    FilterRefreshTokensByAdditionalKeyComponents(refreshTokens, requestParams);
+                }
+                else if (partitioned is not null)
+                {
+                    refreshTokens.RemoveAll(static item => !MatchesRefreshTokenPartition(item, null));
                 }
 
                 FilterAmbiguousAccountIdentities(refreshTokens, lookupEnvironments, requestParams.RequestContext.Logger);
@@ -1004,6 +1003,7 @@ namespace Microsoft.Identity.Client
                     return null;
                 }
 
+                partitioned?.RemoveAll(item => !aliases.ContainsOrdinalIgnoreCase(item.Environment));
                 var refreshToken = CacheFallbackOperations.GetRefreshToken(
                     requestParams.RequestContext.Logger,
                     LegacyCachePersistence,
@@ -1011,7 +1011,7 @@ namespace Microsoft.Identity.Client
                     requestParams.AppConfig.ClientId,
                     requestParams.Account,
                     accountFilter,
-                    partitionedSecrets);
+                    partitioned);
 
                 if (refreshToken is not null && identityFilter is not null)
                 {

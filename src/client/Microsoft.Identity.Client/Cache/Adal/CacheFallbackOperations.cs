@@ -62,12 +62,7 @@ namespace Microsoft.Identity.Client.Cache
                     ResourceInResponse = scope
                 };
 
-                IDictionary<AdalTokenCacheKey, AdalResultWrapper> dictionary = AdalCacheOperations.Deserialize(
-                    logger,
-                    legacyCachePersistence.LoadCache());
-
-                dictionary[key] = wrapper;
-                legacyCachePersistence.WriteCache(AdalCacheOperations.Serialize(logger, dictionary));
+                UpdateLegacyCache(logger, legacyCachePersistence, entries => entries[key] = wrapper);
             }
             catch (Exception ex)
             {
@@ -83,6 +78,29 @@ namespace Microsoft.Identity.Client.Cache
 
                 logger.WarningPiiWithPrefix(ex, "An error occurred while writing MSAL refresh token to the cache in ADAL format. " +
                              "For details please see https://aka.ms/net-cache-persistence-errors. ");
+            }
+        }
+
+        private static void UpdateLegacyCache(ILoggerAdapter logger, ILegacyCachePersistence persistence,
+            Action<IDictionary<AdalTokenCacheKey, AdalResultWrapper>> update)
+        {
+            void ApplyUpdate()
+            {
+                var entries = AdalCacheOperations.Deserialize(logger, persistence.LoadCache());
+                update(entries);
+                persistence.WriteCache(AdalCacheOperations.Serialize(logger, entries));
+            }
+
+            if (persistence is ILegacyCacheRotationPersistence shared)
+            {
+                lock (shared.TransactionLock)
+                {
+                    ApplyUpdate();
+                }
+            }
+            else
+            {
+                ApplyUpdate();
             }
         }
 
@@ -151,16 +169,15 @@ namespace Microsoft.Identity.Client.Cache
         {
             try
             {
-                IDictionary<AdalTokenCacheKey, AdalResultWrapper> adalCache =
-                    AdalCacheOperations.Deserialize(logger, legacyCachePersistence.LoadCache());
-
-                if (!string.IsNullOrEmpty(accountOrUserId))
+                UpdateLegacyCache(logger, legacyCachePersistence, adalCache =>
                 {
-                    RemoveEntriesWithMatchingId(clientId, accountOrUserId, adalCache, accountFilter);
-                }
+                    if (!string.IsNullOrEmpty(accountOrUserId))
+                    {
+                        RemoveEntriesWithMatchingId(clientId, accountOrUserId, adalCache, accountFilter);
+                    }
 
-                RemoveEntriesWithMatchingName(logger, clientId, displayableId, adalCache, accountFilter);
-                legacyCachePersistence.WriteCache(AdalCacheOperations.Serialize(logger, adalCache));
+                    RemoveEntriesWithMatchingName(logger, clientId, displayableId, adalCache, accountFilter);
+                });
             }
             catch (Exception ex)
             {
@@ -286,7 +303,7 @@ namespace Microsoft.Identity.Client.Cache
            string clientId,
            IAccount account,
            Func<IAccount, string, bool> accountFilter = null,
-           ISet<string> partitionedSecrets = null)
+           IReadOnlyCollection<MsalRefreshTokenCacheItem> partitioned = null)
         {
             try
             {
@@ -325,8 +342,24 @@ namespace Microsoft.Identity.Client.Cache
                     return null;
                 }
 
+                bool IsPartitionedCopy(AdalResultWrapper entry)
+                {
+                    if (partitioned is not { Count: > 0 })
+                    {
+                        return false;
+                    }
+
+                    // Older MSAL exports under other tenant keys can predate the current token.
+                    // Keep ambiguous copies out of fallback without deleting independent ADAL data.
+                    string homeId = GetHomeAccountId(entry);
+                    return partitioned.Any(item =>
+                        string.Equals(item.Secret, entry.RefreshToken, StringComparison.Ordinal) ||
+                        (!string.IsNullOrEmpty(homeId) && !string.IsNullOrEmpty(item.RawClientInfo) &&
+                            item.MatchesHomeAccountId(homeId)));
+                }
+
                 return listToProcess.Where(entry => IsAccountAllowed(entry, accountFilter) &&
-                    partitionedSecrets?.Contains(entry.Value.RefreshToken) != true)
+                    !IsPartitionedCopy(entry.Value))
                     .Select(adalEntry => new MsalRefreshTokenCacheItem(
                       new Uri(adalEntry.Key.Authority).Host,
                       adalEntry.Key.ClientId,
