@@ -17,6 +17,13 @@ steps:
   inputs:
     version: 10.x
 
+- task: DotNetCoreCLI@2
+  displayName: 'Run Extensions lock and directory tests on macOS'
+  inputs:
+    command: 'test'
+    projects: 'tests/Microsoft.Identity.Test.Unit/Microsoft.Identity.Test.Unit.csproj'
+    arguments: '--configuration ${{ parameters.BuildConfiguration }} --framework net10.0 --filter FullyQualifiedName~CrossPlatLockTests --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true'
+
 - task: Bash@3
   displayName: 'Select Xcode 26.3 for the pinned .NET 10 Apple workload'
   inputs:

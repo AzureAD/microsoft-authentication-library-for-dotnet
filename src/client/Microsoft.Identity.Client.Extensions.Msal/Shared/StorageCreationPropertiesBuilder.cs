@@ -9,6 +9,12 @@ namespace Microsoft.Identity.Client.Extensions.Msal
     /// <summary>
     /// An incremental builder for <see cref="StorageCreationProperties"/> objects.
     /// </summary>
+    /// <remarks>
+    /// Choose a trusted cache directory and ancestors where untrusted users cannot replace entries.
+    /// On Unix, new directories request owner-only access (0700, subject to umask).
+    /// For shared use, provision the directory and its permissions before use.
+    /// Existing directory permissions and Windows ACL inheritance are not changed.
+    /// </remarks>
     public class StorageCreationPropertiesBuilder
     {
         private readonly string _cacheFileName;

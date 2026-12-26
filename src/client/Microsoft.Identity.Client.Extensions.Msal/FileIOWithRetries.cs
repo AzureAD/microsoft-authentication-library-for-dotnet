@@ -65,9 +65,8 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             string directoryForCacheFile = Path.GetDirectoryName(filePath);
             if (!Directory.Exists(directoryForCacheFile))
             {
-                string directory = Path.GetDirectoryName(filePath);
-                logger.LogInformation($"Creating directory '{directory}'");
-                Directory.CreateDirectory(directory);
+                logger.LogInformation("Creating cache directory");
+                CacheDirectory.Create(directoryForCacheFile);
             }
         }
 

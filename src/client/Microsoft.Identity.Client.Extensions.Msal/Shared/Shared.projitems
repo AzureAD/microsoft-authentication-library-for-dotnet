@@ -11,6 +11,8 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)Constants.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)CrossPlatLock.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)CacheDirectory.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)LockFile.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)EnvUtils.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InteropException.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Linux\GError.cs" />
