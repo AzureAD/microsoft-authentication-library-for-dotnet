@@ -109,8 +109,34 @@ namespace Microsoft.Identity.Client.Platforms.Android
             }
 
             var editor = storage.Preferences.Edit();
+            if (item is MsalRefreshTokenCacheItem refreshToken && !refreshToken.IsFRT)
+            {
+                RemoveLegacyFamilyEntry(refreshToken, store, editor);
+            }
+
             editor.PutString(storage.Key, item.ToJObject().ToString());
             editor.Apply();
+        }
+
+        private static void RemoveLegacyFamilyEntry(
+            MsalRefreshTokenCacheItem item,
+            (ISharedPreferences Legacy, ISharedPreferences Subject) store,
+            ISharedPreferencesEditor editor)
+        {
+            // Older Android versions stored ordinary RTs under the family key without serializing family_id.
+            const string legacyFamilyId = "1";
+            string familyKey = MsalCacheKeys.GetCredentialKey(item.HomeAccountId, item.Environment,
+                StorageJsonValues.CredentialTypeRefreshToken, legacyFamilyId, tenantId: null, scopes: null);
+            var storage = GetStorage(item, familyKey, store);
+            var existing = Read(storage.Preferences.GetString(storage.Key, null), MsalRefreshTokenCacheItem.FromJsonString);
+            if (existing is not null && !existing.IsFRT && existing.AdditionalCacheKeyComponents is null &&
+                !string.Equals(existing.CacheKey, familyKey, StringComparison.Ordinal) &&
+                existing.MatchesAccountIdentity(item.HomeAccountId, item.RawClientInfo) &&
+                string.Equals(existing.Environment, item.Environment, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(existing.ClientId, item.ClientId, StringComparison.OrdinalIgnoreCase))
+            {
+                editor.Remove(storage.Key);
+            }
         }
         #endregion
 
@@ -140,6 +166,12 @@ namespace Microsoft.Identity.Client.Platforms.Android
         {
             var storage = GetStorage(item, cacheKey, store);
             var editor = storage.Preferences.Edit();
+            if (item is MsalRefreshTokenCacheItem refreshToken && !refreshToken.IsFRT &&
+                refreshToken.AdditionalCacheKeyComponents is null)
+            {
+                RemoveLegacyFamilyEntry(refreshToken, store, editor);
+            }
+
             editor.Remove(storage.Key);
             editor.Apply();
         }

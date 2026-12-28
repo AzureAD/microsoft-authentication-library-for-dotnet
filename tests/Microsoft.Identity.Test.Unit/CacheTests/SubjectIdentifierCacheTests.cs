@@ -594,6 +594,97 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.IsFalse(accessToken.IsAndroidCacheItem);
         }
 
+        [TestMethod]
+        [DataRow(false, false)]
+        [DataRow(false, true)]
+        [DataRow(true, false)]
+        [DataRow(true, true)]
+        public void AndroidRefreshToken_UpgradeReplacesOldEntry(bool subject, bool partitioned)
+        {
+            // Arrange
+            var stores = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var accessor = CreateAccessor(stores);
+            string clientInfo = subject ? null : MockHelpers.CreateClientInfo();
+            string account = subject ? "Subject" : ClientInfo.CreateFromJson(clientInfo).ToAccountIdentifier();
+            var old = new MsalRefreshTokenCacheItem("env", TestConstants.ClientId, "old", clientInfo, "1", account);
+            // Previous releases cleared the family after the storage key was computed.
+            old.FamilyId = null;
+            accessor.SaveRefreshToken(old);
+            Assert.AreEqual("old", CreateAccessor(stores).GetAllRefreshTokens().Single().Secret);
+
+            var components = partitioned ? new SortedList<string, string> { ["k"] = "a" } : null;
+            var replacement = new MsalRefreshTokenCacheItem(
+                "env", TestConstants.ClientId, "new", clientInfo, null, account, components);
+
+            // Act
+            CreateAccessor(stores).SaveRefreshToken(replacement);
+
+            // Assert
+            var saved = CreateAccessor(stores).GetAllRefreshTokens().Single();
+            Assert.AreEqual("new", saved.Secret);
+            Assert.AreEqual(replacement.CacheKey, saved.CacheKey);
+            CreateAccessor(stores).DeleteRefreshToken(saved);
+            Assert.IsEmpty(CreateAccessor(stores).GetAllRefreshTokens());
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task AndroidRefreshToken_RemoveBeforeFirstRefreshAsync(bool subject)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var app = CreateApplication(http, genericAuthority: false);
+            var stores = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var accessor = CreateAccessor(stores);
+            string clientInfo = subject ? null : MockHelpers.CreateClientInfo();
+            string account = subject ? "Subject" : ClientInfo.CreateFromJson(clientInfo).ToAccountIdentifier();
+            var old = new MsalRefreshTokenCacheItem("localhost", TestConstants.ClientId, "old", clientInfo, "1", account);
+            old.FamilyId = null;
+            accessor.SaveRefreshToken(old);
+            var cache = (TokenCache)app.UserTokenCacheInternal;
+            cache.Accessor = CreateAccessor(stores);
+            Assert.AreNotEqual(old.CacheKey, cache.Accessor.GetAllRefreshTokens().Single().CacheKey);
+
+            // Act
+            await app.RemoveAsync(new Account(account, null, "localhost")).ConfigureAwait(false);
+
+            // Assert
+            Assert.IsEmpty(CreateAccessor(stores).GetAllRefreshTokens());
+            Assert.IsTrue(stores.Values.All(store => store.Count == 0));
+        }
+
+        [TestMethod]
+        [DataRow("other-client", false)]
+        [DataRow(TestConstants.ClientId, true)]
+        public void AndroidRefreshToken_UpgradePreservesUnrelatedEntry(string clientId, bool familyToken)
+        {
+            // Arrange
+            var stores = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var accessor = CreateAccessor(stores);
+            string clientInfo = MockHelpers.CreateClientInfo();
+            string account = ClientInfo.CreateFromJson(clientInfo).ToAccountIdentifier();
+            var existing = new MsalRefreshTokenCacheItem("env", clientId, "existing", clientInfo, "1", account);
+            if (!familyToken)
+            {
+                existing.FamilyId = null;
+            }
+
+            accessor.SaveRefreshToken(existing);
+
+            // Act
+            accessor.SaveRefreshToken(new MsalRefreshTokenCacheItem(
+                "env", TestConstants.ClientId, "new", clientInfo, null, account));
+
+            // Assert
+            CollectionAssert.AreEquivalent(new[] { "existing", "new" },
+                CreateAccessor(stores).GetAllRefreshTokens().Select(rt => rt.Secret).ToArray());
+
+            var reopened = CreateAccessor(stores);
+            reopened.DeleteRefreshToken(reopened.GetAllRefreshTokens().Single(rt => rt.Secret == "new"));
+            Assert.AreEqual("existing", CreateAccessor(stores).GetAllRefreshTokens().Single().Secret);
+        }
+
         private static void SeedLegacyStore(Dictionary<string, Dictionary<string, object>> stores,
             string type, MsalCacheItemBase item)
         {
