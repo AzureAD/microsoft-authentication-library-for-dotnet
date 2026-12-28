@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Instance;
 using Microsoft.Identity.Client.Internal;
@@ -96,12 +97,12 @@ namespace Microsoft.Identity.Test.Unit.CoreTests.InstanceTests
                 ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithB2CAuthority(malformedAuthority)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build());
 
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .Build();
 
             Assert.Throws<ArgumentException>(() =>

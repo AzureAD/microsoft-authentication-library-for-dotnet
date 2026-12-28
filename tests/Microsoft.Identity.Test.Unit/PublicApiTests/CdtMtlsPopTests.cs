@@ -229,7 +229,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 httpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority($"https://login.microsoftonline.com/123456-1234-2345-1234561234")
                     .WithHttpManager(httpManager)
                     .BuildConcrete();

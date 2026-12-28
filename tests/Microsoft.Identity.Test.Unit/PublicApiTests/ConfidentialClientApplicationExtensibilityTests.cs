@@ -397,7 +397,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 }
                 else
                 {
-                    builder.WithClientSecret(TestConstants.ClientSecret);
+                    builder.WithLegacyClientSecretForTest(TestConstants.ClientSecret);
                 }
                 var app = builder.BuildConcrete();
 
@@ -584,7 +584,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .OnMsalServiceFailure((AssertionRequestOptions options, ExecutionResult result) =>
                     {
@@ -1008,7 +1008,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .OnCompletion((AssertionRequestOptions options, ExecutionResult result) =>
                     {
@@ -1127,7 +1127,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .OnCompletion((AssertionRequestOptions options, ExecutionResult result) =>
                     {

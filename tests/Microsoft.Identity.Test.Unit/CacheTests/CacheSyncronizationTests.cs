@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
+using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -34,7 +35,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 ConfidentialClientApplication app =
                     ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithAuthority(TestConstants.AuthorityUtidTenant)
                                                               .WithCacheSynchronization(useCacheSyncronization)
                                                               .WithHttpManager(httpManager)

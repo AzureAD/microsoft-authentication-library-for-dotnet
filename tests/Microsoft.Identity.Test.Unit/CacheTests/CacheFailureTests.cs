@@ -22,7 +22,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .Build();
 
                 MsalClientException cacheReadException = null;

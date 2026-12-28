@@ -26,9 +26,11 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task ShouldSupportClientCredentialsWithDuendeDemoInstanceAsync()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create("m2m")
                 .WithOidcAuthority(DemoDuendeSoftwareDotCom)
                 .WithClientSecret("secret")
+#pragma warning restore CS0618
                 .Build();
 
             AuthenticationResult response;
@@ -49,9 +51,11 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         public async Task BadSecret_Duende_Async()
         {
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
             var app = ConfidentialClientApplicationBuilder.Create("m2m")
                 .WithOidcAuthority(DemoDuendeSoftwareDotCom)
                 .WithClientSecret("bad_secret")
+#pragma warning restore CS0618
                 .Build();
 
             var ex = await AssertException.TaskThrowsAsync<MsalServiceException>(() =>

@@ -384,7 +384,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                           .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                                                          .WithClientSecret(TestConstants.ClientSecret)
+                                                          .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                           .WithHttpManager(harness.HttpManager)
                                                           .WithLogging(logCallback)
                                                           .BuildConcrete();
@@ -547,7 +547,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 ExecutionResult capturedResult = null;
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .OnBackgroundTokenRefreshCompleted(r => { capturedResult = r; return Task.CompletedTask; })
                     .BuildConcrete();
@@ -584,7 +584,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 ExecutionResult capturedResult = null;
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .OnBackgroundTokenRefreshCompleted(r => { capturedResult = r; return Task.CompletedTask; })
                     .BuildConcrete();
@@ -618,7 +618,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
             ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithHttpManager(harness.HttpManager)
                 .WithLogging(LocalLogCallback)
                 .OnBackgroundTokenRefreshCompleted(r => { capturedResult = r; return Task.CompletedTask; })

@@ -1,6 +1,9 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
+using System.ComponentModel;
+
 namespace Microsoft.Identity.Client
 {
     /// <summary>
@@ -14,6 +17,15 @@ namespace Microsoft.Identity.Client
         /// is provided by the application registration portal, or provided to Azure AD during the
         /// application registration with PowerShell AzureAD, PowerShell AzureRM, or Azure CLI.
         /// </summary>
+        /// <remarks>
+        /// Retained for compatibility, including configuration binding. JSON and other configuration files do not
+        /// receive compiler warnings. After calling <see cref="ConfidentialClientApplicationBuilder.CreateWithApplicationOptions"/>,
+        /// configure the builder with WithCertificate or callback-based WithClientAssertion instead.
+        /// Register the certificate or configure the federated credential trust before migrating.
+        /// See https://aka.ms/msal-net-client-assertion. Existing secret-based authentication is unchanged.
+        /// </remarks>
+        [Obsolete("Client secrets are not recommended. After CreateWithApplicationOptions, use WithCertificate or callback-based WithClientAssertion with a non-expired signed assertion or supported federated credential. Configure credential trust before migrating. See https://aka.ms/msal-net-client-assertion", false)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public string ClientSecret { get; set; }
 
         /// <summary>

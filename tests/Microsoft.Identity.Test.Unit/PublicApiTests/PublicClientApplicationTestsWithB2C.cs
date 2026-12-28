@@ -288,7 +288,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             {
                 ConfidentialClientApplication app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                                                                             .WithAuthority(new Uri(TestConstants.B2CLoginAuthority), true)
-                                                                            .WithClientSecret(TestConstants.ClientSecret)
+                                                                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                                             .WithHttpManager(httpManager)
                                                                             .BuildConcrete();
 

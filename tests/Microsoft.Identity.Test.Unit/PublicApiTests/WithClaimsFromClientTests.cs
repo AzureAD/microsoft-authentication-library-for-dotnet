@@ -42,7 +42,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .BuildConcrete();
 
             // Act — should not throw
@@ -63,7 +63,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
 
@@ -88,7 +88,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
                 .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
 
@@ -116,7 +116,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -155,7 +155,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -197,7 +197,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -244,7 +244,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -286,7 +286,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -331,7 +331,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
                     .WithAuthority(AzureCloudInstance.AzurePublic, TestConstants.Utid)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();

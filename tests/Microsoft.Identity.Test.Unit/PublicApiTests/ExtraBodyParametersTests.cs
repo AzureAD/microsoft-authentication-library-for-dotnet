@@ -50,7 +50,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var confidentialApp = ConfidentialClientApplicationBuilder
                             .Create(_clientId)
                             .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                            .WithClientSecret("ClientSecret")
+                            .WithLegacyClientSecretForTest("ClientSecret")
                             .WithHttpManager(httpManager)
                             .WithExperimentalFeatures(enableExperimentalFeatures)
                             .BuildConcrete();
@@ -142,7 +142,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var confidentialApp = ConfidentialClientApplicationBuilder
                             .Create(clientId)
                             .WithAuthority("https://login.microsoftonline.com/", tenantId)
-                            .WithClientSecret("ClientSecret")
+                            .WithLegacyClientSecretForTest("ClientSecret")
                             .WithHttpManager(httpManager)
                             .BuildConcrete();
 
@@ -255,7 +255,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var confidentialApp = ConfidentialClientApplicationBuilder
                             .Create(_clientId)
                             .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                            .WithClientSecret("ClientSecret")
+                            .WithLegacyClientSecretForTest("ClientSecret")
                             .WithHttpManager(httpManager)
                             .BuildConcrete();
 
@@ -315,7 +315,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using var httpManager = new MockHttpManager();
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                .WithClientSecret("ClientSecret")
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithHttpManager(httpManager)
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
@@ -358,7 +358,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using var httpManager = new MockHttpManager();
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                .WithClientSecret("ClientSecret")
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithHttpManager(httpManager)
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
@@ -405,7 +405,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
             using var httpManager = new MockHttpManager();
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
                 .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                .WithClientSecret("ClientSecret")
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithHttpManager(httpManager)
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
@@ -448,7 +448,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             // Arrange
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
-                .WithClientSecret("ClientSecret")
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
             var builder = app.AcquireTokenForClient(new[] { _scope })
@@ -480,7 +480,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             // Arrange
             var app = ConfidentialClientApplicationBuilder.Create(_clientId)
-                .WithClientSecret("ClientSecret")
+                .WithLegacyClientSecretForTest("ClientSecret")
                 .WithExperimentalFeatures(true)
                 .BuildConcrete();
             var builder = app.AcquireTokenForClient(new[] { _scope });
@@ -514,7 +514,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var confidentialApp = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                    .WithClientSecret("ClientSecret")
+                    .WithLegacyClientSecretForTest("ClientSecret")
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(enableExperimentalFeatures)
                     .BuildConcrete();
@@ -588,7 +588,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var confidentialApp = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                    .WithClientSecret("ClientSecret")
+                    .WithLegacyClientSecretForTest("ClientSecret")
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -624,7 +624,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var confidentialApp = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                    .WithClientSecret("ClientSecret")
+                    .WithLegacyClientSecretForTest("ClientSecret")
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -652,7 +652,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var confidentialApp1 = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                    .WithClientSecret("ClientSecret")
+                    .WithLegacyClientSecretForTest("ClientSecret")
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();
@@ -685,7 +685,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
                 var confidentialApp2 = ConfidentialClientApplicationBuilder
                     .Create(_clientId)
                     .WithAuthority("https://login.microsoftonline.com/", _tenantId)
-                    .WithClientSecret("ClientSecret")
+                    .WithLegacyClientSecretForTest("ClientSecret")
                     .WithHttpManager(httpManager)
                     .WithExperimentalFeatures(true)
                     .BuildConcrete();

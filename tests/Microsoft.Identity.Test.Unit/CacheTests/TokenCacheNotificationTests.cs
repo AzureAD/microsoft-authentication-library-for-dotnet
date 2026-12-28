@@ -364,7 +364,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 .Create(TestConstants.ClientId)
                 .WithAuthority(new Uri(TestConstants.AuthorityTestTenant))
                 .WithRedirectUri(TestConstants.RedirectUri)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithUserTokenCacheInternalForTest(userTokenCacheInternal)
                 .BuildConcrete();
 
@@ -403,7 +403,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
 
             var cca = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAppTokenCacheInternalForTest(appTokenCache)
                 .BuildConcrete();
 
@@ -434,7 +434,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         {
             var cca = ConfidentialClientApplicationBuilder
                .Create(TestConstants.ClientId)
-               .WithClientSecret(TestConstants.ClientSecret)
+               .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                .BuildConcrete();
 
             Assert.IsFalse((cca.AppTokenCache as ITokenCacheInternal).IsAppSubscribedToSerializationEvents());
@@ -462,7 +462,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 // Arrange
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)     
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .BuildConcrete();
                 CancellationTokenSource cts = new CancellationTokenSource();
@@ -502,7 +502,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 // Arrange
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .BuildConcrete();
                 CancellationTokenSource cts = new CancellationTokenSource();
@@ -545,7 +545,7 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 // Arrange
                 var cca = ConfidentialClientApplicationBuilder
                     .Create(clientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithHttpManager(harness.HttpManager)
                     .BuildConcrete();
 

@@ -479,7 +479,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 var requestHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithClientName("testApiId")
                 .WithClientVersion("testSdkVersion")
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
@@ -508,7 +508,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 var requestHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithClientName("testApiId")
                 .WithClientVersion("testSdkVersion")
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
@@ -536,7 +536,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 var requestHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithClientName(null)
                 .WithClientVersion(null)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
@@ -592,7 +592,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 var requestHandler = _harness.HttpManager.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage();
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(_harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -614,7 +614,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 var requestHandler = _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost();
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(_harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -636,7 +636,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
                 var requestHandler = _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost();
 
                 var cca = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                    .WithClientSecret(TestConstants.ClientSecret)
+                    .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                     .WithAuthority(TestConstants.AuthorityCommonTenant)
                     .WithHttpManager(_harness.HttpManager)
                     .WithCacheOptions(CacheOptions.DisableInternalCacheOptions)
@@ -663,7 +663,7 @@ namespace Microsoft.Identity.Test.Unit.TelemetryTests
         private ConfidentialClientApplication CreateConfidentialClientApp()
         {
             return ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                .WithClientSecret(TestConstants.ClientSecret)
+                .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                 .WithAuthority(TestConstants.AuthorityCommonTenant)
                 .WithHttpManager(_harness.HttpManager)
                 .BuildConcrete();

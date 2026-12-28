@@ -43,9 +43,11 @@ internal class Program
         }
 
         // Failed requests
+#pragma warning disable CS0618 // Intentionally exercise legacy secret authentication.
         builder = ConfidentialClientApplicationBuilder.Create(appConfig.AppId)
             .WithAuthority(appConfig.Authority, false)
             .WithClientSecret("invalid")
+#pragma warning restore CS0618
             .WithLogging(Log, LogLevel.Verbose, true);
 
         cca = builder.Build();

@@ -950,7 +950,7 @@ namespace Microsoft.Identity.Test.Unit.RequestsTests
         {
             var builder = ConfidentialClientApplicationBuilder
                             .Create(TestConstants.ClientId)
-                            .WithClientSecret(TestConstants.ClientSecret)
+                            .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                             .WithAuthority(TestConstants.AuthorityCommonTenant)
                             .WithHttpManager(httpManager);
             if (logCallback != null)

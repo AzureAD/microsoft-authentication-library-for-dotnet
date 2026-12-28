@@ -272,7 +272,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var app = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret("secret")
+                    .WithLegacyClientSecretForTest("secret")
                     .WithLogging(testLogger, false)
                     .WithLogging((_, _, _) => { Assert.Fail("MSAL should not use the logging callback"); })
                     .WithHttpManager(httpManager)
@@ -305,7 +305,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var appBuilder = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret("secret")
+                    .WithLegacyClientSecretForTest("secret")
                     .WithHttpManager(httpManager);
 
                 if (useCallback)
@@ -353,7 +353,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
         {
             var app = ConfidentialClientApplicationBuilder
                 .Create(TestConstants.ClientId)
-                .WithClientSecret("secret")
+                .WithLegacyClientSecretForTest("secret")
                 .WithExperimentalFeatures()
                 .BuildConcrete();
 
@@ -380,7 +380,7 @@ namespace Microsoft.Identity.Test.Unit.PublicApiTests
 
                 var appBuilder = ConfidentialClientApplicationBuilder
                     .Create(TestConstants.ClientId)
-                    .WithClientSecret("secret")
+                    .WithLegacyClientSecretForTest("secret")
                     .WithHttpManager(httpManager);
 
                     stringBuilder = testLogger.StringBuilder;

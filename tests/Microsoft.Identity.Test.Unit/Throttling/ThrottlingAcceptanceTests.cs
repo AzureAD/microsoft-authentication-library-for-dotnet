@@ -172,7 +172,7 @@ namespace Microsoft.Identity.Test.Unit.Throttling
             {
                 var httpManager = httpManagerAndBundle.HttpManager;
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
@@ -211,7 +211,7 @@ namespace Microsoft.Identity.Test.Unit.Throttling
             {
                 var httpManager = httpManagerAndBundle.HttpManager;
                 var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
-                                                              .WithClientSecret(TestConstants.ClientSecret)
+                                                              .WithLegacyClientSecretForTest(TestConstants.ClientSecret)
                                                               .WithHttpManager(httpManager)
                                                               .BuildConcrete();
 
