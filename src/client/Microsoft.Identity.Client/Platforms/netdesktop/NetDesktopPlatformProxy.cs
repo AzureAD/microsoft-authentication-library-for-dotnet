@@ -216,23 +216,12 @@ namespace Microsoft.Identity.Client.Platforms.netdesktop
 
         protected override IFeatureFlags CreateFeatureFlags() => new NetDesktopFeatureFlags();
 
+        /* for test */
+        internal Action<ProcessStartInfo> StartBrowserProcess { get; set; }
+
         public override Task StartDefaultOsBrowserAsync(string url, bool isBrokerConfigured)
         {
-            try
-            {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = url,
-                    UseShellExecute = true
-                };
-                Process.Start(psi);
-            }
-            catch
-            {
-                // hack because of this: https://github.com/dotnet/corefx/issues/10361
-                url = url.Replace("&", "^&");
-                Process.Start(new ProcessStartInfo("cmd", $"/c start {url}") { CreateNoWindow = true });
-            }
+            SystemWebViewOptions.OpenDefaultBrowserOnWindows(url, StartBrowserProcess);
 
             return Task.FromResult(0);
         }

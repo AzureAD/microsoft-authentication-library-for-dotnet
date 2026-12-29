@@ -7,6 +7,12 @@ using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Identity.Client;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+#if NETFRAMEWORK
+using System.Threading.Tasks;
+using Microsoft.Identity.Client.Core;
+using Microsoft.Identity.Client.Platforms.netdesktop;
+using NSubstitute;
+#endif
 
 namespace Microsoft.Identity.Test.Unit.WebUITests
 {
@@ -113,6 +119,34 @@ namespace Microsoft.Identity.Test.Unit.WebUITests
             Assert.HasCount(2, launches);
             AssertUriLaunch(launches[1], "microsoft-edge:" + AuthorizationUrl);
         }
+
+#if NETFRAMEWORK
+        [TestMethod]
+        public async Task StartDefaultOsBrowserAsync_NetFramework_FailureLaunchesEdgeAsync()
+        {
+            // Arrange
+            var launches = new List<ProcessStartInfo>();
+            var proxy = new NetDesktopPlatformProxy(Substitute.For<ILoggerAdapter>())
+            {
+                StartBrowserProcess = startInfo =>
+                {
+                    launches.Add(startInfo);
+                    if (launches.Count == 1)
+                    {
+                        throw new Win32Exception(1155);
+                    }
+                }
+            };
+
+            // Act
+            await proxy.StartDefaultOsBrowserAsync(AuthorizationUrl, false).ConfigureAwait(false);
+
+            // Assert
+            Assert.HasCount(2, launches);
+            AssertUriLaunch(launches[0], AuthorizationUrl);
+            AssertUriLaunch(launches[1], "microsoft-edge:" + AuthorizationUrl);
+        }
+#endif
 
         private static void AssertUriLaunch(ProcessStartInfo startInfo, string expectedUri)
         {
