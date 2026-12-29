@@ -106,6 +106,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         #endregion
 
         [RunOn(TargetFrameworks.NetCore)]
+        [Ignore("Temporarily disabled because the B2C test tenant was deauthed. Re-enable after a replacement B2C tenant is provisioned and the test configuration is updated.")]
         public async Task ROPC_B2C_Async()
         {
             var user = await LabResponseHelper.GetUserConfigAsync(KeyVaultSecrets.UserB2C).ConfigureAwait(false);
