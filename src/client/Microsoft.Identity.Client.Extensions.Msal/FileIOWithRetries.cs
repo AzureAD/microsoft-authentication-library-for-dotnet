@@ -50,14 +50,14 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 if (setChmod600)
                 {
                     logger.LogInformation($"Writing file with chmod 600");
-                    FileWithPermissions.WriteToNewFileWithOwnerRWPermissions(filePath, data);
+                    FileWithPermissions.WriteToNewFileWithOwnerRWPermissions(filePath, data, logger);
                 }
                 else
                 {
                     logger.LogInformation($"Writing file without special permissions");
                     File.WriteAllBytes(filePath, data);
                 }
-            }, logger);
+            }, logger, throwOnFailure: setChmod600 && (SharedUtilities.IsLinuxPlatform() || SharedUtilities.IsMacPlatform()));
         }
 
         private static void EnsureParentDirectoryExists(string filePath, TraceSourceLogger logger)
@@ -131,7 +131,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             }
         }
 
-        internal static void TryProcessFile(Action action, TraceSourceLogger logger)
+        internal static void TryProcessFile(Action action, TraceSourceLogger logger, bool throwOnFailure = false)
         {
             for (int tryCount = 0; tryCount <= FileLockRetryCount; tryCount++)
             {
@@ -144,11 +144,13 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 {
                     Thread.Sleep(TimeSpan.FromMilliseconds(FileLockRetryWaitInMs));
 
-                    
-
                     if (tryCount == FileLockRetryCount)
                     {
                         logger.LogError($"An exception was encountered while processing the cache file ex:'{e}'");
+                        if (throwOnFailure)
+                        {
+                            throw;
+                        }
                     }
                     else
                     {

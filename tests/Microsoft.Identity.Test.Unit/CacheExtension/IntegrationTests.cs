@@ -18,6 +18,138 @@ using NSubstitute.ExceptionExtensions;
 
 namespace Microsoft.Identity.Test.Unit.CacheExtension
 {
+#if NET8_0_OR_GREATER
+    [TestClass]
+    public class UnixPlaintextCacheTests
+    {
+        [TestMethod]
+        public void WriteData_NonWritableDirectoryThrowsAndPreservesExistingCache()
+        {
+            // Arrange
+            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            {
+                Assert.Inconclusive("Requires Unix directory permissions.");
+            }
+
+            var directory = Directory.CreateTempSubdirectory();
+            var originalMode = File.GetUnixFileMode(directory.FullName);
+            try
+            {
+                var properties = new StorageCreationPropertiesBuilder("cache", directory.FullName)
+                    .WithUnprotectedFile()
+                    .Build();
+                var storage = Storage.Create(properties);
+                byte[] initial = Encoding.UTF8.GetBytes("initial");
+                storage.WriteData(initial);
+                File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                try
+                {
+                    File.Create(Path.Combine(directory.FullName, "probe")).Dispose();
+                    Assert.Inconclusive("The current user can bypass directory permissions.");
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // The directory prevents replacement but the existing cache is still writable.
+                }
+
+                // Act
+                Assert.ThrowsExactly<IOException>(() => storage.WriteData(Encoding.UTF8.GetBytes("replacement")));
+
+                // Assert
+                CollectionAssert.AreEqual(initial, File.ReadAllBytes(properties.CacheFilePath));
+                Assert.AreEqual(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(properties.CacheFilePath));
+            }
+            finally
+            {
+                File.SetUnixFileMode(directory.FullName, originalMode);
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public async Task SaveUnencryptedTokenCache_NotifiesLegacyLinuxWatcherAsync()
+        {
+            // Arrange
+            if (!OperatingSystem.IsLinux())
+            {
+                Assert.Inconclusive("Requires Linux file notifications.");
+            }
+
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var properties = new StorageCreationPropertiesBuilder("cache", directory.FullName)
+                    .WithLinuxUnprotectedFile()
+                    .Build();
+                var helper = await MsalCacheHelper.CreateAsync(properties).ConfigureAwait(false);
+                helper.SaveUnencryptedTokenCache(Encoding.UTF8.GetBytes("initial"));
+                byte[] replacement = Encoding.UTF8.GetBytes("replacement");
+                var observed = new TaskCompletionSource<WatcherChangeTypes>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var watcher = new FileSystemWatcher(directory.FullName, properties.CacheFileName);
+                watcher.Changed += (_, args) => observed.TrySetResult(args.ChangeType);
+                watcher.Deleted += (_, args) => observed.TrySetResult(args.ChangeType);
+                watcher.EnableRaisingEvents = true;
+
+                // Act
+                helper.SaveUnencryptedTokenCache(replacement);
+
+                // Assert
+                var change = await observed.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                Assert.AreEqual(WatcherChangeTypes.Changed, change);
+                CollectionAssert.AreEqual(replacement, helper.LoadUnencryptedTokenCache());
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task SaveUnencryptedTokenCache_RestrictsNewAndExistingFilesAsync(bool linuxOnly)
+        {
+            // Arrange
+            if (!OperatingSystem.IsLinux() && (linuxOnly || !OperatingSystem.IsMacOS()))
+            {
+                Assert.Inconclusive("Requires a supported Unix plaintext cache.");
+            }
+
+            const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var builder = new StorageCreationPropertiesBuilder("cache", directory.FullName);
+                var properties = (linuxOnly ? builder.WithLinuxUnprotectedFile() : builder.WithUnprotectedFile()).Build();
+                var helper = await MsalCacheHelper.CreateAsync(properties).ConfigureAwait(false);
+                helper.VerifyPersistence();
+                Assert.IsFalse(File.Exists(properties.CacheFilePath));
+
+                // Act
+                byte[] initial = Encoding.UTF8.GetBytes("initial synthetic data");
+                helper.SaveUnencryptedTokenCache(initial);
+
+                // Assert
+                Assert.AreEqual(ownerOnly, File.GetUnixFileMode(properties.CacheFilePath));
+                CollectionAssert.AreEqual(initial, helper.LoadUnencryptedTokenCache());
+
+                // Act
+                File.SetUnixFileMode(properties.CacheFilePath, ownerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                byte[] replacement = Encoding.UTF8.GetBytes("replacement");
+                helper.SaveUnencryptedTokenCache(replacement);
+
+                // Assert
+                Assert.AreEqual(ownerOnly, File.GetUnixFileMode(properties.CacheFilePath));
+                CollectionAssert.AreEqual(replacement, helper.LoadUnencryptedTokenCache());
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+    }
+#endif
+
     [TestClass]
     public class ImportExportTest 
     {

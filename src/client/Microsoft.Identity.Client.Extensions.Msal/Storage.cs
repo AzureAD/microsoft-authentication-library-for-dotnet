@@ -145,6 +145,8 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         /// Protect and write cache data to file. It overrides existing data.
         /// </summary>
         /// <param name="data">Cache data</param>
+        /// <exception cref="IOException">A Unix plaintext cache write failed after retries.
+        /// Atomic replacement requires write access to the cache directory, even for an existing file.</exception>
         public void WriteData(byte[] data)
         {
             if (data == null)
