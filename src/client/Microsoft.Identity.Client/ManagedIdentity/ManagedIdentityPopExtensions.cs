@@ -53,6 +53,13 @@ namespace Microsoft.Identity.Client
                 throw new System.ArgumentNullException(nameof(options));
             }
 
+#if NET10_0_OR_GREATER && !ANDROID && !IOS
+            if (options.HasFicBindingOptions)
+            {
+                throw new System.ArgumentException("Federated assertion binding options are not supported for managed identity.", nameof(options));
+            }
+#endif
+
             if (builder.CommonParameters.PreferMsiV2)
             {
                 throw new MsalClientException(

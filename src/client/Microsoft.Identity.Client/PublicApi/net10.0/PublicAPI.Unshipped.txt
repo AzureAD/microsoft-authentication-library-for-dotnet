@@ -1,0 +1,8 @@
+Microsoft.Identity.Client.AcquireTokenForClientParameterBuilder.WithMtlsProofOfPossession(Microsoft.Identity.Client.AppConfig.PoPOptions options) -> Microsoft.Identity.Client.AcquireTokenForClientParameterBuilder
+Microsoft.Identity.Client.AppConfig.PoPOptions.BindingCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2
+Microsoft.Identity.Client.AppConfig.PoPOptions.BindingCertificate.set -> void
+Microsoft.Identity.Client.AppConfig.PoPOptions.ManagedKeyAlgorithm.get -> string
+Microsoft.Identity.Client.AppConfig.PoPOptions.ManagedKeyAlgorithm.set -> void
+static Microsoft.Identity.Client.AppConfig.PoPOptions.FromKey(System.Security.Cryptography.ECDsa key) -> Microsoft.Identity.Client.AppConfig.PoPOptions
+static Microsoft.Identity.Client.AppConfig.PoPOptions.FromKey(System.Security.Cryptography.MLDsa key) -> Microsoft.Identity.Client.AppConfig.PoPOptions
+static Microsoft.Identity.Client.AppConfig.PoPOptions.FromKey(System.Security.Cryptography.RSA key) -> Microsoft.Identity.Client.AppConfig.PoPOptions

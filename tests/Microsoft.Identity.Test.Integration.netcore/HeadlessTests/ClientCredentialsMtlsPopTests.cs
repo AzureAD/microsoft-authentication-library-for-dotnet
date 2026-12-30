@@ -2,17 +2,20 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal;
+using Microsoft.Identity.Client.Utils;
 using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Integration.Infrastructure;
 using Microsoft.Identity.Test.LabInfrastructure;
@@ -44,6 +47,105 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         public void TestInitialize()
         {
             ApplicationBase.ResetStateForTest();
+        }
+
+        public TestContext TestContext { get; set; }
+
+        [TestMethod]
+        [TestCategory("BearerFicPopE2E")]
+        public Task BearerFicToIndependentBindingAsync() => ExchangeBearerFicAsync("RS256");
+
+        [TestMethod]
+        [TestCategory("BearerFicPopE2E")]
+        [Ignore("ESTS rejects ES256 req_cnf_proof with AADSTS90023. Re-enable when ES256 proofs are supported.")]
+        public Task BearerFicToIndependentBindingEcdsaAsync() => ExchangeBearerFicAsync("ES256");
+
+        [TestMethod]
+        [TestCategory("BearerFicPopE2E")]
+        [Ignore("ESTS rejects ML-DSA-65 with AADSTS90023 or AADSTS5002738. Re-enable when ML-DSA proofs are supported.")]
+        public Task BearerFicToIndependentBindingMlDsaAsync() => ExchangeBearerFicAsync("ML-DSA-65");
+
+        private async Task ExchangeBearerFicAsync(string algorithm)
+        {
+            if (Environment.GetEnvironmentVariable("MSAL_BEARER_FIC_POP_LIVE") != "1")
+            {
+                Assert.Inconclusive("Set MSAL_BEARER_FIC_POP_LIVE=1 to run against the ESTS test slice.");
+            }
+
+            // Arrange: obtain an ordinary bearer assertion once, with the existing lab SNI credential.
+            const string Authority = "https://login.microsoftonline.com/bea21ebe-8b64-4d06-9f6d-6a889b120a7c";
+            using var cert = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
+            using var http = new FicExchangeDiagnostics();
+            var issuer = ConfidentialClientApplicationBuilder.Create(MsiAllowListedAppIdforSNI)
+                .WithAuthority(Authority)
+                .WithCertificate(cert, true)
+                .WithHttpClientFactory(http)
+                .Build();
+            var bearer = await AcquireAsync("Bearer", issuer.AcquireTokenForClient(new[] { TokenExchangeUrl }))
+                .ConfigureAwait(false);
+            Assert.AreEqual("Bearer", bearer.TokenType);
+            TestContext.WriteLine($"Bearer assertion: {bearer.AccessToken.Count(c => c == '.') + 1} segments, expires_on={bearer.ExpiresOn:O}");
+
+            // Act: the resource key is independent of both the SNI certificate and ESTS transport.
+            var app = ConfidentialClientApplicationBuilder.Create(MsiAllowListedAppIdforSNI)
+                .WithAuthority(Authority)
+                .WithExperimentalFeatures()
+                .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(bearer.AccessToken))
+                .WithHttpClientFactory(http)
+                .Build();
+            var request = app.AcquireTokenForClient(new[] { GraphAppScope })
+                .WithMtlsProofOfPossession(new PoPOptions { ManagedKeyAlgorithm = algorithm });
+            string slice = Environment.GetEnvironmentVariable("MSAL_BEARER_FIC_POP_DC");
+            if (!string.IsNullOrWhiteSpace(slice))
+            {
+                request.WithExtraQueryParameters(new Dictionary<string, (string, bool)> { ["dc"] = (slice, false) });
+            }
+
+            var result = await AcquireAsync(algorithm, request).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(Constants.MtlsPoPTokenType, result.TokenType);
+            Assert.IsNotNull(result.BindingCertificate);
+            Assert.AreNotEqual(cert.Thumbprint, result.BindingCertificate.Thumbprint);
+            Assert.IsTrue(result.BindingCertificate.NotAfter.ToUniversalTime() > result.ExpiresOn.UtcDateTime);
+            // Only the lab inspects a readable JWT. Production clients treat access tokens as opaque.
+            string[] parts = result.AccessToken.Split('.');
+            if (parts.Length == 3)
+            {
+                using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(parts[1]));
+                Assert.IsTrue(payload.RootElement.TryGetProperty("cnf", out var cnf) &&
+                    cnf.TryGetProperty("x5t#S256", out var thumbprint) &&
+                    thumbprint.GetString() == result.BindingCertificate.ComputeX5tS256KeyId(),
+                    "The issued token does not confirm the requested binding certificate.");
+                TestContext.WriteLine($"{algorithm}: cnf.x5t#S256 matches BindingCertificate.");
+            }
+            else
+            {
+                TestContext.WriteLine($"{algorithm}: opaque token; cnf not inspected.");
+            }
+
+            async Task<AuthenticationResult> AcquireAsync(string leg, AcquireTokenForClientParameterBuilder request)
+            {
+                var id = Guid.NewGuid();
+                http.Reset();
+                try
+                {
+                    var result = await request.WithCorrelationId(id).ExecuteAsync().ConfigureAwait(false);
+                    TestContext.WriteLine($"{leg}: {result.TokenType}, client-request-id={id}, {http.Status}");
+                    return result;
+                }
+                catch (Exception ex)
+                {
+                    string code = ex is MsalException msal ? msal.ErrorCode : ex.GetType().Name;
+                    string message = $"{leg}: {code}, client-request-id={id}";
+                    if (ex is MsalClientException { ErrorCode: MsalError.InvalidClientAssertion } assertionError)
+                    {
+                        message += " " + assertionError.Message;
+                    }
+
+                    throw new AssertFailedException($"{message}\n{http.Transcript}");
+                }
+            }
         }
 
         [RunOn(SkipConditions.Linux)] // PoP is not supported on Linux

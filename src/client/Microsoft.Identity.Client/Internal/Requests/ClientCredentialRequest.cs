@@ -464,6 +464,15 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 return false;
             }
 
+#if NET10_0_OR_GREATER && !ANDROID && !IOS
+            if (AuthenticationRequestParameters.AuthenticationScheme is BearerFicPopOperation binding &&
+                (!string.Equals(cacheItem.KeyId, binding.KeyId, StringComparison.Ordinal) ||
+                 cacheItem.ExpiresOn >= binding.LatestTokenExpiry))
+            {
+                return false;
+            }
+#endif
+
             // 2) If an mTLS cert is supplied for THIS request, reuse cache only if
             //    the cached token's KeyId matches the one provided in the request.
             X509Certificate2 requestCert = AuthenticationRequestParameters.MtlsCertificate;

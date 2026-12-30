@@ -39,6 +39,10 @@ namespace Microsoft.Identity.Client.OAuth2
         private readonly IHttpManager _httpManager;
         private readonly X509Certificate2 _mtlsCertificate;
 
+#if NET10_0_OR_GREATER && !ANDROID && !IOS
+        internal AuthScheme.PoP.BearerFicPopOperation FicBinding { get; set; }
+#endif
+
         public OAuth2Client(ILoggerAdapter logger, IHttpManager httpManager, X509Certificate2 mtlsCertificate)
         {
             _headers = new Dictionary<string, string>(MsalIdHelper.GetMsalIdParameters(logger));
@@ -154,6 +158,10 @@ namespace Microsoft.Identity.Client.OAuth2
                             endpointUri = requestData.RequestUri;
                         }
 
+#if NET10_0_OR_GREATER && !ANDROID && !IOS
+                        // Sign the exact assertion going on the wire, after all form extensions have run.
+                        FicBinding?.AddProof(_bodyParameters, requestContext.ServiceBundle.PlatformProxy.CryptographyManager);
+#endif
                         tokenPostStarted = typeof(T) == typeof(MsalTokenResponse) && !effectiveCancellationToken.IsCancellationRequested;
                         response = await _httpManager.SendRequestAsync(
                             endpointUri,

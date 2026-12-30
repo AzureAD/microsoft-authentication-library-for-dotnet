@@ -43,6 +43,7 @@ namespace Microsoft.Identity.Client.OAuth2
 
         public const string TokenType = "token_type"; // not a standard OAuth2 param
         public const string RequestConfirmation = "req_cnf"; // not a standard OAuth2 param
+        public const string RequestConfirmationProof = "req_cnf_proof";
         public const string SpaCode = "return_spa_code"; // not a standard OAuth2 param
         public const string FmiPath = "fmi_path"; // not a standard OAuth2 param
         public const string Attributes = "attributes"; // not a standard OAuth2 param

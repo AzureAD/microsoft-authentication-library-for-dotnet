@@ -75,6 +75,17 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
        
             requestParams.SendX5C = clientParameters.SendX5C ?? false;
 
+#if NET10_0_OR_GREATER && !ANDROID && !IOS
+            if (clientParameters.FicBindingOptions is { } options)
+            {
+                MtlsPopParametersInitializer.ValidateAadAuthorityForPop(ServiceBundle);
+                var credential = (ClientAssertionStringDelegateCredential)ServiceBundle.Config.ClientCredential;
+                // Snapshot the resource certificate for this execution, not the token endpoint transport.
+                requestParams.AuthenticationScheme = new BearerFicPopOperation(
+                    credential.BindingCertificates.Resolve(options, DateTimeOffset.UtcNow));
+            }
+#endif
+
             var handler = new ClientCredentialRequest(
                 ServiceBundle,
                 requestParams,

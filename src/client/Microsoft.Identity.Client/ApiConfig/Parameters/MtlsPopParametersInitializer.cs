@@ -244,7 +244,7 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
         /// <see cref="MsalError.MtlsCertificateNotProvided"/> error-code contract before
         /// authority-shape errors surface. See <see cref="InitExplicitMtlsPopAsync"/>.
         /// </summary>
-        private static void ValidateAadAuthorityForPop(IServiceBundle serviceBundle)
+        internal static void ValidateAadAuthorityForPop(IServiceBundle serviceBundle)
         {
             AuthorityInfo authorityInfo = serviceBundle.Config.Authority?.AuthorityInfo;
             if (authorityInfo?.AuthorityType != AuthorityType.Aad)

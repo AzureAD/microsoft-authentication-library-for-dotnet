@@ -37,14 +37,14 @@ namespace Microsoft.Identity.Client.AppConfig
         /// When <see langword="true"/>, the certificate is sent in the TLS handshake instead of as a
         /// JWT assertion in the request body. This controls transport only — the resulting token type
         /// depends on request-level configuration: a plain request produces a Bearer token, while
-        /// <see cref="AcquireTokenForClientParameterBuilder.WithMtlsProofOfPossession"/> produces
+        /// <see cref="AcquireTokenForClientParameterBuilder.WithMtlsProofOfPossession()"/> produces
         /// an mTLS PoP token.
         /// When <see langword="false"/> (default), the certificate is sent as a JWT assertion in the request body.
         /// </summary>
         /// <remarks>
         /// <para>This property sets the default transport for requests that do not explicitly call
-        /// <see cref="AcquireTokenForClientParameterBuilder.WithMtlsProofOfPossession"/>.</para>
-        /// <para>Request-level <see cref="AcquireTokenForClientParameterBuilder.WithMtlsProofOfPossession"/>
+        /// <see cref="AcquireTokenForClientParameterBuilder.WithMtlsProofOfPossession()"/>.</para>
+        /// <para>Request-level <see cref="AcquireTokenForClientParameterBuilder.WithMtlsProofOfPossession()"/>
         /// always implies mTLS transport, regardless of this setting.</para>
         /// <para>This option is supported with certificate-based credentials configured via
         /// <see cref="ConfidentialClientApplicationBuilder.WithCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2, CertificateOptions)"/>

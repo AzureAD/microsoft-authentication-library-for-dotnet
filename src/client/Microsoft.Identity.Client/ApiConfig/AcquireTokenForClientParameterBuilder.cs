@@ -8,6 +8,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client.ApiConfig.Executors;
 using Microsoft.Identity.Client.ApiConfig.Parameters;
+using Microsoft.Identity.Client.AppConfig;
+using Microsoft.Identity.Client.AuthScheme.Bearer;
 using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal;
@@ -90,12 +92,21 @@ namespace Microsoft.Identity.Client
         }
 
         /// <summary>
-        /// Specifies that the certificate provided will be used for PoP tokens with mTLS (Mutual TLS) authentication.
+        /// Requests a certificate-bound token for use with mTLS (Mutual TLS) at the resource.
+        /// On .NET 10, with experimental features enabled and a bearer federated assertion callback,
+        /// MSAL generates an in-memory binding key instead of using mTLS at the token endpoint.
         /// For more information, refer to the <see href="https://aka.ms/mtls-pop">Proof-of-Possession documentation</see>.
         /// </summary>
         /// <returns>The current instance of <see cref="AcquireTokenForClientParameterBuilder"/> to enable method chaining.</returns>
         public AcquireTokenForClientParameterBuilder WithMtlsProofOfPossession()
         {
+#if NET10_0_OR_GREATER && !ANDROID && !IOS
+            if (ServiceBundle.Config.ExperimentalFeaturesEnabled &&
+                ServiceBundle.Config.ClientCredential is ClientAssertionStringDelegateCredential)
+            {
+                return WithMtlsProofOfPossession(new PoPOptions());
+            }
+#endif
             if (ServiceBundle.Config.ClientCredential is CertificateClientCredential certificateCredential)
             {
                 if (certificateCredential.Certificate == null)
@@ -112,6 +123,33 @@ namespace Microsoft.Identity.Client
             CommonParameters.IsMtlsPopRequested = true;
             return this;
         }
+
+#if NET10_0_OR_GREATER && !ANDROID && !IOS
+        /// <summary>
+        /// Experimental: exchange a bearer federated JWT for a certificate-bound token.
+        /// Use the returned <see cref="AuthenticationResult.BindingCertificate"/> at the resource.
+        /// The binding key is not an authentication credential for the token endpoint.
+        /// </summary>
+        /// <remarks>
+        /// MSAL wraps caller-provided keys and managed keys in seven-day certificates and renews them
+        /// before expiry. Do not dispose the shared certificate returned by MSAL. When providing a
+        /// certificate, keep it valid for the token lifetime plus five minutes and manage renewal yourself.
+        /// </remarks>
+        public AcquireTokenForClientParameterBuilder WithMtlsProofOfPossession(PoPOptions options)
+        {
+            ValidateUseOfExperimentalFeature();
+            ArgumentNullException.ThrowIfNull(options);
+            if (ServiceBundle.Config.ClientCredential is not ClientAssertionStringDelegateCredential ||
+                options.MinStrength != MtlsBindingStrength.None)
+            {
+                throw new MsalClientException(MsalError.InvalidCredentialMaterial,
+                    "Independent binding requires a bearer client assertion callback and does not support managed identity attestation.");
+            }
+
+            Parameters.FicBindingOptions = options;
+            return this;
+        }
+#endif
 
         /// <summary>
         /// Please use WithAzureRegion on the ConfidentialClientApplicationBuilder object
@@ -196,6 +234,14 @@ namespace Microsoft.Identity.Client
         protected override void Validate()
         {
             base.Validate();
+
+#if NET10_0_OR_GREATER && !ANDROID && !IOS
+            if (Parameters.FicBindingOptions != null && CommonParameters.AuthenticationOperation is not BearerAuthenticationOperation)
+            {
+                throw new MsalClientException(MsalError.InvalidCredentialMaterial,
+                    "Federated certificate binding cannot be combined with another authentication scheme.");
+            }
+#endif
 
             // Force refresh + AccessTokenHashToRefresh APIs cannot be used together
             if (Parameters.ForceRefresh && !string.IsNullOrEmpty(Parameters.AccessTokenHashToRefresh))
