@@ -49,7 +49,7 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
 #endif
             }
 
-            Assert.IsFalse(File.Exists(path));
+            Assert.AreEqual(SharedUtilities.IsMonoPlatform(), File.Exists(path));
         }
 
         [TestMethod]
@@ -63,11 +63,15 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
             {
                 Assert.ThrowsExactly<InvalidOperationException>(() => new CrossPlatLock(LockPath, 0, 2));
                 Assert.IsTrue(File.Exists(LockPath));
-                Assert.Throws<IOException>(() => File.Open(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
+                if (!SharedUtilities.IsMonoPlatform())
+                {
+                    Assert.Throws<IOException>(() => File.Open(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
+                }
             }
 
             // Assert
-            Assert.IsFalse(File.Exists(LockPath));
+            // Mono leaves the file in place; disposal must still release the lock.
+            Assert.AreEqual(SharedUtilities.IsMonoPlatform(), File.Exists(LockPath));
             using var next = new CrossPlatLock(LockPath, 0, 1);
             Assert.IsTrue(File.Exists(LockPath));
         }
@@ -76,6 +80,11 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
         public void ExistingOwnerBlocksAcquisitionWithoutChangingItsFile()
         {
             // Arrange
+            if (SharedUtilities.IsMonoPlatform())
+            {
+                Assert.Inconclusive("Mono FileShare.None does not acquire a cross-process lock.");
+            }
+
             File.WriteAllText(LockPath, "owner");
             using (File.Open(LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
@@ -116,7 +125,77 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
         [DllImport("libc", EntryPoint = "link")]
         private static extern int Link(string target, string path);
 
+        [RunOnLinux]
+        public void MonoDefersClosingDescriptorsWhenNameChangesAfterLookup()
+        {
+            // Arrange
+            string contender = Path.Combine(_root, "contender");
+            var duplicates = new SafeHandle[2];
+            using (var owner = LockFile.Open(LockPath, mono: true))
+            {
+                string descriptor = $"/proc/self/fdinfo/{owner.DangerousGetHandle()}";
+                if (!File.Exists(descriptor))
+                {
+                    Assert.Inconclusive("Linux descriptor information is unavailable.");
+                }
+
+                // Act: swap the entry after lstat but before the real native open.
+                for (int i = 0; i < duplicates.Length; i++)
+                {
+                    File.WriteAllText(contender, "other");
+                    Assert.ThrowsExactly<IOException>(() => LockFile.MonoLocks.Open(contender, path =>
+                    {
+                        File.Delete(path);
+                        File.Move(LockPath, path);
+                        var duplicate = LockFile.OpenDescriptor(path);
+                        duplicates[i] = duplicate;
+                        return duplicate;
+                    }));
+                    File.Move(contender, LockPath);
+                    Assert.IsFalse(duplicates[i].IsClosed);
+                }
+
+                // Assert
+                Assert.Contains("POSIX", File.ReadAllText(descriptor));
+            }
+
+            foreach (var duplicate in duplicates)
+            {
+                Assert.IsTrue(duplicate.IsClosed);
+            }
+
+            using var next = LockFile.Open(LockPath, mono: true);
+        }
+
 #if NET8_0_OR_GREATER
+        [RunOnLinux]
+        public void MonoContentionPreservesLegacyRecordLockThroughAliases()
+        {
+            // Arrange
+            string alias = Path.Combine(_root, "alias");
+            using (var owner = LockFile.Open(LockPath, mono: true))
+            {
+                string descriptor = $"/proc/self/fdinfo/{owner.DangerousGetHandle()}";
+                if (!File.Exists(descriptor))
+                {
+                    Assert.Inconclusive("Linux descriptor information is unavailable.");
+                }
+
+                // Act
+                Assert.ThrowsExactly<IOException>(() => LockFile.Open(LockPath, mono: true));
+                Assert.AreEqual(0, Link(LockPath, alias));
+                Assert.ThrowsExactly<IOException>(() => LockFile.Open(alias, mono: true));
+                File.Delete(alias);
+
+                // Assert: closing a second descriptor silently releases the POSIX lock but not flock.
+                string locks = File.ReadAllText(descriptor);
+                Assert.Contains("POSIX", locks);
+                Assert.Contains("FLOCK", locks);
+            }
+
+            using var next = LockFile.Open(LockPath, mono: true);
+        }
+
         [RunOnWindows]
         public void LongLocalPathSupportsAcquisitionContentionAndCleanup()
         {

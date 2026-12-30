@@ -3,13 +3,14 @@
 
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Microsoft.Identity.Client.Extensions.Msal
 {
     /// <summary>
     /// A cross-process lock that works on all platforms, implemented using files.
-    /// Does not ensure thread safety, i.e. 2 threads from the same process will pass through this lock.
+    /// Do not rely on this lock for synchronization between threads.
     /// </summary>
     /// <remarks>
     /// Thread locking should be done using <see cref="SemaphoreSlim"/> or another such primitive.
@@ -20,7 +21,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
     {
         internal const int LockfileRetryDelayDefault = 100;
         internal const int LockfileRetryCountDefault = 60000 / LockfileRetryDelayDefault;
-        private FileStream _lockFileStream;
+        private SafeHandle _lockHandle;
         private readonly string _path;
 
         /// <summary>
@@ -34,7 +35,6 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         public CrossPlatLock(string lockfilePath, int lockFileRetryDelay = LockfileRetryDelayDefault, int lockFileRetryCount = LockfileRetryCountDefault)
         {
             Exception exception = null;
-            FileStream fileStream = null;
 
             _path = Path.GetFullPath(lockfilePath);
             CacheDirectory.Create(Path.GetDirectoryName(_path));
@@ -43,32 +43,17 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             {
                 try
                 {
-                    fileStream = LockFile.Open(_path);
-
-                    if (SharedUtilities.IsMonoPlatform())
-                    {
-                        // Mono requires FileStream.Lock to be called to lock the file. Using FileShare.None when creating the
-                        // FileStream is not enough to lock the file on Mono.
-                        fileStream.Lock(0, 0);
-                    }
-
-                    break;
+                    _lockHandle = LockFile.Open(_path, SharedUtilities.IsMonoPlatform());
+                    return;
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    fileStream?.Dispose();
-                    fileStream = null;
                     exception = ex;
                     Thread.Sleep(lockFileRetryDelay);
                 }
-                catch
-                {
-                    fileStream?.Dispose();
-                    throw;
-                }
             }
 
-            _lockFileStream = fileStream ?? throw new InvalidOperationException("Could not get access to the shared lock file.", exception);
+            throw new InvalidOperationException("Could not get access to the shared lock file.", exception);
         }
 
         /// <summary>
@@ -76,11 +61,11 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         /// </summary>
         public void Dispose()
         {
-            using (var stream = Interlocked.Exchange(ref _lockFileStream, null))
+            using (var handle = Interlocked.Exchange(ref _lockHandle, null))
             {
-                if (stream is not null && !SharedUtilities.IsMonoPlatform())
+                if (handle is not null && !SharedUtilities.IsMonoPlatform())
                 {
-                    LockFile.RemoveIfOwned(_path, stream.SafeFileHandle);
+                    LockFile.RemoveIfOwned(_path, handle);
                 }
             }
         }

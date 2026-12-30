@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -11,10 +12,10 @@ namespace Microsoft.Identity.Client.Extensions.Msal
 {
     internal static class LockFile
     {
-        internal static FileStream Open(string path)
+        internal static SafeHandle Open(string path, bool mono)
         {
             bool windows = SharedUtilities.IsWindowsPlatform();
-            SafeFileHandle handle = windows ? OpenWindows(path) : OpenUnix(path);
+            SafeHandle handle = windows ? OpenWindows(path) : OpenUnix(path, mono);
             try
             {
                 if (windows)
@@ -38,6 +39,14 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                         throw NativeError();
                     }
 
+                    // Legacy Mono FileStream.Lock(0, 0) uses a POSIX record lock, not flock.
+                    // The newly opened descriptor is still at offset zero.
+                    const int TryLock = 2;
+                    if (mono && LockF(handle, TryLock, 0) != 0)
+                    {
+                        throw NativeError();
+                    }
+
                     // A previous holder may have unlinked this inode between open and flock.
                     if (!StillOwnsName(path, handle, acquiring: true))
                     {
@@ -45,7 +54,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                     }
                 }
 
-                return new FileStream(handle, FileAccess.ReadWrite);
+                return handle;
             }
             catch
             {
@@ -97,12 +106,12 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, IntPtr security, FileMode mode, uint flags, IntPtr template);
 
         [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out WindowsInfo info);
+        private static extern bool GetFileInformationByHandle(SafeHandle handle, out WindowsInfo info);
 
         [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind, ref byte delete, uint size);
+        private static extern bool SetFileInformationByHandle(SafeHandle handle, int kind, ref byte delete, uint size);
 
-        private static SafeFileHandle OpenUnix(string path)
+        private static UnixLockHandle OpenUnix(string path, bool mono)
         {
             bool mac = SharedUtilities.IsMacPlatform();
             if (!mac && !SharedUtilities.IsLinuxPlatform())
@@ -110,6 +119,12 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 throw new PlatformNotSupportedException();
             }
 
+            return mono ? MonoLocks.Open(path, OpenDescriptor) : OpenDescriptor(path);
+        }
+
+        internal static UnixLockHandle OpenDescriptor(string path)
+        {
+            bool mac = SharedUtilities.IsMacPlatform();
             // O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK (never truncate).
             var architecture = RuntimeInformation.ProcessArchitecture;
             int flags = mac ? 2 | 0x200 | 0x100 | 0x1000000 | 4 : LinuxOpenFlags(architecture);
@@ -127,7 +142,86 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 throw NativeError();
             }
 
-            return new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+            return new UnixLockHandle(fd);
+        }
+
+        // Mono's SafeFileHandle closes only descriptors registered by its own I/O layer.
+        internal sealed class UnixLockHandle : SafeHandleMinusOneIsInvalid
+        {
+            internal (ulong Device, ulong Inode)? RegisteredFile { get; set; }
+
+            internal UnixLockHandle(int fd) : base(ownsHandle: true)
+            {
+                SetHandle((IntPtr)fd);
+            }
+
+            protected override bool ReleaseHandle() => RegisteredFile is { } file
+                ? MonoLocks.Close(file, handle.ToInt32())
+                : PosixClose(handle.ToInt32()) == 0;
+        }
+
+        // Closing ANY descriptor for an inode drops this process's POSIX record locks
+        // on it. Reserve by identity, not path, even while an acquisition is in flight.
+        internal static class MonoLocks
+        {
+            private static readonly Dictionary<(ulong Device, ulong Inode), List<UnixLockHandle>> s_open = new();
+
+            internal static UnixLockHandle Open(string path, Func<string, UnixLockHandle> openDescriptor)
+            {
+                lock (s_open)
+                {
+                    if (s_open.Count > 0)
+                    {
+                        if (TryReadName(path, out var name))
+                        {
+                            if (s_open.ContainsKey(name))
+                            {
+                                throw new IOException("The lock file is already open in this process.");
+                            }
+                        }
+                        else if (Marshal.GetLastWin32Error() != 2) // ENOENT
+                        {
+                            throw NativeError();
+                        }
+                    }
+
+                    var handle = openDescriptor(path);
+                    try
+                    {
+                        var info = ReadFile(handle);
+                        var key = (info.Device, info.Inode);
+                        if (s_open.TryGetValue(key, out var pending))
+                        {
+                            // The name changed between lstat and open. Defer this close
+                            // until the original owner releases its record lock.
+                            pending ??= s_open[key] = new List<UnixLockHandle>();
+                            pending.Add(handle);
+                            handle = null;
+                            throw new IOException("The lock file changed during acquisition.");
+                        }
+
+                        s_open.Add(key, null);
+                        handle.RegisteredFile = key;
+                        return handle;
+                    }
+                    catch
+                    {
+                        handle?.Dispose();
+                        throw;
+                    }
+                }
+            }
+
+            internal static bool Close((ulong Device, ulong Inode) key, int fd)
+            {
+                lock (s_open)
+                {
+                    var pending = s_open[key];
+                    s_open.Remove(key);
+                    pending?.ForEach(handle => handle.Dispose());
+                    return PosixClose(fd) == 0;
+                }
+            }
         }
 
         // These Architecture members are not available in the netstandard2.0 reference assembly.
@@ -140,7 +234,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             return 2 | 0x40 | noFollow | 0x80000 | 0x800;
         }
 
-        internal static void RemoveIfOwned(string path, SafeFileHandle handle)
+        internal static void RemoveIfOwned(string path, SafeHandle handle)
         {
             if (SharedUtilities.IsWindowsPlatform())
             {
@@ -164,7 +258,19 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             }
         }
 
-        internal static bool StillOwnsName(string path, SafeFileHandle handle, bool acquiring)
+        internal static bool StillOwnsName(string path, SafeHandle handle, bool acquiring)
+        {
+            var file = ReadFile(handle);
+            if (acquiring)
+            {
+                Validate(file.Mode, file.Links);
+            }
+
+            return file.Links == 1 && TryReadName(path, out var name) &&
+                file.Device == name.Device && file.Inode == name.Inode;
+        }
+
+        private static (ulong Device, ulong Inode, uint Mode, ulong Links) ReadFile(SafeHandle handle)
         {
             if (SharedUtilities.IsMacPlatform())
             {
@@ -175,13 +281,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                     throw NativeError();
                 }
 
-                if (acquiring)
-                {
-                    Validate(file.Mode, file.Links);
-                }
-
-                result = arm ? LStat(path, out DarwinStat entry) : LStat64(path, out entry);
-                return result == 0 && file.Links == 1 && file.Device == entry.Device && file.Inode == entry.Inode;
+                return (unchecked((uint)file.Device), file.Inode, file.Mode, file.Links);
             }
 
             if (LinuxFileStatus.Read(handle, out var status) != 0)
@@ -189,20 +289,28 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 throw NativeError();
             }
 
-            var architecture = RuntimeInformation.ProcessArchitecture;
-            var fileInfo = status.Decode(architecture);
-            if (acquiring)
+            return status.Decode(RuntimeInformation.ProcessArchitecture);
+        }
+
+        private static bool TryReadName(string path, out (ulong Device, ulong Inode) name)
+        {
+            if (SharedUtilities.IsMacPlatform())
             {
-                Validate(fileInfo.Mode, fileInfo.Links);
+                bool arm = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+                int result = arm ? LStat(path, out DarwinStat entry) : LStat64(path, out entry);
+                name = (unchecked((uint)entry.Device), entry.Inode);
+                return result == 0;
             }
 
-            if (fileInfo.Links != 1 || LinuxFileStatus.Read(path, out var nameStatus) != 0)
+            if (LinuxFileStatus.Read(path, out var nameStatus) != 0)
             {
+                name = default;
                 return false;
             }
 
-            var nameInfo = nameStatus.Decode(architecture);
-            return fileInfo.Device == nameInfo.Device && fileInfo.Inode == nameInfo.Inode;
+            var nameInfo = nameStatus.Decode(RuntimeInformation.ProcessArchitecture);
+            name = (nameInfo.Device, nameInfo.Inode);
+            return true;
         }
 
         private static void Validate(uint mode, ulong links)
@@ -230,16 +338,22 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         private static extern int OpenAppleArm64(string path, int flags, int x2, int x3, int x4, int x5, int x6, int x7, int mode);
 
         [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
-        private static extern int Flock(SafeFileHandle handle, int operation);
+        private static extern int Flock(SafeHandle handle, int operation);
+
+        [DllImport("libc", EntryPoint = "lockf", SetLastError = true)]
+        private static extern int LockF(SafeHandle handle, int operation, long length);
+
+        [DllImport("libc", EntryPoint = "close")]
+        private static extern int PosixClose(int fd);
 
         [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
-        private static extern int FStat(SafeFileHandle handle, out DarwinStat info);
+        private static extern int FStat(SafeHandle handle, out DarwinStat info);
 
         [DllImport("libc", EntryPoint = "lstat", SetLastError = true)]
         private static extern int LStat(string path, out DarwinStat info);
 
         [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)]
-        private static extern int FStat64(SafeFileHandle handle, out DarwinStat info);
+        private static extern int FStat64(SafeHandle handle, out DarwinStat info);
 
         [DllImport("libc", EntryPoint = "lstat$INODE64", SetLastError = true)]
         private static extern int LStat64(string path, out DarwinStat info);

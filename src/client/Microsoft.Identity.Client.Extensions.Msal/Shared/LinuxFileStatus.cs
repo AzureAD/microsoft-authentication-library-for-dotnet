@@ -3,7 +3,6 @@
 
 using System;
 using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 
 namespace Microsoft.Identity.Client.Extensions.Msal
 {
@@ -49,7 +48,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             _ => throw new PlatformNotSupportedException()
         };
 
-        internal static int Read(SafeFileHandle handle, out LinuxFileStatus status)
+        internal static int Read(SafeHandle handle, out LinuxFileStatus status)
         {
             try
             {
@@ -76,15 +75,15 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         }
 
         [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
-        private static extern int FStat(SafeFileHandle handle, out LinuxFileStatus status);
+        private static extern int FStat(SafeHandle handle, out LinuxFileStatus status);
         [DllImport("libc", EntryPoint = "lstat", SetLastError = true)]
         private static extern int LStat(string path, out LinuxFileStatus status);
         [DllImport("libc", EntryPoint = "__fstat_time64", SetLastError = true)]
-        private static extern int FStatTime64(SafeFileHandle handle, out LinuxFileStatus status);
+        private static extern int FStatTime64(SafeHandle handle, out LinuxFileStatus status);
         [DllImport("libc", EntryPoint = "__lstat_time64", SetLastError = true)]
         private static extern int LStatTime64(string path, out LinuxFileStatus status);
         [DllImport("libc", EntryPoint = "__fxstat64", SetLastError = true)]
-        internal static extern int FXStat64(int version, SafeFileHandle handle, out LinuxFileStatus status);
+        internal static extern int FXStat64(int version, SafeHandle handle, out LinuxFileStatus status);
         [DllImport("libc", EntryPoint = "__lxstat64", SetLastError = true)]
         internal static extern int LXStat64(int version, string path, out LinuxFileStatus status);
     }
