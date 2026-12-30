@@ -1,0 +1,5 @@
+Microsoft.Identity.Client.AcquireTokenForClientParameterBuilder.WithMtlsProofOfPossession(Microsoft.Identity.Client.AppConfig.PoPOptions options) -> Microsoft.Identity.Client.AcquireTokenForClientParameterBuilder
+Microsoft.Identity.Client.AppConfig.MtlsPopKey
+Microsoft.Identity.Client.AppConfig.MtlsPopKey.AsymmetricKey.get -> System.Security.Cryptography.AsymmetricAlgorithm
+Microsoft.Identity.Client.AppConfig.PoPOptions.BindingKey.get -> Microsoft.Identity.Client.AppConfig.MtlsPopKey
+static Microsoft.Identity.Client.AppConfig.PoPOptions.FromKey(System.Security.Cryptography.AsymmetricAlgorithm key) -> Microsoft.Identity.Client.AppConfig.PoPOptions

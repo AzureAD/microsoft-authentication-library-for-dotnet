@@ -1,7 +1,6 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-#if NET10_0_OR_GREATER && !ANDROID && !IOS
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -98,4 +97,3 @@ namespace Microsoft.Identity.Client.AuthScheme.PoP
         }
     }
 }
-#endif

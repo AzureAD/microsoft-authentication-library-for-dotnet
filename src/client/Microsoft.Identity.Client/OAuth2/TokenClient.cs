@@ -41,9 +41,7 @@ namespace Microsoft.Identity.Client.OAuth2
                _serviceBundle.ApplicationLogger,
                _serviceBundle.HttpManager,
                requestParams.MtlsCertificate);
-#if NET10_0_OR_GREATER && !ANDROID && !IOS
             _oAuth2Client.FicBinding = requestParams.AuthenticationScheme as BearerFicPopOperation;
-#endif
         }
 
         public async Task<MsalTokenResponse> SendTokenRequestAsync(
@@ -115,14 +113,13 @@ namespace Microsoft.Identity.Client.OAuth2
                             response.TokenType));
                 }
 
-#if NET10_0_OR_GREATER && !ANDROID && !IOS
                 if (_oAuth2Client.FicBinding is { } binding &&
                     response.ExpiresIn >= (binding.LatestTokenExpiry - DateTimeOffset.UtcNow).TotalSeconds)
                 {
                     throw new MsalClientException(MsalError.InvalidCertificate,
                         "The binding certificate must remain valid beyond the access token lifetime.");
                 }
-#endif
+
                 return response;
             }
         }

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading;
@@ -58,14 +59,13 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         [TestMethod]
         [TestCategory("BearerFicPopE2E")]
         [Ignore("ESTS rejects ES256 req_cnf_proof with AADSTS90023. Re-enable when ES256 proofs are supported.")]
-        public Task BearerFicToIndependentBindingEcdsaAsync() => ExchangeBearerFicAsync("ES256");
+        public async Task BearerFicToIndependentBindingEcdsaAsync()
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            await ExchangeBearerFicAsync("ES256", PoPOptions.FromKey(key)).ConfigureAwait(false);
+        }
 
-        [TestMethod]
-        [TestCategory("BearerFicPopE2E")]
-        [Ignore("ESTS rejects ML-DSA-65 with AADSTS90023 or AADSTS5002738. Re-enable when ML-DSA proofs are supported.")]
-        public Task BearerFicToIndependentBindingMlDsaAsync() => ExchangeBearerFicAsync("ML-DSA-65");
-
-        private async Task ExchangeBearerFicAsync(string algorithm)
+        private async Task ExchangeBearerFicAsync(string algorithm, PoPOptions options = null)
         {
             if (Environment.GetEnvironmentVariable("MSAL_BEARER_FIC_POP_LIVE") != "1")
             {
@@ -93,8 +93,16 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
                 .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(bearer.AccessToken))
                 .WithHttpClientFactory(http)
                 .Build();
-            var request = app.AcquireTokenForClient(new[] { GraphAppScope })
-                .WithMtlsProofOfPossession(new PoPOptions { ManagedKeyAlgorithm = algorithm });
+            var request = app.AcquireTokenForClient(new[] { GraphAppScope });
+            if (options is null)
+            {
+                request.WithMtlsProofOfPossession();
+            }
+            else
+            {
+                request.WithMtlsProofOfPossession(options);
+            }
+
             string slice = Environment.GetEnvironmentVariable("MSAL_BEARER_FIC_POP_DC");
             if (!string.IsNullOrWhiteSpace(slice))
             {

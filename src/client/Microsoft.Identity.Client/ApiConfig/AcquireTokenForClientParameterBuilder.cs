@@ -93,20 +93,19 @@ namespace Microsoft.Identity.Client
 
         /// <summary>
         /// Requests a certificate-bound token for use with mTLS (Mutual TLS) at the resource.
-        /// On .NET 10, with experimental features enabled and a bearer federated assertion callback,
+        /// With experimental features enabled and a bearer federated assertion callback,
         /// MSAL generates an in-memory binding key instead of using mTLS at the token endpoint.
         /// For more information, refer to the <see href="https://aka.ms/mtls-pop">Proof-of-Possession documentation</see>.
         /// </summary>
         /// <returns>The current instance of <see cref="AcquireTokenForClientParameterBuilder"/> to enable method chaining.</returns>
         public AcquireTokenForClientParameterBuilder WithMtlsProofOfPossession()
         {
-#if NET10_0_OR_GREATER && !ANDROID && !IOS
             if (ServiceBundle.Config.ExperimentalFeaturesEnabled &&
                 ServiceBundle.Config.ClientCredential is ClientAssertionStringDelegateCredential)
             {
                 return WithMtlsProofOfPossession(new PoPOptions());
             }
-#endif
+
             if (ServiceBundle.Config.ClientCredential is CertificateClientCredential certificateCredential)
             {
                 if (certificateCredential.Certificate == null)
@@ -124,21 +123,25 @@ namespace Microsoft.Identity.Client
             return this;
         }
 
-#if NET10_0_OR_GREATER && !ANDROID && !IOS
         /// <summary>
         /// Experimental: exchange a bearer federated JWT for a certificate-bound token.
         /// Use the returned <see cref="AuthenticationResult.BindingCertificate"/> at the resource.
         /// The binding key is not an authentication credential for the token endpoint.
         /// </summary>
         /// <remarks>
-        /// MSAL wraps caller-provided keys and managed keys in seven-day certificates and renews them
-        /// before expiry. Do not dispose the shared certificate returned by MSAL. When providing a
-        /// certificate, keep it valid for the token lifetime plus five minutes and manage renewal yourself.
+        /// MSAL wraps caller-provided or managed keys in seven-day certificates and renews them
+        /// before expiry. Do not dispose the shared certificate returned by MSAL.
+        /// Requires the .NET Framework 4.7.2 or .NET 8+ MSAL asset on a confidential client platform.
         /// </remarks>
+        /// <param name="options">Use <see cref="PoPOptions.FromKey"/> to supply an RSA or ECDSA key.</param>
         public AcquireTokenForClientParameterBuilder WithMtlsProofOfPossession(PoPOptions options)
         {
             ValidateUseOfExperimentalFeature();
-            ArgumentNullException.ThrowIfNull(options);
+            if (options is null)
+            {
+                throw new ArgumentNullException(nameof(options));
+            }
+
             if (ServiceBundle.Config.ClientCredential is not ClientAssertionStringDelegateCredential ||
                 options.MinStrength != MtlsBindingStrength.None)
             {
@@ -149,7 +152,6 @@ namespace Microsoft.Identity.Client
             Parameters.FicBindingOptions = options;
             return this;
         }
-#endif
 
         /// <summary>
         /// Please use WithAzureRegion on the ConfidentialClientApplicationBuilder object
@@ -235,13 +237,11 @@ namespace Microsoft.Identity.Client
         {
             base.Validate();
 
-#if NET10_0_OR_GREATER && !ANDROID && !IOS
-            if (Parameters.FicBindingOptions != null && CommonParameters.AuthenticationOperation is not BearerAuthenticationOperation)
+            if (Parameters.FicBindingOptions is not null && CommonParameters.AuthenticationOperation is not BearerAuthenticationOperation)
             {
                 throw new MsalClientException(MsalError.InvalidCredentialMaterial,
                     "Federated certificate binding cannot be combined with another authentication scheme.");
             }
-#endif
 
             // Force refresh + AccessTokenHashToRefresh APIs cannot be used together
             if (Parameters.ForceRefresh && !string.IsNullOrEmpty(Parameters.AccessTokenHashToRefresh))

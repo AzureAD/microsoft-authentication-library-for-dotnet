@@ -11,9 +11,7 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
     {
         public bool ForceRefresh { get; set; }
 
-#if NET10_0_OR_GREATER && !ANDROID && !IOS
         internal AppConfig.PoPOptions FicBindingOptions { get; set; }
-#endif
 
         /// <summary>
         /// The SHA-256 hash of the access token that should be refreshed.

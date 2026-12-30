@@ -1,7 +1,6 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-#if NET10_0_OR_GREATER
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -24,12 +23,20 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.Identity.Test.Unit
 {
-#pragma warning disable SYSLIB5006 // Experimental .NET ML-DSA API.
     [TestClass]
     public class BearerFicPopTests : TestBase
     {
         private static string Assertion(long exp) =>
             "e30." + Base64UrlHelpers.Encode($"{{\"exp\":{exp},\"sub\":\"test\"}}") + ".signature";
+
+        private static AsymmetricAlgorithm CreateKey(string algorithm) => algorithm switch
+        {
+            "RS256" => RSA.Create(2048),
+            "ES256" => ECDsa.Create(ECCurve.NamedCurves.nistP256),
+            "ES384" => ECDsa.Create(ECCurve.NamedCurves.nistP384),
+            "ES512" => ECDsa.Create(ECCurve.NamedCurves.nistP521),
+            _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
+        };
 
         private static IConfidentialClientApplication CreateApp(MockHttpManager http, Func<string> getAssertion) =>
             ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
@@ -45,35 +52,23 @@ namespace Microsoft.Identity.Test.Unit
         [DataRow("ES256")]
         [DataRow("ES384")]
         [DataRow("ES512")]
-        [DataRow("ML-DSA-44")]
-        [DataRow("ML-DSA-65")]
-        [DataRow("ML-DSA-87")]
-        public async Task ManagedProofUsesExactAssertionAndResourceCertificateAsync(string algorithm)
+        public async Task ProofUsesExactAssertionAndCallerKeyAsync(string algorithm)
         {
             // Arrange
-            if (algorithm.StartsWith("ML-DSA", StringComparison.Ordinal) && !MLDsa.IsSupported)
-            {
-                Assert.Inconclusive("The local provider does not support ML-DSA.");
-            }
-
             using var http = new MockHttpManager();
+            using var key = CreateKey(algorithm);
             long expiry = DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds();
             string assertion = Assertion(expiry);
-            int calls = 0;
-            var app = CreateApp(http, () => { calls++; return assertion; });
+            var app = CreateApp(http, () => assertion);
             var handler = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
-            var options = new PoPOptions { ManagedKeyAlgorithm = algorithm };
+            var options = PoPOptions.FromKey(key);
 
             // Act
             var result = await app.AcquireTokenForClient(TestConstants.s_scope)
                 .WithMtlsProofOfPossession(options).ExecuteAsync().ConfigureAwait(false);
-            var cached = await app.AcquireTokenForClient(TestConstants.s_scope)
-                .WithMtlsProofOfPossession(options).ExecuteAsync().ConfigureAwait(false);
 
             // Assert
-            Assert.AreEqual(1, calls);
-            Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
-            Assert.AreSame(result.BindingCertificate, cached.BindingCertificate);
+            Assert.AreSame(key, options.BindingKey.AsymmetricKey);
             Assert.IsTrue(result.BindingCertificate.NotAfter.ToUniversalTime() > result.ExpiresOn.UtcDateTime);
             Assert.AreEqual(TestConstants.AuthorityTenant + "oauth2/v2.0/token", handler.ActualRequestMessage.RequestUri.GetLeftPart(UriPartial.Path));
             var form = handler.ActualRequestPostData;
@@ -90,59 +85,90 @@ namespace Microsoft.Identity.Test.Unit
             Assert.AreEqual(1, chain.GetArrayLength());
             CollectionAssert.AreEqual(result.BindingCertificate.RawData, chain[0].GetBytesFromBase64());
             Assert.AreEqual(expiry, payload.RootElement.GetProperty("exp").GetInt64());
-            Assert.AreEqual(Base64UrlHelpers.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(assertion))),
+            using var sha256 = SHA256.Create();
+            Assert.AreEqual(Base64UrlHelpers.Encode(sha256.ComputeHash(Encoding.UTF8.GetBytes(assertion))),
                 payload.RootElement.GetProperty("client_assertion_sha256").GetString());
-            VerifySignature(result.BindingCertificate, algorithm, Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]),
+            VerifySignature(key, algorithm, Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]),
                 Base64UrlHelpers.DecodeBytes(parts[2]));
         }
 
-        private static void VerifySignature(X509Certificate2 cert, string algorithm, byte[] input, byte[] signature)
+        private static void VerifySignature(AsymmetricAlgorithm key, string algorithm, byte[] input, byte[] signature)
         {
-            if (algorithm == "RS256")
+            if (key is RSA rsa)
             {
-                using var rsa = cert.GetRSAPublicKey();
                 Assert.IsTrue(rsa.VerifyData(input, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
-            }
-            else if (algorithm.StartsWith("ES", StringComparison.Ordinal))
-            {
-                using var ec = cert.GetECDsaPublicKey();
-                Assert.IsTrue(ec.VerifyData(input, signature, new HashAlgorithmName("SHA" + algorithm[2..]),
-                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
             }
             else
             {
-                using var ml = cert.GetMLDsaPublicKey();
-                Assert.AreEqual(algorithm, ml.Algorithm.Name);
-                Assert.IsTrue(ml.VerifyData(input, signature));
+                var ec = (ECDsa)key;
+                Assert.IsTrue(ec.VerifyData(input, signature, new HashAlgorithmName("SHA" + algorithm.Substring(2))));
             }
         }
 
         [TestMethod]
-        public async Task CallerCertificateAndBearerEntriesAreIsolatedAsync()
+        [DataRow("RS256")]
+        [DataRow("ES256")]
+        public async Task DifferentBindingKeyBypassesCachedTokenAsync(string algorithm)
         {
             // Arrange
             using var http = new MockHttpManager();
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            var request = new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256);
-            var now = DateTimeOffset.UtcNow;
-            using var first = request.CreateSelfSigned(now, now.AddDays(2));
-            using var second = request.CreateSelfSigned(now, now.AddDays(3));
-            var app = CreateApp(http, () => Assertion(now.AddHours(1).ToUnixTimeSeconds()));
-            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "first", tokenType: "mtls_pop");
-            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "second", tokenType: "mtls_pop");
+            using var keyA = CreateKey(algorithm);
+            using var keyB = CreateKey(algorithm);
+            string assertion = Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds());
+            int calls = 0;
+            var app = CreateApp(http, () => { calls++; return assertion; });
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "token-A", tokenType: "mtls_pop");
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "token-B", tokenType: "mtls_pop");
+
+            Task<AuthenticationResult> AcquireAsync(AsymmetricAlgorithm key) =>
+                app.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithMtlsProofOfPossession(PoPOptions.FromKey(key)).ExecuteAsync();
+
+            // Act
+            var firstA = await AcquireAsync(keyA).ConfigureAwait(false);
+            var cachedA = await AcquireAsync(keyA).ConfigureAwait(false);
+            var firstB = await AcquireAsync(keyB).ConfigureAwait(false);
+            var cachedB = await AcquireAsync(keyB).ConfigureAwait(false);
+            var backToA = await AcquireAsync(keyA).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(2, calls);
+            Assert.AreEqual(TokenSource.IdentityProvider, firstA.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(TokenSource.Cache, cachedA.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(TokenSource.IdentityProvider, firstB.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(TokenSource.Cache, cachedB.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(TokenSource.Cache, backToA.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual("token-A", firstA.AccessToken);
+            Assert.AreEqual("token-A", cachedA.AccessToken);
+            Assert.AreEqual("token-B", firstB.AccessToken);
+            Assert.AreEqual("token-B", cachedB.AccessToken);
+            Assert.AreEqual("token-A", backToA.AccessToken);
+            CollectionAssert.AreNotEqual(firstA.BindingCertificate.GetPublicKey(), firstB.BindingCertificate.GetPublicKey());
+            Assert.AreSame(firstA.BindingCertificate, cachedA.BindingCertificate);
+            Assert.AreSame(firstA.BindingCertificate, backToA.BindingCertificate);
+            Assert.AreSame(firstB.BindingCertificate, cachedB.BindingCertificate);
+        }
+
+        [TestMethod]
+        public async Task ManagedBindingAndBearerEntriesAreIsolatedAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var app = CreateApp(http, () => Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "bound", tokenType: "mtls_pop");
             http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "bearer");
 
             // Act
-            var a = await app.AcquireTokenForClient(TestConstants.s_scope)
-                .WithMtlsProofOfPossession(new PoPOptions { BindingCertificate = first }).ExecuteAsync().ConfigureAwait(false);
-            var b = await app.AcquireTokenForClient(TestConstants.s_scope)
-                .WithMtlsProofOfPossession(new PoPOptions { BindingCertificate = second }).ExecuteAsync().ConfigureAwait(false);
+            var bound = await app.AcquireTokenForClient(TestConstants.s_scope)
+                .WithMtlsProofOfPossession().ExecuteAsync().ConfigureAwait(false);
             var bearer = await app.AcquireTokenForClient(TestConstants.s_scope).ExecuteAsync().ConfigureAwait(false);
+            var cached = await app.AcquireTokenForClient(TestConstants.s_scope)
+                .WithMtlsProofOfPossession().ExecuteAsync().ConfigureAwait(false);
 
             // Assert
-            Assert.AreSame(first, a.BindingCertificate);
-            Assert.AreSame(second, b.BindingCertificate);
-            Assert.AreEqual("second", b.AccessToken);
+            Assert.AreSame(bound.BindingCertificate, cached.BindingCertificate);
+            Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual("bound", cached.AccessToken);
             Assert.AreEqual("bearer", bearer.AccessToken);
             Assert.IsNull(bearer.BindingCertificate);
         }
@@ -150,35 +176,18 @@ namespace Microsoft.Identity.Test.Unit
         [TestMethod]
         [DataRow("RS256")]
         [DataRow("ES256")]
-        [DataRow("ML-DSA-65")]
         public void RawKeyCertificateIsStableUntilRotation(string algorithm)
         {
             // Arrange
-            if (algorithm == "ML-DSA-65" && !MLDsa.IsSupported)
-            {
-                Assert.Inconclusive("The local provider does not support ML-DSA.");
-            }
-
-            using IDisposable key = algorithm switch
-            {
-                "RS256" => RSA.Create(2048),
-                "ES256" => ECDsa.Create(ECCurve.NamedCurves.nistP256),
-                _ => MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65)
-            };
-            PoPOptions Options() => key switch
-            {
-                RSA rsa => PoPOptions.FromKey(rsa),
-                ECDsa ec => PoPOptions.FromKey(ec),
-                MLDsa ml => PoPOptions.FromKey(ml),
-                _ => throw new InvalidOperationException()
-            };
-            var provider = new FicBindingCertificates();
+            using var key = CreateKey(algorithm);
+            var bindingKey = PoPOptions.FromKey(key).BindingKey;
+            var certificates = new FicBindingCertificates();
             var now = DateTimeOffset.UtcNow;
 
             // Act
-            var initial = provider.Resolve(Options(), now);
-            var reused = provider.Resolve(Options(), now.AddDays(5));
-            var rotated = provider.Resolve(Options(), now.AddDays(6));
+            var initial = certificates.Resolve(bindingKey, now);
+            var reused = certificates.Resolve(bindingKey, now.AddDays(5));
+            var rotated = certificates.Resolve(bindingKey, now.AddDays(6));
 
             // Assert
             Assert.AreEqual(TimeSpan.FromDays(7), initial.NotAfter.ToUniversalTime() - initial.NotBefore.ToUniversalTime());
@@ -189,26 +198,25 @@ namespace Microsoft.Identity.Test.Unit
                 Assertion(now.AddHours(1).ToUnixTimeSeconds()), new CommonCryptographyManager(), now).Split('.');
             using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(proof[1]));
             Assert.AreEqual(now.AddMinutes(10).ToUnixTimeSeconds(), payload.RootElement.GetProperty("exp").GetInt64());
-            VerifySignature(initial, algorithm, Encoding.ASCII.GetBytes(proof[0] + "." + proof[1]), Base64UrlHelpers.DecodeBytes(proof[2]));
+            VerifySignature(key, algorithm, Encoding.ASCII.GetBytes(proof[0] + "." + proof[1]), Base64UrlHelpers.DecodeBytes(proof[2]));
         }
 
         [TestMethod]
         public async Task ManagedRotationRetainsOutstandingResultsAsync()
         {
             // Arrange
-            var provider = new FicBindingCertificates();
+            var certificates = new FicBindingCertificates();
             var now = DateTimeOffset.UtcNow;
-            var options = new PoPOptions { ManagedKeyAlgorithm = "ES256" };
-            var first = provider.Resolve(options, now);
+            var first = certificates.Resolve(null, now);
 
             // Act
             var renewed = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
-                Task.Run(() => provider.Resolve(options, now.AddDays(6))))).ConfigureAwait(false);
+                Task.Run(() => certificates.Resolve(null, now.AddDays(6))))).ConfigureAwait(false);
 
             // Assert
             Assert.IsTrue(renewed.All(cert => ReferenceEquals(renewed[0], cert)));
             CollectionAssert.AreNotEqual(first.GetPublicKey(), renewed[0].GetPublicKey());
-            using var original = first.GetECDsaPrivateKey();
+            using var original = first.GetRSAPrivateKey();
             Assert.IsNotNull(original);
         }
 
@@ -230,8 +238,8 @@ namespace Microsoft.Identity.Test.Unit
             // Assert
             Assert.AreEqual("{\"test\":\"value\"}", handler.ActualRequestPostData["attributes"]);
             using var publicKey = result.BindingCertificate.GetECDsaPublicKey();
-            CollectionAssert.AreEqual(key.ExportSubjectPublicKeyInfo(), publicKey.ExportSubjectPublicKeyInfo());
-            Assert.IsTrue(publicKey.VerifyData("test"u8, key.SignData("test"u8, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256));
+            byte[] data = Encoding.ASCII.GetBytes("test");
+            Assert.IsTrue(publicKey.VerifyData(data, key.SignData(data, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256));
         }
 
         [TestMethod]
@@ -245,7 +253,7 @@ namespace Microsoft.Identity.Test.Unit
 
             // Act
             var ex = await Assert.ThrowsAsync<MsalClientException>(() => app.AcquireTokenForClient(TestConstants.s_scope)
-                .WithMtlsProofOfPossession(new PoPOptions { ManagedKeyAlgorithm = "ES256" })
+                .WithMtlsProofOfPossession()
                 .WithExtraBodyParameters(new Dictionary<string, string> { [parameter] = "conflict" })
                 .ExecuteAsync()).ConfigureAwait(false);
 
@@ -266,33 +274,51 @@ namespace Microsoft.Identity.Test.Unit
 
             // Act
             var ex = await Assert.ThrowsAsync<MsalClientException>(() => app.AcquireTokenForClient(TestConstants.s_scope)
-                .WithMtlsProofOfPossession(new PoPOptions { ManagedKeyAlgorithm = "ES256" })
+                .WithMtlsProofOfPossession()
                 .ExecuteAsync()).ConfigureAwait(false);
 
             // Assert
             Assert.AreEqual(MsalError.InvalidClientAssertion, ex.ErrorCode);
-            Assert.IsFalse(ex.ToString().Contains(assertion, StringComparison.Ordinal));
+            Assert.DoesNotContain(assertion, ex.ToString());
         }
 
         [TestMethod]
-        public void CannotReplaceInvalidCallerMaterialWithManagedKey()
+        public void FromKeyRejectsNullAndUnsupportedKeys()
+        {
+            // Arrange
+            using var key = ECDiffieHellman.Create();
+
+            // Act & Assert
+            Assert.Throws<ArgumentNullException>(() => PoPOptions.FromKey(null));
+            Assert.Throws<NotSupportedException>(() => PoPOptions.FromKey(key));
+        }
+
+        [TestMethod]
+        public void ManagedIdentityRejectsCallerBindingKey()
         {
             // Arrange
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            var request = new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256);
-            var now = DateTimeOffset.UtcNow;
-            using var certificate = request.CreateSelfSigned(now, now.AddDays(2));
-            using var publicOnly = X509CertificateLoader.LoadCertificate(certificate.RawData);
-            var provider = new FicBindingCertificates();
-            var options = new PoPOptions { BindingCertificate = certificate };
+            var app = ManagedIdentityApplicationBuilder.Create(ManagedIdentityId.SystemAssigned).Build();
+            var request = app.AcquireTokenForManagedIdentity("https://graph.microsoft.com");
 
             // Act & Assert
-            Assert.Throws<MsalClientException>(() => provider.Resolve(options, now.AddDays(2)));
-            Assert.Throws<MsalClientException>(() => provider.Resolve(options, now.AddHours(-1)));
-            Assert.Throws<MsalClientException>(() => provider.Resolve(new PoPOptions { BindingCertificate = publicOnly }, now));
-            Assert.Throws<ArgumentException>(() => provider.Resolve(new PoPOptions { ManagedKeyAlgorithm = "unknown" }, now));
-            options.ManagedKeyAlgorithm = "ES256";
-            Assert.Throws<ArgumentException>(() => provider.Resolve(options, now));
+            Assert.Throws<ArgumentException>(() => request.WithMtlsProofOfPossession(PoPOptions.FromKey(key)));
+        }
+
+        [TestMethod]
+        public void BearerFicRejectsManagedIdentityAttestation()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var app = CreateApp(http, () => Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
+            var options = new PoPOptions { MinStrength = MtlsBindingStrength.KeyGuard };
+
+            // Act
+            var ex = Assert.Throws<MsalClientException>(() => app.AcquireTokenForClient(TestConstants.s_scope)
+                .WithMtlsProofOfPossession(options));
+
+            // Assert
+            Assert.AreEqual(MsalError.InvalidCredentialMaterial, ex.ErrorCode);
         }
 
         [TestMethod]
@@ -317,6 +343,4 @@ namespace Microsoft.Identity.Test.Unit
             Assert.AreEqual(TokenSource.IdentityProvider, next.AuthenticationResultMetadata.TokenSource);
         }
     }
-#pragma warning restore SYSLIB5006
 }
-#endif
