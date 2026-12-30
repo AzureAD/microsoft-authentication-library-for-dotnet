@@ -357,6 +357,99 @@ namespace Microsoft.Identity.Test.Unit.ApiConfigTests
         }
 
         [TestMethod]
+        [DataRow("LOGIN.MICROSOFTONLINE.US", "login.microsoftonline.us", true)]
+        [DataRow("custom.example", "custom.example", false)]
+        [DataRow("[2001:db8::1]", "[2001:db8::1]", false)]
+        public void CreateAuthorityWithEnvironment_ReplacesOnlyHost(string environment, string expectedHost, bool validateAuthority)
+        {
+            // Arrange
+            var authority = Authority.CreateAuthority("https://login.microsoftonline.com:444/tenant/", validateAuthority);
+
+            // Act
+            var result = Authority.CreateAuthorityWithEnvironment(authority.AuthorityInfo, environment);
+
+            // Assert
+            Assert.AreEqual($"https://{expectedHost}:444/tenant/", result.AuthorityInfo.CanonicalAuthority.AbsoluteUri);
+            Assert.AreEqual(validateAuthority, result.AuthorityInfo.ValidateAuthority);
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow(" login.example ")]
+        [DataRow("login.example\t")]
+        [DataRow("https://login.example")]
+        [DataRow("login.example:443")]
+        [DataRow("login.example/tenant")]
+        [DataRow("login.example\\tenant")]
+        [DataRow("user@login.example")]
+        [DataRow("login.example?query")]
+        [DataRow("login.example#fragment")]
+        public void CreateAuthorityWithEnvironment_RejectsValuesThatAreNotHosts(string environment)
+        {
+            // Arrange
+            var authorityInfo = s_commonAuthority.AuthorityInfo;
+
+            // Act
+            var exception = Assert.Throws<ArgumentException>(() => Authority.CreateAuthorityWithEnvironment(authorityInfo, environment));
+
+            // Assert
+            Assert.AreEqual(nameof(environment), exception.ParamName);
+        }
+
+        [TestMethod]
+        public void CreateAuthorityWithEnvironment_LeavesNonAadAuthorityUnchanged()
+        {
+            // Arrange
+            var authorityInfo = s_b2cAuthority.AuthorityInfo;
+
+            // Act
+            var result = Authority.CreateAuthorityWithEnvironment(authorityInfo, null);
+
+            // Assert
+            Assert.AreEqual(authorityInfo.CanonicalAuthority, result.AuthorityInfo.CanonicalAuthority);
+        }
+
+        [TestMethod]
+        [DataRow(null, TestConstants.Utid)]
+        [DataRow(TestConstants.AuthorityCommonTenant, TestConstants.Utid)]
+        [DataRow(TestConstants.AuthorityUtid2Tenant, TestConstants.Utid2)]
+        public async Task CreateAuthorityForRequestAsync_UsesAccountHostAndResolvedTenantAsync(string requestAuthority, string expectedTenant)
+        {
+            // Arrange
+            _testRequestContext.ServiceBundle.Config.Authority = s_commonAuthority;
+            _testRequestContext.ServiceBundle.Config.MultiCloudSupportEnabled = true;
+            var account = new Account(TestConstants.s_userIdentifier, "username", "login.microsoftonline.us");
+            var requestAuthorityInfo = requestAuthority is null ? null : Authority.CreateAuthority(requestAuthority, true).AuthorityInfo;
+
+            // Act
+            var result = await Authority.CreateAuthorityForRequestAsync(_testRequestContext, requestAuthorityInfo, account).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(account.Environment, result.AuthorityInfo.Host);
+            Assert.AreEqual(expectedTenant, result.TenantId);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task CreateAuthorityForRequestAsync_ValidatesMultiCloudAccountEnvironmentAsync(bool withRequestAuthority)
+        {
+            // Arrange
+            _testRequestContext.ServiceBundle.Config.Authority = s_commonAuthority;
+            _testRequestContext.ServiceBundle.Config.MultiCloudSupportEnabled = true;
+            var account = new Account(TestConstants.s_userIdentifier, "username", "login.example/tenant");
+            var requestAuthority = withRequestAuthority ? s_utidAuthority.AuthorityInfo : null;
+
+            // Act
+            var exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => Authority.CreateAuthorityForRequestAsync(_testRequestContext, requestAuthority, account)).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual("environment", exception.ParamName);
+        }
+
+        [TestMethod]
         public async Task AuthorityMismatchTestAsync()
         {
             _testRequestContext.ServiceBundle.Config.Authority = s_utidAuthority;
