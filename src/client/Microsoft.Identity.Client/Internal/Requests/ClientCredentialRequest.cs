@@ -464,7 +464,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 return false;
             }
 
-            if (AuthenticationRequestParameters.AuthenticationScheme is BearerFicPopOperation binding &&
+            if (AuthenticationRequestParameters.RequestContext.BearerFicBinding is { } binding &&
                 (!string.Equals(cacheItem.KeyId, binding.KeyId, StringComparison.Ordinal) ||
                  cacheItem.ExpiresOn >= binding.LatestTokenExpiry))
             {

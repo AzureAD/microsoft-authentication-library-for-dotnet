@@ -53,11 +53,6 @@ namespace Microsoft.Identity.Client
                 throw new System.ArgumentNullException(nameof(options));
             }
 
-            if (options.BindingKey is not null)
-            {
-                throw new System.ArgumentException("Federated assertion binding options are not supported for managed identity.", nameof(options));
-            }
-
             if (builder.CommonParameters.PreferMsiV2)
             {
                 throw new MsalClientException(

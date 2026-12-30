@@ -169,11 +169,12 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         /// <summary>
         /// Effective authentication operation (scheme) for this request.
-        /// Defaults to the app's configured operation unless a request-scoped override is applied.
+        /// Independent FIC binding is fixed at preflight. Other requests can override the configured
+        /// operation, for example when retrying with a fresh authentication certificate.
         /// </summary>
         public IAuthenticationOperation AuthenticationScheme
         {
-            get => _requestOverrideScheme ?? _commonParameters.AuthenticationOperation;
+            get => RequestContext.BearerFicBinding ?? _requestOverrideScheme ?? _commonParameters.AuthenticationOperation;
             internal set => _requestOverrideScheme = value;
         }
 

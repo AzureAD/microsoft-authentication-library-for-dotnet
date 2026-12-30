@@ -10,7 +10,6 @@ using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Instance.Discovery;
 using Microsoft.Identity.Client.Instance.Validation;
 using Microsoft.Identity.Client.Internal;
-using Microsoft.Identity.Client.Internal.ClientCredential;
 using Microsoft.Identity.Client.Internal.Requests;
 using Microsoft.Identity.Client.ManagedIdentity;
 using Microsoft.Identity.Client.Utils;
@@ -62,10 +61,19 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
             AcquireTokenForClientParameters clientParameters,
             CancellationToken cancellationToken)
         {
-            await commonParameters.TryInitMtlsPopParametersAsync(ServiceBundle, cancellationToken)
-                .ConfigureAwait(false);
+            MtlsPopAuthenticationOperation bearerFicBinding = null;
+            if (clientParameters.BearerFic is { } fic)
+            {
+                bearerFicBinding = MtlsPopParametersInitializer.InitBearerFicBinding(ServiceBundle, fic.Certificates, fic.Key);
+            }
+            else
+            {
+                await commonParameters.TryInitMtlsPopParametersAsync(ServiceBundle, cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
-            RequestContext requestContext = CreateRequestContextAndLogVersionInfo(commonParameters.CorrelationId, commonParameters.MtlsCertificate, cancellationToken);
+            RequestContext requestContext = CreateRequestContextAndLogVersionInfo(
+                commonParameters.CorrelationId, commonParameters.MtlsCertificate, cancellationToken, bearerFicBinding);
 
             AuthenticationRequestParameters requestParams = await _confidentialClientApplication.CreateRequestParametersAsync(
                 commonParameters,
@@ -74,15 +82,6 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
                 cancellationToken).ConfigureAwait(false);
        
             requestParams.SendX5C = clientParameters.SendX5C ?? false;
-
-            if (clientParameters.FicBindingOptions is { } options)
-            {
-                MtlsPopParametersInitializer.ValidateAadAuthorityForPop(ServiceBundle);
-                var credential = (ClientAssertionStringDelegateCredential)ServiceBundle.Config.ClientCredential;
-                // Snapshot the resource certificate for this execution, not the token endpoint transport.
-                requestParams.AuthenticationScheme = new BearerFicPopOperation(
-                    credential.BindingCertificates.Resolve(options.BindingKey, DateTimeOffset.UtcNow));
-            }
 
             var handler = new ClientCredentialRequest(
                 ServiceBundle,

@@ -32,7 +32,7 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
                     return _managed;
                 }
 
-                // FromKey can produce a fresh options object for each request using the same key.
+                // Different MtlsPopKey wrappers can refer to the same caller-owned key.
                 AsymmetricAlgorithm key = bindingKey.AsymmetricKey;
                 if (!_wrapped.TryGetValue(key, out var certificate) || certificate.NotAfter.ToUniversalTime() <= renewBy)
                 {

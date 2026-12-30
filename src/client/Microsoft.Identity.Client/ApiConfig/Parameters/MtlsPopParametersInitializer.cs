@@ -1,9 +1,11 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.AuthScheme;
 using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Core;
@@ -20,6 +22,17 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
     /// </summary>
     internal static class MtlsPopParametersInitializer
     {
+        internal static MtlsPopAuthenticationOperation InitBearerFicBinding(
+            IServiceBundle serviceBundle,
+            FicBindingCertificates certificates,
+            MtlsPopKey key)
+        {
+            ValidateAadAuthorityForPop(serviceBundle);
+
+            // The certificate identifies the cache partition and the resource key, not the TLS transport.
+            return new MtlsPopAuthenticationOperation(certificates.Resolve(key, DateTimeOffset.UtcNow));
+        }
+
         internal static async Task TryInitAsync(
             AcquireTokenCommonParameters p,
             IServiceBundle serviceBundle,
@@ -244,7 +257,7 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
         /// <see cref="MsalError.MtlsCertificateNotProvided"/> error-code contract before
         /// authority-shape errors surface. See <see cref="InitExplicitMtlsPopAsync"/>.
         /// </summary>
-        internal static void ValidateAadAuthorityForPop(IServiceBundle serviceBundle)
+        private static void ValidateAadAuthorityForPop(IServiceBundle serviceBundle)
         {
             AuthorityInfo authorityInfo = serviceBundle.Config.Authority?.AuthorityInfo;
             if (authorityInfo?.AuthorityType != AuthorityType.Aad)

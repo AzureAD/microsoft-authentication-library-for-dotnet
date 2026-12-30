@@ -11,7 +11,17 @@ namespace Microsoft.Identity.Client.AppConfig
     /// </summary>
     public sealed class MtlsPopKey
     {
-        internal MtlsPopKey(AsymmetricAlgorithm key)
+        /// <summary>
+        /// Use a caller-owned signing key. MSAL determines the proof algorithm from the key and
+        /// creates and renews the binding certificate without taking ownership of the key.
+        /// </summary>
+        /// <param name="key">
+        /// An <see cref="RSA"/> or <see cref="ECDsa"/> private key. Reuse the same key instance
+        /// for cache hits and supply a new instance when rotating the key.
+        /// </param>
+        /// <exception cref="ArgumentNullException">The key is null.</exception>
+        /// <exception cref="NotSupportedException">The key is neither RSA nor ECDSA.</exception>
+        public MtlsPopKey(AsymmetricAlgorithm key)
         {
             if (key is null)
             {
@@ -26,7 +36,7 @@ namespace Microsoft.Identity.Client.AppConfig
             AsymmetricKey = key;
         }
 
-        /// <summary>The RSA or ECDSA key supplied to <see cref="PoPOptions.FromKey"/>.</summary>
+        /// <summary>The RSA or ECDSA signing key supplied by the caller.</summary>
         public AsymmetricAlgorithm AsymmetricKey { get; }
     }
 }

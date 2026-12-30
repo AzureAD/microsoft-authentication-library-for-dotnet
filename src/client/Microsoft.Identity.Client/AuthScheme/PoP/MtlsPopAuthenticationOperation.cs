@@ -1,8 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
 using System.Collections.Generic;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,13 +14,15 @@ namespace Microsoft.Identity.Client.AuthScheme.PoP
 {
     internal class MtlsPopAuthenticationOperation : IAuthenticationOperation2
     {
-        private readonly X509Certificate2 _mtlsCert;
-
         public MtlsPopAuthenticationOperation(X509Certificate2 mtlsCert)
         {
-            _mtlsCert = mtlsCert;
-            KeyId = _mtlsCert.ComputeX5tS256KeyId();
+            BindingCertificate = mtlsCert;
+            KeyId = mtlsCert.ComputeX5tS256KeyId();
         }
+
+        internal X509Certificate2 BindingCertificate { get; }
+
+        internal DateTimeOffset LatestTokenExpiry => BindingCertificate.NotAfter.ToUniversalTime() - Constants.AccessTokenExpirationBuffer;
 
         public int TelemetryTokenType => TelemetryTokenTypeConstants.MtlsPop;
 
@@ -46,7 +48,7 @@ namespace Microsoft.Identity.Client.AuthScheme.PoP
 
         public void FormatResult(AuthenticationResult authenticationResult)
         {
-            authenticationResult.BindingCertificate = _mtlsCert;
+            authenticationResult.BindingCertificate = BindingCertificate;
         }
 
         public Task<bool> ValidateCachedTokenAsync(MsalCacheValidationData cachedTokenData)

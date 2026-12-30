@@ -7,38 +7,28 @@ using System.IO;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Identity.Client.Internal;
-using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.PlatformsCommon.Interfaces;
 using Microsoft.Identity.Client.Utils;
 
-namespace Microsoft.Identity.Client.AuthScheme.PoP
+namespace Microsoft.Identity.Client.OAuth2
 {
-    internal sealed class BearerFicPopOperation : MtlsPopAuthenticationOperation
+    internal static class BearerFicProof
     {
-        internal BearerFicPopOperation(X509Certificate2 certificate) : base(certificate)
-        {
-            Certificate = certificate;
-        }
-
-        internal X509Certificate2 Certificate { get; }
-
-        internal DateTimeOffset LatestTokenExpiry => Certificate.NotAfter.ToUniversalTime() - Constants.AccessTokenExpirationBuffer;
-
-        internal void AddProof(IDictionary<string, string> form, ICryptographyManager crypto)
+        internal static void AddTo(IDictionary<string, string> form, X509Certificate2 certificate, ICryptographyManager crypto)
         {
             if (form.ContainsKey(OAuth2Parameter.RequestConfirmation) || form.ContainsKey(OAuth2Parameter.RequestConfirmationProof) ||
                 !form.TryGetValue(OAuth2Parameter.ClientAssertionType, out string type) || type != OAuth2AssertionType.JwtBearer ||
-                !form.TryGetValue(OAuth2Parameter.TokenType, out string tokenType) || tokenType != AccessTokenType ||
+                !form.TryGetValue(OAuth2Parameter.TokenType, out string tokenType) || tokenType != Constants.MtlsPoPTokenType ||
                 !form.TryGetValue(OAuth2Parameter.ClientAssertion, out string assertion) || string.IsNullOrWhiteSpace(assertion))
             {
                 throw new MsalClientException(MsalError.InvalidCredentialMaterial,
                     "A bearer federated assertion must request mtls_pop without a separate req_cnf or req_cnf_proof.");
             }
 
-            form.Add(OAuth2Parameter.RequestConfirmationProof, CreateProof(assertion, crypto, DateTimeOffset.UtcNow));
+            form.Add(OAuth2Parameter.RequestConfirmationProof, Create(assertion, certificate, crypto, DateTimeOffset.UtcNow));
         }
 
-        internal string CreateProof(string assertion, ICryptographyManager crypto, DateTimeOffset now)
+        internal static string Create(string assertion, X509Certificate2 certificate, ICryptographyManager crypto, DateTimeOffset now)
         {
             long expiry = Math.Min(ReadAssertionExpiry(assertion), now.AddMinutes(10).ToUnixTimeSeconds());
             if (expiry <= now.ToUnixTimeSeconds())
@@ -46,14 +36,14 @@ namespace Microsoft.Identity.Client.AuthScheme.PoP
                 throw new MsalClientException(MsalError.InvalidClientAssertion, "The federated assertion has expired.");
             }
 
-            var profile = ClientAssertionSigningProfile.Resolve(Certificate, useRsaPssAndSha256Thumbprint: false);
+            var profile = ClientAssertionSigningProfile.Resolve(certificate, useRsaPssAndSha256Thumbprint: false);
             using var stream = new MemoryStream();
             using var writer = new Utf8JsonWriter(stream);
             writer.WriteStartObject();
             writer.WriteString("alg", profile.Algorithm);
             writer.WriteString("typ", "JWT");
             writer.WriteStartArray("x5c");
-            writer.WriteBase64StringValue(Certificate.RawData);
+            writer.WriteBase64StringValue(certificate.RawData);
             writer.WriteEndArray();
             writer.WriteEndObject();
             writer.Flush();
@@ -68,7 +58,7 @@ namespace Microsoft.Identity.Client.AuthScheme.PoP
             writer.WriteEndObject();
             writer.Flush();
             string input = header + "." + Base64UrlHelpers.Encode(stream.ToArray());
-            return input + "." + Base64UrlHelpers.Encode(crypto.SignClientAssertionInput(input, Certificate, profile));
+            return input + "." + Base64UrlHelpers.Encode(crypto.SignClientAssertionInput(input, certificate, profile));
         }
 
         // The assertion is authenticated by ESTS. Read exp only to cap the local proof lifetime.

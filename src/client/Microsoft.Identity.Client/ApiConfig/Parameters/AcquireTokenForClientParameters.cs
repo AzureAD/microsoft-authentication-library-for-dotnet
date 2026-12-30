@@ -1,9 +1,10 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Core;
+using Microsoft.Identity.Client.Internal.ClientCredential;
 
 namespace Microsoft.Identity.Client.ApiConfig.Parameters
 {
@@ -11,7 +12,8 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
     {
         public bool ForceRefresh { get; set; }
 
-        internal AppConfig.PoPOptions FicBindingOptions { get; set; }
+        // No value means ordinary acquisition. A bearer FIC with no supplied key uses MSAL's key.
+        internal (FicBindingCertificates Certificates, MtlsPopKey Key)? BearerFic { get; set; }
 
         /// <summary>
         /// The SHA-256 hash of the access token that should be refreshed.

@@ -39,8 +39,6 @@ namespace Microsoft.Identity.Client.OAuth2
         private readonly IHttpManager _httpManager;
         private readonly X509Certificate2 _mtlsCertificate;
 
-        internal AuthScheme.PoP.BearerFicPopOperation FicBinding { get; set; }
-
         public OAuth2Client(ILoggerAdapter logger, IHttpManager httpManager, X509Certificate2 mtlsCertificate)
         {
             _headers = new Dictionary<string, string>(MsalIdHelper.GetMsalIdParameters(logger));
@@ -143,10 +141,15 @@ namespace Microsoft.Identity.Client.OAuth2
                 {
                     if (method == HttpMethod.Post)
                     {
+                        bool isTokenRequest = typeof(T) == typeof(MsalTokenResponse);
+                        var binding = isTokenRequest ? requestContext.BearerFicBinding : null;
+                        // PKeyAuth can replay this POST. Never carry a proof or its form edits into another attempt.
+                        var form = binding is null ? _bodyParameters : new Dictionary<string, string>(_bodyParameters);
+
                         if (onBeforePostRequestHandlers != null)
                         {
                             requestContext.Logger.Verbose(() => "[Oauth2Client] Processing onBeforePostRequestData ");
-                            var requestData = new OnBeforeTokenRequestData(_bodyParameters, _headers, endpointUri, effectiveCancellationToken);
+                            var requestData = new OnBeforeTokenRequestData(form, _headers, endpointUri, effectiveCancellationToken);
                             
                             foreach(var handler in onBeforePostRequestHandlers)
                             {
@@ -156,14 +159,16 @@ namespace Microsoft.Identity.Client.OAuth2
                             endpointUri = requestData.RequestUri;
                         }
 
-                        // Sign the exact assertion going on the wire, after all form extensions have run.
-                        FicBinding?.AddProof(_bodyParameters, requestContext.ServiceBundle.PlatformProxy.CryptographyManager);
+                        if (binding is not null)
+                        {
+                            BearerFicProof.AddTo(form, binding.BindingCertificate, requestContext.ServiceBundle.PlatformProxy.CryptographyManager);
+                        }
 
-                        tokenPostStarted = typeof(T) == typeof(MsalTokenResponse) && !effectiveCancellationToken.IsCancellationRequested;
+                        tokenPostStarted = isTokenRequest && !effectiveCancellationToken.IsCancellationRequested;
                         response = await _httpManager.SendRequestAsync(
                             endpointUri,
                             _headers,
-                            body: new FormUrlEncodedContent(_bodyParameters),
+                            body: new FormUrlEncodedContent(form),
                             method: HttpMethod.Post,
                             logger: requestContext.Logger,
                             doNotThrow: false,

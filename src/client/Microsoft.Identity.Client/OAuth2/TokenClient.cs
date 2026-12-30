@@ -9,7 +9,6 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Instance;
 using Microsoft.Identity.Client.Internal;
@@ -41,7 +40,6 @@ namespace Microsoft.Identity.Client.OAuth2
                _serviceBundle.ApplicationLogger,
                _serviceBundle.HttpManager,
                requestParams.MtlsCertificate);
-            _oAuth2Client.FicBinding = requestParams.AuthenticationScheme as BearerFicPopOperation;
         }
 
         public async Task<MsalTokenResponse> SendTokenRequestAsync(
@@ -113,7 +111,7 @@ namespace Microsoft.Identity.Client.OAuth2
                             response.TokenType));
                 }
 
-                if (_oAuth2Client.FicBinding is { } binding &&
+                if (_requestParams.RequestContext.BearerFicBinding is { } binding &&
                     response.ExpiresIn >= (binding.LatestTokenExpiry - DateTimeOffset.UtcNow).TotalSeconds)
                 {
                     throw new MsalClientException(MsalError.InvalidCertificate,

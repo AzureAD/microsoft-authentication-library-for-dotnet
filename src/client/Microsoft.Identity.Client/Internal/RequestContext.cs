@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal.Logger;
 using Microsoft.Identity.Client.ManagedIdentity;
@@ -33,16 +34,25 @@ namespace Microsoft.Identity.Client.Internal
 
         public X509Certificate2 MtlsCertificate { get; }
 
+        // One resource binding per execution, shared by cache lookup, proof signing and result formatting.
+        internal MtlsPopAuthenticationOperation BearerFicBinding { get; }
+
         public bool IsAttestationRequested { get; set; }
         
         public bool IsMtlsRequested { get; set; }
 
-        public RequestContext(IServiceBundle serviceBundle, Guid correlationId, X509Certificate2 mtlsCertificate, CancellationToken cancellationToken = default)
+        public RequestContext(
+            IServiceBundle serviceBundle,
+            Guid correlationId,
+            X509Certificate2 mtlsCertificate,
+            CancellationToken cancellationToken = default,
+            MtlsPopAuthenticationOperation bearerFicBinding = null)
         {
             ServiceBundle = serviceBundle ?? throw new ArgumentNullException(nameof(serviceBundle));
             Logger = LoggerHelper.CreateLogger(correlationId, ServiceBundle.Config, ServiceBundle.ApplicationLogger.IsReducedLoggingEnabled);
             CorrelationId = correlationId;
             UserCancellationToken = cancellationToken;
+            BearerFicBinding = bearerFicBinding;
             IsMtlsRequested = mtlsCertificate != null;
         }
     }
