@@ -38,12 +38,14 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         {
             EnsureParentDirectoryExists(filePath, logger);
 
+            logger.LogInformation($"Writing cache file");
+
             if (!SharedUtilities.IsWindowsPlatform())
             {
-                ThrowIfCacheFileIsSymlink(filePath);
+                ProcessUnixFileWithRetries(
+                    () => FileWithPermissions.WriteToFileUnix(filePath, data, ownerOnly: setChmod600), logger);
+                return;
             }
-
-            logger.LogInformation($"Writing cache file");
 
             TryProcessFile(() =>
             {
@@ -75,17 +77,30 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         /// Changes the LastWriteTime of the file, without actually writing anything to it.
         /// </summary>
         /// <remarks>
-        /// Creates the file if it does not exist.
+        /// Creates the file if it does not exist. On Linux and macOS the cache file
+        /// is opened without following a cache-file symlink and its mode is set to 0600.
+        /// Unix marker errors are logged without reporting the already persisted write as failed.
         /// This operation will enable a <see cref="FileSystemWatcher"/> to fire.
         /// </remarks>
         internal static void TouchFile(string filePath, TraceSourceLogger logger)
         {
-            EnsureParentDirectoryExists(filePath, logger);
-
             if (!SharedUtilities.IsWindowsPlatform())
             {
-                ThrowIfCacheFileIsSymlink(filePath);
+                try
+                {
+                    EnsureParentDirectoryExists(filePath, logger);
+                    logger.LogInformation("Touching file...");
+                    ProcessUnixFileWithRetries(() => FileWithPermissions.TouchFileUnix(filePath), logger);
+                }
+                catch (Exception e)
+                {
+                    logger.LogWarning($"Could not update the cache notification marker. Ex:'{e}'");
+                }
+
+                return;
             }
+
+            EnsureParentDirectoryExists(filePath, logger);
 
             logger.LogInformation($"Touching file...");
 
@@ -104,30 +119,21 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             }, logger);
         }
 
-        /// <summary>
-        /// Throws <see cref="InvalidOperationException"/> if <paramref name="filePath"/> is a
-        /// symbolic link. Called on non-Windows platforms before writing or touching the cache
-        /// file to prevent a symlink from being used as a write-anywhere primitive.
-        /// </summary>
-        /// <remarks>
-        /// Uses <see cref="File.GetAttributes(string)"/> which maps to <c>lstat(2)</c> on Unix and
-        /// therefore returns <see cref="FileAttributes.ReparsePoint"/> for the symlink itself
-        /// rather than following it to the target. If the path does not yet exist the method
-        /// returns silently — the caller will create the file normally.
-        /// </remarks>
-        private static void ThrowIfCacheFileIsSymlink(string filePath)
+        internal static void ProcessUnixFileWithRetries(Action action, TraceSourceLogger logger, int retryCount = FileLockRetryCount)
         {
-            try
+            for (int attempt = 0; ; attempt++)
             {
-                if ((File.GetAttributes(filePath) & FileAttributes.ReparsePoint) != 0)
+                try
                 {
-                    throw new InvalidOperationException(
-                        $"The cache file path '{filePath}' is a symbolic link. MSAL cache paths must not be symbolic links.");
+                    action();
+                    return;
                 }
-            }
-            catch (FileNotFoundException)
-            {
-                // File does not exist yet — not a symlink, proceed normally.
+                catch (IOException e) when (attempt < retryCount &&
+                    (e is not FileWithPermissions.UnixFileIOException nativeError || nativeError.IsTransient))
+                {
+                    logger.LogWarning($"An exception was encountered while processing the cache file. Operation will be retried. Ex:'{e}'");
+                    Thread.Sleep(TimeSpan.FromMilliseconds(FileLockRetryWaitInMs));
+                }
             }
         }
 
@@ -143,8 +149,6 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 catch (Exception e)
                 {
                     Thread.Sleep(TimeSpan.FromMilliseconds(FileLockRetryWaitInMs));
-
-                    
 
                     if (tryCount == FileLockRetryCount)
                     {
