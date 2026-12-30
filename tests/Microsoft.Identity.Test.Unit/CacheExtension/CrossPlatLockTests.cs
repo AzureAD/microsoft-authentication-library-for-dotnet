@@ -39,6 +39,7 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
             {
                 // Assert
                 Assert.IsTrue(File.Exists(path));
+                Assert.AreEqual(0L, new FileInfo(path).Length, "Locking must not write process information.");
 #if NET8_0_OR_GREATER
                 if (!OperatingSystem.IsWindows())
                 {
@@ -152,27 +153,29 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
             Assert.AreEqual(@"\\.\C:\" + suffix, LockFile.WindowsPath(@"\\.\C:\" + suffix));
         }
 
-        [RunOnLinux]
-        public void LinuxAcquisitionSupportsBufferedOwnerRecordOnPowerPC()
+        [DoNotRunOnWindows]
+        public void UnixLockRejectsNonRegularFiles()
         {
             // Arrange
-            int flags = LockFile.LinuxOpenFlags(Architecture.Ppc64le);
-            Assert.AreEqual(0x8000, flags & (0x8000 | 0x20000), "PowerPC requires O_NOFOLLOW without O_DIRECT.");
+            Assert.AreEqual(0, MakeFifo(LockPath, 0x180));
 
             // Act
-            using var owner = new CrossPlatLock(LockPath, 0, 1);
+            Assert.ThrowsExactly<InvalidOperationException>(() => new CrossPlatLock(LockPath, 0, 1));
 
             // Assert
-            Assert.IsGreaterThan(0L, new FileInfo(LockPath).Length);
+            Assert.IsTrue(File.Exists(LockPath));
         }
 
-        [RunOnLinux]
-        public void LinuxStatxWithoutLibcWrapperValidatesLinksAndIdentity()
+        [DllImport("libc", EntryPoint = "mkfifo")]
+        private static extern int MakeFifo(string path, int mode);
+
+        [DoNotRunOnWindows]
+        public void UnixLockRejectsChangedNameAndAdditionalLinks()
         {
             // Arrange
             using var stream = File.Create(LockPath);
             string other = Path.Combine(_root, "other");
-            bool OwnsName(bool acquiring) => LockFile.LinuxOwnsName(LockPath, stream.SafeFileHandle, acquiring, LockFile.StatxSyscall);
+            bool OwnsName(bool acquiring) => LockFile.StillOwnsName(LockPath, stream.SafeFileHandle, acquiring);
 
             // Act and assert
             Assert.IsTrue(OwnsName(true));
@@ -186,6 +189,74 @@ namespace Microsoft.Identity.Test.Unit.CacheExtension
             File.Delete(LockPath);
             File.WriteAllText(LockPath, "replacement");
             Assert.IsFalse(OwnsName(false));
+            Assert.IsFalse(OwnsName(true));
+        }
+
+        [TestMethod]
+        [DataRow(Architecture.X64, 8, 24, 16, 1)]
+        [DataRow(Architecture.S390x, 8, 24, 16, 1)]
+        [DataRow(Architecture.Ppc64le, 8, 24, 16, 1)]
+        [DataRow(Architecture.Arm64, 8, 16, 20, 0)]
+        [DataRow(Architecture.LoongArch64, 8, 16, 20, 0)]
+        [DataRow((Architecture)9, 8, 16, 20, 0)] // RISC-V
+        [DataRow(Architecture.X86, 88, 16, 20, 3)]
+        [DataRow(Architecture.Arm, 96, 16, 20, 3)]
+        [DataRow(Architecture.Armv6, 96, 16, 20, 3)]
+        public void LinuxStatDecodesNativeFileIdentity(Architecture arch, int inode, int mode, int links, int version)
+        {
+            // Arrange: offsets from glibc struct stat64 and musl struct stat (sys/stat.h).
+            Span<byte> record = stackalloc byte[160];
+            record.Fill(0xff);
+            BitConverter.TryWriteBytes(record, 0x100000002UL);
+            BitConverter.TryWriteBytes(record.Slice(inode), 0x300000004UL);
+            BitConverter.TryWriteBytes(record.Slice(mode), 0x8180U);
+            if (links == 16)
+            {
+                BitConverter.TryWriteBytes(record.Slice(links), 0x100000001UL);
+            }
+            else
+            {
+                BitConverter.TryWriteBytes(record.Slice(links), 1U);
+            }
+
+            // Act
+            var status = MemoryMarshal.Read<LinuxFileStatus>(record).Decode(arch);
+
+            // Assert
+            Assert.AreEqual(0x100000002UL, status.Device);
+            Assert.AreEqual(0x300000004UL, status.Inode);
+            Assert.AreEqual(0x8180U, status.Mode);
+            Assert.AreEqual(links == 16 ? 0x100000001UL : 1UL, status.Links);
+            Assert.AreEqual(version, LinuxFileStatus.Version(arch));
+            if (arch == Architecture.Ppc64le)
+            {
+                Assert.AreEqual(0x8000, LockFile.LinuxOpenFlags(arch) & (0x8000 | 0x20000), "PowerPC requires O_NOFOLLOW without O_DIRECT.");
+            }
+        }
+
+        [RunOnLinux]
+        public void LegacyGlibcExportsMatchCurrentFileIdentity()
+        {
+            // Arrange
+            if (RuntimeInformation.RuntimeIdentifier.Contains("musl", StringComparison.Ordinal) ||
+                RuntimeInformation.ProcessArchitecture == Architecture.LoongArch64)
+            {
+                Assert.Inconclusive("This target does not provide the legacy glibc stat ABI.");
+            }
+
+            using var stream = File.Create(LockPath);
+            var arch = RuntimeInformation.ProcessArchitecture;
+            int version = LinuxFileStatus.Version(arch);
+
+            // Act
+            Assert.AreEqual(0, LinuxFileStatus.FXStat64(version, stream.SafeFileHandle, out var file));
+            Assert.AreEqual(0, LinuxFileStatus.LXStat64(version, LockPath, out var entry));
+            Assert.AreEqual(0, LinuxFileStatus.Read(LockPath, out var current));
+
+            // Assert
+            Assert.AreEqual(current.Decode(arch), file.Decode(arch));
+            Assert.AreEqual(current.Decode(arch), entry.Decode(arch));
+            Assert.AreEqual(1UL, file.Decode(arch).Links);
         }
 
         [TestMethod]

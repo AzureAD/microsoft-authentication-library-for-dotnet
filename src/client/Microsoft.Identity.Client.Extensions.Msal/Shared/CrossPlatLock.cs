@@ -3,7 +3,6 @@
 
 using System;
 using System.IO;
-using System.Text;
 using System.Threading;
 
 namespace Microsoft.Identity.Client.Extensions.Msal
@@ -39,13 +38,11 @@ namespace Microsoft.Identity.Client.Extensions.Msal
 
             _path = Path.GetFullPath(lockfilePath);
             CacheDirectory.Create(Path.GetDirectoryName(_path));
-            string lockerProcessInfo = $"{SharedUtilities.GetCurrentProcessId()} {SharedUtilities.GetCurrentProcessName()}";
 
             for (int tryCount = 0; tryCount < lockFileRetryCount; tryCount++)
             {
                 try
                 {
-                    const int defaultBufferSize = 4096;
                     fileStream = LockFile.Open(_path);
 
                     if (SharedUtilities.IsMonoPlatform())
@@ -55,10 +52,6 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                         fileStream.Lock(0, 0);
                     }
 
-                    using (var writer = new StreamWriter(fileStream, Encoding.UTF8, defaultBufferSize, leaveOpen: true))
-                    {
-                        writer.WriteLine(lockerProcessInfo);
-                    }
                     break;
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)

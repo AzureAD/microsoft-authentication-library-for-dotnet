@@ -131,11 +131,8 @@ namespace Microsoft.Identity.Client.Extensions.Msal
         }
 
         // These Architecture members are not available in the netstandard2.0 reference assembly.
-        private const Architecture S390x = (Architecture)5;
-        private const Architecture LoongArch64 = (Architecture)6;
         private const Architecture Armv6 = (Architecture)7;
         private const Architecture Ppc64le = (Architecture)8;
-        private const Architecture RiscV64 = (Architecture)9;
 
         internal static int LinuxOpenFlags(Architecture architecture)
         {
@@ -167,7 +164,7 @@ namespace Microsoft.Identity.Client.Extensions.Msal
             }
         }
 
-        private static bool StillOwnsName(string path, SafeFileHandle handle, bool acquiring)
+        internal static bool StillOwnsName(string path, SafeFileHandle handle, bool acquiring)
         {
             if (SharedUtilities.IsMacPlatform())
             {
@@ -187,70 +184,33 @@ namespace Microsoft.Identity.Client.Extensions.Msal
                 return result == 0 && file.Links == 1 && file.Device == entry.Device && file.Inode == entry.Inode;
             }
 
-            try
-            {
-                return LinuxOwnsName(path, handle, acquiring, Statx);
-            }
-            catch (EntryPointNotFoundException)
-            {
-                // Older glibc and musl may lack the wrapper even when the kernel supports statx.
-                return LinuxOwnsName(path, handle, acquiring, StatxSyscall);
-            }
-        }
-
-        internal static bool LinuxOwnsName(string path, SafeFileHandle handle, bool acquiring, StatxOperation stat)
-        {
-            const int EmptyPath = 0x1000;
-            const int NoFollow = 0x100;
-            const int CurrentDirectory = -100;
-            const uint BasicStats = 0x7ff;
-            int result = stat(handle.DangerousGetHandle().ToInt32(), "", EmptyPath, BasicStats, out LinuxStat fileInfo);
-            GC.KeepAlive(handle);
-            if (result != 0)
+            if (LinuxFileStatus.Read(handle, out var status) != 0)
             {
                 throw NativeError();
             }
 
+            var architecture = RuntimeInformation.ProcessArchitecture;
+            var fileInfo = status.Decode(architecture);
             if (acquiring)
             {
                 Validate(fileInfo.Mode, fileInfo.Links);
             }
 
-            return fileInfo.Links == 1 && stat(CurrentDirectory, path, NoFollow, BasicStats, out LinuxStat nameInfo) == 0
-                && fileInfo.Device == nameInfo.Device && fileInfo.Inode == nameInfo.Inode;
-        }
-
-        internal static int StatxSyscall(int fd, string path, int flags, uint mask, out LinuxStat info)
-        {
-            // Linux UAPI syscall tables; never guess a syscall number for an unknown ABI.
-            int number = RuntimeInformation.ProcessArchitecture switch
+            if (fileInfo.Links != 1 || LinuxFileStatus.Read(path, out var nameStatus) != 0)
             {
-                Architecture.X64 => 332,
-                Architecture.X86 or Ppc64le => 383,
-                Architecture.Arm or Armv6 => 397,
-                Architecture.Arm64 or LoongArch64 or RiscV64 => 291,
-                S390x => 379,
-                _ => throw new PlatformNotSupportedException()
-            };
-            return Syscall((IntPtr)number, (IntPtr)fd, path, (IntPtr)flags, (UIntPtr)mask, out info).ToInt32();
+                return false;
+            }
+
+            var nameInfo = nameStatus.Decode(architecture);
+            return fileInfo.Device == nameInfo.Device && fileInfo.Inode == nameInfo.Inode;
         }
 
-        private static void Validate(ushort mode, uint links)
+        private static void Validate(uint mode, ulong links)
         {
             if ((mode & 0xF000) != 0x8000 || links > 1)
             {
                 throw new InvalidOperationException("Expected a single, regular lock file.");
             }
-        }
-
-        // Linux statx has the same layout on all architectures. Darwin uses the 64-bit inode ABI.
-        [StructLayout(LayoutKind.Explicit, Size = 256)]
-        internal struct LinuxStat
-        {
-            [FieldOffset(16)] internal uint Links;
-            [FieldOffset(28)] internal ushort Mode;
-            [FieldOffset(32)] internal ulong Inode;
-            [FieldOffset(136)] internal ulong Device;
         }
 
         [StructLayout(LayoutKind.Explicit, Size = 144)]
@@ -271,14 +231,6 @@ namespace Microsoft.Identity.Client.Extensions.Msal
 
         [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
         private static extern int Flock(SafeFileHandle handle, int operation);
-
-        internal delegate int StatxOperation(int fd, string path, int flags, uint mask, out LinuxStat info);
-
-        [DllImport("libc", EntryPoint = "syscall", SetLastError = true)]
-        private static extern IntPtr Syscall(IntPtr number, IntPtr fd, string path, IntPtr flags, UIntPtr mask, out LinuxStat info);
-
-        [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
-        private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStat info);
 
         [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
         private static extern int FStat(SafeFileHandle handle, out DarwinStat info);
