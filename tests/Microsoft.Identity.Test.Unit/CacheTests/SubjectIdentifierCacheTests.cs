@@ -179,7 +179,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         [DataRow("refreshToken", "Member.tenant-id")]
         [DataRow("idToken", "Member.tenant-id")]
         [DataRow("Account", "member.tenant-id")]
-        public async Task AndroidLegacySubject_RejectsConflictingWriteAsync(string legacyType, string subjectId)
+        [DataRow("refreshToken", "Member.tenant-id", true)]
+        public async Task AndroidLegacySubject_RejectsConflictingWriteAsync(string legacyType, string subjectId, bool familyKey = false)
         {
             // Arrange
             using var http = new MockHttpManager();
@@ -197,6 +198,14 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 _ => throw new ArgumentOutOfRangeException(nameof(legacyType))
             };
             cache.Accessor.Clear();
+            if (familyKey)
+            {
+                var legacy = new MsalRefreshTokenCacheItem(remnant.Environment, TestConstants.ClientId,
+                    "old", null, "1", subjectId);
+                legacy.FamilyId = null;
+                remnant = legacy;
+            }
+
             SeedLegacyStore(stores, legacyType, remnant);
             var originalEntry = stores["com.microsoft.identity.client." + legacyType].Single();
 
@@ -595,11 +604,9 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
-        [DataRow(false, false)]
-        [DataRow(false, true)]
-        [DataRow(true, false)]
-        [DataRow(true, true)]
-        public void AndroidRefreshToken_UpgradeReplacesOldEntry(bool subject, bool partitioned)
+        [DataRow(false)]
+        [DataRow(true)]
+        public void AndroidRefreshToken_UpgradeReplacesOldEntry(bool subject)
         {
             // Arrange
             var stores = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
@@ -612,9 +619,8 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             accessor.SaveRefreshToken(old);
             Assert.AreEqual("old", CreateAccessor(stores).GetAllRefreshTokens().Single().Secret);
 
-            var components = partitioned ? new SortedList<string, string> { ["k"] = "a" } : null;
             var replacement = new MsalRefreshTokenCacheItem(
-                "env", TestConstants.ClientId, "new", clientInfo, null, account, components);
+                "env", TestConstants.ClientId, "new", clientInfo, null, account);
 
             // Act
             CreateAccessor(stores).SaveRefreshToken(replacement);
@@ -625,6 +631,87 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.AreEqual(replacement.CacheKey, saved.CacheKey);
             CreateAccessor(stores).DeleteRefreshToken(saved);
             Assert.IsEmpty(CreateAccessor(stores).GetAllRefreshTokens());
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task AndroidRefreshToken_PartitionedUpgradePreservesRegularSessionAsync(bool subject)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var app = CreateApplication(http, false);
+            var stores = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var accessor = CreateAccessor(stores);
+            string clientInfo = subject ? null : MockHelpers.CreateClientInfo();
+            string account = subject ? "Subject" : ClientInfo.CreateFromJson(clientInfo).ToAccountIdentifier();
+            var old = new MsalRefreshTokenCacheItem("localhost", TestConstants.ClientId, "old", clientInfo, "1", account);
+            old.FamilyId = null;
+            accessor.SaveRefreshToken(old);
+
+            // Act
+            var partitioned = new MsalRefreshTokenCacheItem("localhost", TestConstants.ClientId, "partitioned",
+                clientInfo, null, account, new SortedList<string, string> { ["k"] = "a" });
+            CreateAccessor(stores).SaveRefreshToken(partitioned);
+
+            // Assert
+            CollectionAssert.AreEquivalent(new[] { "old", "partitioned" },
+                CreateAccessor(stores).GetAllRefreshTokens().Select(rt => rt.Secret).ToArray());
+
+            // Simulate SharedPreferences returning the partitioned token first after reopening.
+            var store = stores.Values.Single(values => values.Count == 2);
+            var entries = store.Reverse().ToArray();
+            store.Clear();
+            foreach (var entry in entries)
+            {
+                store.Add(entry.Key, entry.Value);
+            }
+
+            ((TokenCache)app.UserTokenCacheInternal).Accessor = CreateAccessor(stores);
+            http.AddMockHandler(new MockHttpMessageHandler
+            {
+                ExpectedMethod = HttpMethod.Post,
+                ExpectedPostData = new Dictionary<string, string> { ["refresh_token"] = "old" },
+                ResponseMessage = CreateTokenResponse("Subject", true, refreshed: true, clientInfo: clientInfo)
+            });
+            await app.AcquireTokenSilent(s_scopes, new Account(account, null, "localhost"))
+                .WithForceRefresh(true).ExecuteAsync().ConfigureAwait(false);
+            CollectionAssert.AreEquivalent(new[] { "rt-Subject", "partitioned" },
+                CreateAccessor(stores).GetAllRefreshTokens().Select(rt => rt.Secret).ToArray());
+        }
+
+        [TestMethod]
+        [DataRow("{", false)]
+        [DataRow("[]", false)]
+        [DataRow(42, false)]
+        [DataRow("", false)]
+        [DataRow("{", true)]
+        [DataRow(42, true)]
+        public async Task AndroidRefreshToken_UnreadableLegacyEntryDoesNotBlockRemovalAsync(object value, bool subject)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var app = CreateApplication(http, genericAuthority: false);
+            var stores = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var accessor = CreateAccessor(stores);
+            string clientInfo = subject ? null : MockHelpers.CreateClientInfo();
+            string account = subject ? "Subject" : ClientInfo.CreateFromJson(clientInfo).ToAccountIdentifier();
+            var current = new MsalRefreshTokenCacheItem("localhost", TestConstants.ClientId, "current", clientInfo, null, account);
+            accessor.SaveRefreshToken(current);
+            var store = stores.Values.Single(values => values.Count == 1);
+            string currentKey = store.Keys.Single();
+            var legacy = new MsalRefreshTokenCacheItem("localhost", TestConstants.ClientId, "old", clientInfo, "1", account);
+            accessor.SaveRefreshToken(legacy);
+            string legacyKey = store.Keys.Single(key => key != currentKey);
+            store[legacyKey] = value;
+            ((TokenCache)app.UserTokenCacheInternal).Accessor = CreateAccessor(stores);
+
+            // Act
+            await app.RemoveAsync(new Account(account, null, "localhost")).ConfigureAwait(false);
+
+            // Assert
+            Assert.IsFalse(store.ContainsKey(currentKey));
+            Assert.AreEqual(value, store[legacyKey]);
         }
 
         [TestMethod]
@@ -724,18 +811,45 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
                 }
 
                 var preferences = Substitute.For<ISharedPreferences>();
-                var editor = Substitute.For<ISharedPreferencesEditor>();
                 preferences.All.Returns(_ => values);
                 preferences.GetString(Arg.Any<string>(), Arg.Any<string>()).Returns(call =>
-                    values.TryGetValue(call.ArgAt<string>(0), out var value) ? (string)value : call.ArgAt<string>(1));
-                preferences.Edit().Returns(editor);
-                editor.PutString(Arg.Any<string>(), Arg.Any<string>()).Returns(call =>
                 {
-                    values[call.ArgAt<string>(0)] = call.ArgAt<string>(1);
+                    if (!values.TryGetValue(call.ArgAt<string>(0), out var value))
+                    {
+                        return call.ArgAt<string>(1);
+                    }
+
+                    return value as string ?? throw new Java.Lang.ClassCastException();
+                });
+                preferences.Edit().Returns(_ =>
+                {
+                    var editor = Substitute.For<ISharedPreferencesEditor>();
+                    var pending = new List<Action>();
+                    editor.PutString(Arg.Any<string>(), Arg.Any<string>()).Returns(call =>
+                    {
+                        string key = call.ArgAt<string>(0);
+                        string value = call.ArgAt<string>(1);
+                        pending.Add(() => values[key] = value);
+                        return editor;
+                    });
+                    editor.Remove(Arg.Any<string>()).Returns(call =>
+                    {
+                        string key = call.Arg<string>();
+                        pending.Add(() => values.Remove(key));
+                        return editor;
+                    });
+                    editor.Clear().Returns(call => { pending.Insert(0, values.Clear); return editor; });
+                    editor.When(e => e.Apply()).Do(call =>
+                    {
+                        foreach (var edit in pending)
+                        {
+                            edit();
+                        }
+
+                        pending.Clear();
+                    });
                     return editor;
                 });
-                editor.Remove(Arg.Any<string>()).Returns(call => { values.Remove(call.Arg<string>()); return editor; });
-                editor.Clear().Returns(_ => { values.Clear(); return editor; });
                 return preferences;
             });
         }

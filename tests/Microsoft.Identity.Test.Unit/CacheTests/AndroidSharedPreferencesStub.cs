@@ -32,6 +32,11 @@ namespace Android.Content
     }
 }
 
+namespace Java.Lang
+{
+    internal sealed class ClassCastException : Exception { }
+}
+
 namespace Android.App
 {
     internal static class Application
