@@ -74,6 +74,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Exercise iOS broker payload construction without UIKit or an installed broker. -->
+    <Compile Include="..\..\src\client\Microsoft.Identity.Client\Platforms\iOS\Broker\iOSBrokerRequestHelper.cs"
+             Link="BrokerTests\iOSBrokerRequestHelper.cs" />
     <Folder Include="CacheExtension\" />
     <!-- Exercise the Android accessor with a small SharedPreferences test double on desktop test hosts. -->
     <Compile Include="..\..\src\client\Microsoft.Identity.Client\Platforms\Android\AndroidTokenCacheAccessor.cs"

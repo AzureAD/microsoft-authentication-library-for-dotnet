@@ -154,20 +154,13 @@ namespace Microsoft.Identity.Client.Platforms.iOS
                 brokerRequest.Add(BrokerParameter.ClientCapabilities, capabilities);
             }
 
-            brokerRequest.Add(BrokerParameter.Username, authenticationRequestParameters.Account?.Username ?? string.Empty);
+            iOSBrokerRequestHelper.AddAccountAndPromptParameters(
+                brokerRequest,
+                authenticationRequestParameters.Account,
+                authenticationRequestParameters.LoginHint,
+                acquireTokenInteractiveParameters.Prompt);
             brokerRequest.Add(BrokerParameter.ExtraOidcScopes, BrokerParameter.OidcScopesValue);
 
-            var prompt = acquireTokenInteractiveParameters.Prompt;
-
-            if (prompt == Prompt.NoPrompt || prompt == Prompt.NotSpecified)
-            {
-                brokerRequest.Add(BrokerParameter.Prompt, Prompt.SelectAccount.PromptValue);
-            }
-            else
-            {
-                brokerRequest.Add(BrokerParameter.Prompt, acquireTokenInteractiveParameters.Prompt.PromptValue);
-            }
-            
             if (!string.IsNullOrEmpty(authenticationRequestParameters.Claims))
             {
                 brokerRequest.Add(BrokerParameter.Claims, authenticationRequestParameters.Claims);
