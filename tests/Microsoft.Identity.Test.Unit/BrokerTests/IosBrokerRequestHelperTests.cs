@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
 using System.Collections.Generic;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Internal.Broker;
@@ -17,20 +18,22 @@ namespace Microsoft.Identity.Test.Unit.BrokerTests
     {
         public static IEnumerable<object[]> GetPromptCases()
         {
-            yield return new object[] { Prompt.NotSpecified, "select_account", false };
-            yield return new object[] { Prompt.SelectAccount, "select_account", false };
-            yield return new object[] { Prompt.NoPrompt, "select_account", true };
-            yield return new object[] { Prompt.ForceLogin, "login", true };
-            yield return new object[] { Prompt.Consent, "consent", true };
-            yield return new object[] { Prompt.Create, "create", true };
+            // Prompt loses its value when MSTest serializes data rows; resolve it inside the test.
+            yield return new object[] { nameof(Prompt.NotSpecified), "select_account", false };
+            yield return new object[] { nameof(Prompt.SelectAccount), "select_account", false };
+            yield return new object[] { nameof(Prompt.NoPrompt), "select_account", true };
+            yield return new object[] { nameof(Prompt.ForceLogin), "login", true };
+            yield return new object[] { nameof(Prompt.Consent), "consent", true };
+            yield return new object[] { nameof(Prompt.Create), "create", true };
         }
 
         [TestMethod]
         [DynamicData(nameof(GetPromptCases))]
         public void AddAccountAndPromptParameters_LoginHintOnly_HonorsPrompt(
-            Prompt prompt, string expectedPrompt, bool expectLoginHint)
+            string promptName, string expectedPrompt, bool expectLoginHint)
         {
             // Arrange
+            Prompt prompt = ResolvePrompt(promptName);
             var payload = new Dictionary<string, string>();
             const string LoginHint = "hint@example.com";
 
@@ -50,9 +53,10 @@ namespace Microsoft.Identity.Test.Unit.BrokerTests
         [TestMethod]
         [DynamicData(nameof(GetPromptCases))]
         public void AddAccountAndPromptParameters_WithAccount_PreservesUsername(
-            Prompt prompt, string expectedPrompt, bool expectLoginHint)
+            string promptName, string expectedPrompt, bool expectLoginHint)
         {
             // Arrange
+            Prompt prompt = ResolvePrompt(promptName);
             var payload = new Dictionary<string, string>();
             var account = Substitute.For<IAccount>();
             account.Username.Returns("account@example.com");
@@ -86,6 +90,20 @@ namespace Microsoft.Identity.Test.Unit.BrokerTests
             // Assert
             Assert.IsFalse(payload.ContainsKey(BrokerParameter.LoginHint));
             Assert.AreEqual("select_account", payload[BrokerParameter.Prompt]);
+        }
+
+        private static Prompt ResolvePrompt(string promptName)
+        {
+            return promptName switch
+            {
+                nameof(Prompt.NotSpecified) => Prompt.NotSpecified,
+                nameof(Prompt.SelectAccount) => Prompt.SelectAccount,
+                nameof(Prompt.NoPrompt) => Prompt.NoPrompt,
+                nameof(Prompt.ForceLogin) => Prompt.ForceLogin,
+                nameof(Prompt.Consent) => Prompt.Consent,
+                nameof(Prompt.Create) => Prompt.Create,
+                _ => throw new ArgumentOutOfRangeException(nameof(promptName))
+            };
         }
     }
 }
