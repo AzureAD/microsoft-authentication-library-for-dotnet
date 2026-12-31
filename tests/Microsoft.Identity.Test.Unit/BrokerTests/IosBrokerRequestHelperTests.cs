@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Internal.Broker;
 using Microsoft.Identity.Client.Platforms.iOS;
+using Microsoft.Identity.Client.Utils;
 using Microsoft.Identity.Test.Common;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NSubstitute;
@@ -90,6 +91,23 @@ namespace Microsoft.Identity.Test.Unit.BrokerTests
             // Assert
             Assert.IsFalse(payload.ContainsKey(BrokerParameter.LoginHint));
             Assert.AreEqual("select_account", payload[BrokerParameter.Prompt]);
+        }
+
+        [TestMethod]
+        public void AddAccountAndPromptParameters_NoPrompt_SerializesLoginHint()
+        {
+            // Arrange
+            var payload = new Dictionary<string, string>();
+            const string LoginHint = "user+tag@example.com";
+
+            // Act
+            iOSBrokerRequestHelper.AddAccountAndPromptParameters(payload, null, LoginHint, Prompt.NoPrompt);
+            string query = payload.ToQueryParameter();
+            var queryParameters = CoreHelpers.ParseKeyValueList(
+                query, '&', urlDecode: true, lowercaseKeys: false, requestContext: null);
+
+            // Assert
+            Assert.AreEqual(LoginHint, queryParameters["login_hint"]);
         }
 
         private static Prompt ResolvePrompt(string promptName)
