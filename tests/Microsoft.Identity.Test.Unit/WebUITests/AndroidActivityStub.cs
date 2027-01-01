@@ -25,6 +25,7 @@ namespace Android.App
         public Content.Context ApplicationContext => this;
         public bool IsFinishing { get; private set; }
         public List<Content.Intent> StartedActivities { get; } = new List<Content.Intent>();
+        public List<Content.Intent> LaunchAttempts { get; } = new List<Content.Intent>();
         public Result? ResultCode { get; private set; }
         public Content.Intent ResultData { get; private set; }
         public int TaskId { get; set; } = 1;
@@ -58,6 +59,7 @@ namespace Android.App
 
         public void StartActivity(Content.Intent intent)
         {
+            LaunchAttempts.Add(intent);
             if (StartException is not null)
             {
                 throw StartException;
@@ -160,6 +162,7 @@ namespace Android.Content
 namespace Java.Lang
 {
     public sealed class IllegalArgumentException : Exception { }
+    public sealed class SecurityException : Exception { }
 }
 
 namespace Java.Sql { }
@@ -184,24 +187,87 @@ namespace Microsoft.Identity.Client.Platforms.Android.Broker
 
 namespace Android.Content.PM
 {
-    public enum PackageInfoFlags { MatchAll }
+    public enum PackageInfoFlags { Signatures = 0x40, MatchDefaultOnly = 0x10000, SigningCertificates = 0x8000000 }
+    public sealed class Signature
+    {
+        private readonly byte[] _bytes;
+        public Signature(byte[] bytes) => _bytes = bytes;
+        public byte[] ToByteArray() => _bytes;
+    }
+
+    public sealed class SigningInfo
+    {
+        public Signature[] Signers { get; set; }
+        public Signature[] GetApkContentsSigners() => Signers;
+    }
+
+    public sealed class PackageInfo
+    {
+        public IList<Signature> Signatures { get; set; }
+        public SigningInfo SigningInfo { get; set; }
+    }
+
+    public sealed class ActivityInfo
+    {
+        public string PackageName { get; set; }
+    }
     public sealed class ServiceInfo
     {
         public string PackageName { get; set; }
     }
     public sealed class ResolveInfo
     {
+        public ActivityInfo ActivityInfo { get; set; }
         public ServiceInfo ServiceInfo { get; set; }
     }
     public sealed class PackageManager
     {
+        public sealed class NameNotFoundException : Exception { }
+        public Dictionary<string, PackageInfo> Packages { get; } = new Dictionary<string, PackageInfo>(StringComparer.Ordinal);
+        public PackageInfo GetPackageInfo(string package, PackageInfoFlags flags)
+        {
+            if (!Packages.TryGetValue(package, out PackageInfo info))
+            {
+                throw new NameNotFoundException();
+            }
+
+            return new PackageInfo
+            {
+                Signatures = flags == PackageInfoFlags.Signatures ? info.Signatures : null,
+                SigningInfo = flags == PackageInfoFlags.SigningCertificates ? info.SigningInfo : null
+            };
+        }
+
+        public ResolveInfo DefaultBrowser { get; set; }
+        public Content.Intent BrowserProbe { get; private set; }
+        public Content.Intent ServiceProbe { get; private set; }
         public List<ResolveInfo> Services { get; } = new List<ResolveInfo>();
-        public IEnumerable<ResolveInfo> QueryIntentServices(Content.Intent intent, PackageInfoFlags flags) => Services;
+        public ResolveInfo ResolveActivity(Content.Intent intent, PackageInfoFlags flags)
+        {
+            BrowserProbe = intent;
+            return flags == PackageInfoFlags.MatchDefaultOnly ? DefaultBrowser : null;
+        }
+
+        public IEnumerable<ResolveInfo> QueryIntentServices(Content.Intent intent, PackageInfoFlags flags)
+        {
+            ServiceProbe = intent;
+            return Services;
+        }
     }
 }
 
 namespace Android.OS
 {
+    public enum BuildVersionCodes { OMr1 = 27, P = 28 }
+
+    public static class Build
+    {
+        public static class VERSION
+        {
+            public static BuildVersionCodes SdkInt { get; set; } = BuildVersionCodes.OMr1;
+        }
+    }
+
     public sealed class Bundle
     {
         public Dictionary<string, string> Values { get; } = new Dictionary<string, string>();

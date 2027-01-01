@@ -32,7 +32,7 @@ namespace Microsoft.Identity.Client
         /// </summary>
         /// <remarks>
         /// On Windows, macOS, and Linux a system browser can always be used, except in cases where there is no UI (e.g., a SSH session).
-        /// On Android, the browser must support tabs.
+        /// On Android, a trusted browser with Custom Tabs support must be available.
         /// </remarks>
         /// <returns>Returns <c>true</c> if MSAL can use the system web browser.</returns>
         bool IsSystemWebViewAvailable { get; }

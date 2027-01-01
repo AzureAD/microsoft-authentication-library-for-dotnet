@@ -17,7 +17,7 @@ namespace Microsoft.Identity.Client
         /// </summary>
         /// <remarks>
         /// On Windows, Mac and Linux a system browser can always be used, except in cases where there is no UI, e.g. SSH connection.
-        /// On Android, the browser must support tabs.
+        /// On Android, a trusted browser with Custom Tabs support must be available.
         /// </remarks>
         public static bool IsSystemWebViewAvailable(this IPublicClientApplication publicClientApplication)
         {
