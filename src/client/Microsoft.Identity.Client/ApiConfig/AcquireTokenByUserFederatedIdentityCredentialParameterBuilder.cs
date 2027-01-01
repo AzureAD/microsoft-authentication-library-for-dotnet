@@ -86,6 +86,32 @@ namespace Microsoft.Identity.Client
         }
 
         /// <summary>
+        /// Requests an Identity Assertion Authorization Grant (ID-JAG) using a user federated identity credential.
+        /// </summary>
+        /// <param name="audience">The external authorization server that will redeem the grant.</param>
+        /// <param name="resource">The optional external API resource.</param>
+        /// <returns>The builder to chain the .With methods.</returns>
+        /// <remarks>
+        /// Requires experimental features to be enabled and a tenant configured for the user-FIC grant.
+        /// Redeem the returned grant at the external authorization server rather than sending it to an API.
+        /// </remarks>
+        public AcquireTokenByUserFederatedIdentityCredentialParameterBuilder WithIdJag(string audience, string resource = null)
+        {
+            ValidateUseOfExperimentalFeature();
+            if (string.IsNullOrWhiteSpace(audience))
+            {
+                throw new ArgumentException("An ID-JAG audience is required.", nameof(audience));
+            }
+            if (resource is not null && string.IsNullOrWhiteSpace(resource))
+            {
+                throw new ArgumentException("An ID-JAG resource must be nonempty when specified.", nameof(resource));
+            }
+            CommonParameters.IdJagAudience = audience;
+            CommonParameters.IdJagResource = resource;
+            return this;
+        }
+
+        /// <summary>
         /// Forces MSAL to refresh the token from the identity provider even if a cached token is available.
         /// </summary>
         /// <param name="forceRefresh"><c>true</c> to bypass the cache; otherwise <c>false</c>. Default is <c>false</c>.</param>

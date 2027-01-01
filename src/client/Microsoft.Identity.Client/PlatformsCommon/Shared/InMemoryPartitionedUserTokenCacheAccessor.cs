@@ -25,6 +25,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         // perf: do not use ConcurrentDictionary.Values as it takes a lock
         // internal for test only
         internal readonly ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>> AccessTokenCacheDictionary;
+        internal readonly ConcurrentDictionary<string, ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>> AdditionalAccessTokenCachePartitions;
         internal readonly ConcurrentDictionary<string, ConcurrentDictionary<string, MsalRefreshTokenCacheItem>> RefreshTokenCacheDictionary;
         internal readonly ConcurrentDictionary<string, ConcurrentDictionary<string, MsalIdTokenCacheItem>> IdTokenCacheDictionary;
         internal readonly ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccountCacheItem>> AccountCacheDictionary;
@@ -33,6 +34,8 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         // static versions to support the "shared cache" mode
         private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>> s_accessTokenCacheDictionary =
           new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>();
+        private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>> s_additionalAccessTokenCachePartitions =
+            new ConcurrentDictionary<string, ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, MsalRefreshTokenCacheItem>> s_refreshTokenCacheDictionary =
              new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalRefreshTokenCacheItem>>();
         private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, MsalIdTokenCacheItem>> s_idTokenCacheDictionary =
@@ -59,6 +62,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             if (_tokenCacheAccessorOptions.UseSharedCache)
             {
                 AccessTokenCacheDictionary = s_accessTokenCacheDictionary;
+                AdditionalAccessTokenCachePartitions = s_additionalAccessTokenCachePartitions;
                 RefreshTokenCacheDictionary = s_refreshTokenCacheDictionary;
                 IdTokenCacheDictionary = s_idTokenCacheDictionary;
                 AccountCacheDictionary = s_accountCacheDictionary;
@@ -67,6 +71,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             else
             {
                 AccessTokenCacheDictionary = new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>();
+                AdditionalAccessTokenCachePartitions = new ConcurrentDictionary<string, ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>>(StringComparer.Ordinal);
                 RefreshTokenCacheDictionary = new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalRefreshTokenCacheItem>>();
                 IdTokenCacheDictionary = new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalIdTokenCacheItem>>();
                 AccountCacheDictionary = new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccountCacheItem>>();
@@ -80,7 +85,9 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             string itemKey = item.CacheKey;
             string partitionKey = CacheKeyFactory.GetKeyFromCachedItem(item);
 
-            var partition = AccessTokenCacheDictionary.GetOrAdd(partitionKey, _ => new ConcurrentDictionary<string, MsalAccessTokenCacheItem>());
+            var dictionary = GetAccessTokenDictionary(
+                CacheKeyFactory.GetAccessTokenPartitionDiscriminator(item.AdditionalCacheKeyComponents), createIfMissing: true);
+            var partition = dictionary.GetOrAdd(partitionKey, _ => new ConcurrentDictionary<string, MsalAccessTokenCacheItem>());
             bool added = partition.TryAdd(itemKey, item);
             // only increment the entry count if this is a new item
             if (added)
@@ -167,7 +174,9 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         {
             string partitionKey = CacheKeyFactory.GetKeyFromCachedItem(item);
 
-            if (AccessTokenCacheDictionary.TryGetValue(partitionKey, out var partition))
+            var dictionary = GetAccessTokenDictionary(
+                CacheKeyFactory.GetAccessTokenPartitionDiscriminator(item.AdditionalCacheKeyComponents), createIfMissing: false);
+            if (dictionary is not null && dictionary.TryGetValue(partitionKey, out var partition))
             {
                 bool removed = partition.TryRemove(item.CacheKey, out _);
                 if (removed)
@@ -227,19 +236,50 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
 
         /// WARNING: if partitionKey is null, this API is slow as it loads all tokens, not just from 1 partition. 
         /// It should only support external token caching, in the hope that the external token cache is partitioned.
-        public virtual List<MsalAccessTokenCacheItem> GetAllAccessTokens(string partitionKey = null, ILoggerAdapter requestlogger = null)
+        public virtual List<MsalAccessTokenCacheItem> GetAllAccessTokens(string partitionKey = null, ILoggerAdapter requestlogger = null, string partitionDiscriminator = null)
         {
             var logger = requestlogger ?? _logger;
-            logger.Always($"[Internal cache] Total number of cache partitions found while getting access tokens: {AccessTokenCacheDictionary.Count}");
+            var dictionary = GetAccessTokenDictionary(partitionDiscriminator ?? string.Empty, createIfMissing: false);
+            int partitionCount = dictionary?.Count ?? 0;
+            var tokens = dictionary is null ? new List<MsalAccessTokenCacheItem>() : GetAccessTokens(dictionary, partitionKey);
+            if (partitionDiscriminator is null)
+            {
+                foreach (var bucket in AdditionalAccessTokenCachePartitions)
+                {
+                    partitionCount += bucket.Value.Count;
+                    tokens.AddRange(GetAccessTokens(bucket.Value, partitionKey));
+                }
+            }
+            logger.Always($"[Internal cache] Total number of cache partitions found while getting access tokens: {partitionCount}");
+            return tokens;
+        }
+
+        private ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>> GetAccessTokenDictionary(
+            string partitionDiscriminator, bool createIfMissing)
+        {
+            if (partitionDiscriminator.Length == 0)
+            {
+                return AccessTokenCacheDictionary;
+            }
+            if (createIfMissing)
+            {
+                return AdditionalAccessTokenCachePartitions.GetOrAdd(partitionDiscriminator,
+                    _ => new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>());
+            }
+            AdditionalAccessTokenCachePartitions.TryGetValue(partitionDiscriminator, out var dictionary);
+            return dictionary;
+        }
+
+        private static List<MsalAccessTokenCacheItem> GetAccessTokens(
+            ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>> dictionary,
+            string partitionKey)
+        {
             if (string.IsNullOrEmpty(partitionKey))
             {
-                return AccessTokenCacheDictionary.SelectMany(dict => dict.Value).Select(kv => kv.Value).ToList();
+                return dictionary.SelectMany(dict => dict.Value).Select(kv => kv.Value).ToList();
             }
-            else
-            {
-                AccessTokenCacheDictionary.TryGetValue(partitionKey, out ConcurrentDictionary<string, MsalAccessTokenCacheItem> partition);
-                return partition?.Select(kv => kv.Value)?.ToList() ?? CollectionHelpers.GetEmptyList<MsalAccessTokenCacheItem>();
-            }
+            dictionary.TryGetValue(partitionKey, out var partition);
+            return partition?.Select(kv => kv.Value).ToList() ?? new List<MsalAccessTokenCacheItem>();
         }
 
         /// WARNING: if partitionKey is null, this API is slow as it loads all tokens, not just from 1 partition. 
@@ -346,6 +386,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             var logger = requestlogger ?? _logger;
             logger.Always("[Internal cache] Clearing user token cache accessor.");
             AccessTokenCacheDictionary.Clear();
+            AdditionalAccessTokenCachePartitions.Clear();
             RefreshTokenCacheDictionary.Clear();
             IdTokenCacheDictionary.Clear();
             AccountCacheDictionary.Clear();
@@ -359,7 +400,9 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         public virtual bool HasAccessOrRefreshTokens()
         {
             return RefreshTokenCacheDictionary.Any(partition => partition.Value.Count > 0) ||
-                    AccessTokenCacheDictionary.Any(partition => partition.Value.Any(token => !token.Value.IsExpiredWithBuffer()));
+                    AccessTokenCacheDictionary.Any(partition => partition.Value.Any(token => !token.Value.IsExpiredWithBuffer())) ||
+                    AdditionalAccessTokenCachePartitions.Any(bucket => bucket.Value.Any(partition =>
+                        partition.Value.Any(token => !token.Value.IsExpiredWithBuffer())));
         }
 
         private ref int GetEntryCountRef()
@@ -370,6 +413,7 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
         public static void ClearStaticCacheForTest()
         {
             s_accessTokenCacheDictionary.Clear();
+            s_additionalAccessTokenCachePartitions.Clear();
             s_refreshTokenCacheDictionary.Clear();
             s_idTokenCacheDictionary.Clear();
             s_accountCacheDictionary.Clear();

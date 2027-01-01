@@ -173,7 +173,7 @@ namespace Microsoft.Identity.Client.Platforms.Android
         #endregion
 
         #region GetAll
-        public List<MsalAccessTokenCacheItem> GetAllAccessTokens(string optionalPartitionKey = null, ILoggerAdapter requestlogger = null)
+        public List<MsalAccessTokenCacheItem> GetAllAccessTokens(string optionalPartitionKey = null, ILoggerAdapter requestlogger = null, string partitionDiscriminator = null)
         {
             return GetAll(_accessTokenSharedPreference, MsalAccessTokenCacheItem.FromJsonString, requestlogger);
         }

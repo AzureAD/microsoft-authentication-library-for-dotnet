@@ -57,6 +57,36 @@ namespace Microsoft.Identity.Client
         }
 
         /// <summary>
+        /// Requests an Identity Assertion Authorization Grant (ID-JAG) using the confidential-client password grant.
+        /// </summary>
+        /// <param name="audience">The external authorization server that will redeem the grant.</param>
+        /// <param name="resource">The optional external API resource.</param>
+        /// <returns>The builder to chain the .With methods.</returns>
+        /// <remarks>
+        /// Requires experimental features to be enabled. Intended for testing supported grant extensions;
+        /// password-based acquisition cannot satisfy MFA or interactive sign-in requirements.
+        /// Redeem the returned grant at the external authorization server rather than sending it to an API.
+        /// </remarks>
+#if !SUPPORTS_CONFIDENTIAL_CLIENT
+        [EditorBrowsable(EditorBrowsableState.Never)]
+#endif
+        public AcquireTokenByUsernameAndPasswordConfidentialParameterBuilder WithIdJag(string audience, string resource = null)
+        {
+            ValidateUseOfExperimentalFeature();
+            if (string.IsNullOrWhiteSpace(audience))
+            {
+                throw new ArgumentException("An ID-JAG audience is required.", nameof(audience));
+            }
+            if (resource is not null && string.IsNullOrWhiteSpace(resource))
+            {
+                throw new ArgumentException("An ID-JAG resource must be nonempty when specified.", nameof(resource));
+            }
+            CommonParameters.IdJagAudience = audience;
+            CommonParameters.IdJagResource = resource;
+            return this;
+        }
+
+        /// <summary>
         /// Applicable to first-party applications only, this method also allows to specify 
         /// if the <see href="https://datatracker.ietf.org/doc/html/rfc7517#section-4.7">x5c claim</see> should be sent to Azure AD.
         /// Sending the x5c enables application developers to achieve easy certificate roll-over in Azure AD:

@@ -1,0 +1,5 @@
+Microsoft.Identity.Client.AcquireTokenByAuthorizationCodeParameterBuilder.WithIdJag(string audience, string resource = null) -> Microsoft.Identity.Client.AcquireTokenByAuthorizationCodeParameterBuilder
+Microsoft.Identity.Client.AcquireTokenByUserFederatedIdentityCredentialParameterBuilder.WithIdJag(string audience, string resource = null) -> Microsoft.Identity.Client.AcquireTokenByUserFederatedIdentityCredentialParameterBuilder
+Microsoft.Identity.Client.AcquireTokenByUsernameAndPasswordConfidentialParameterBuilder.WithIdJag(string audience, string resource = null) -> Microsoft.Identity.Client.AcquireTokenByUsernameAndPasswordConfidentialParameterBuilder
+Microsoft.Identity.Client.AcquireTokenOnBehalfOfParameterBuilder.WithIdJag(string audience, string resource = null) -> Microsoft.Identity.Client.AcquireTokenOnBehalfOfParameterBuilder
+Microsoft.Identity.Client.AcquireTokenSilentParameterBuilder.WithIdJag(string audience, string resource = null) -> Microsoft.Identity.Client.AcquireTokenSilentParameterBuilder

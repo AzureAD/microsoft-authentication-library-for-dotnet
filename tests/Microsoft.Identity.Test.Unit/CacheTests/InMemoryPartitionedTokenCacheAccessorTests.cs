@@ -106,6 +106,43 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
             Assert.HasCount(2, accessor.GetAllAccessTokens(partitionKey1));
             Assert.HasCount(1, accessor.GetAllAccessTokens(partitionKey2));
         }
+        [TestMethod]
+        public void OpaqueAccessTokenBucketsAreEnumeratedAndCleared()
+        {
+            // Arrange
+            var accessor = new InMemoryPartitionedUserTokenCacheAccessor(new NullLogger(), null);
+            const string partitionKey = "bucket-a";
+            var ordinary = TokenCacheHelper.CreateAccessTokenItem("ordinary", "tenant", partitionKey);
+            var first = TokenCacheHelper.CreateAccessTokenItem("first", "tenant", partitionKey);
+            var second = TokenCacheHelper.CreateAccessTokenItem("second", "tenant", partitionKey);
+            accessor.SaveAccessToken(ordinary);
+            accessor.AdditionalAccessTokenCachePartitions["bucket-a"] =
+                new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>
+                {
+                    [partitionKey] = new ConcurrentDictionary<string, MsalAccessTokenCacheItem> { [first.CacheKey] = first }
+                };
+            accessor.AdditionalAccessTokenCachePartitions["bucket-b"] =
+                new ConcurrentDictionary<string, ConcurrentDictionary<string, MsalAccessTokenCacheItem>>
+                {
+                    [partitionKey] = new ConcurrentDictionary<string, MsalAccessTokenCacheItem> { [second.CacheKey] = second }
+                };
+
+            // Act / Assert
+            CollectionAssert.AreEquivalent(new[] { ordinary }, accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: string.Empty));
+            CollectionAssert.AreEquivalent(new[] { first }, accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: "bucket-a"));
+            CollectionAssert.AreEquivalent(new[] { second }, accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: "bucket-b"));
+            CollectionAssert.AreEquivalent(new[] { ordinary, first, second }, accessor.GetAllAccessTokens(partitionKey));
+            Assert.HasCount(3, accessor.GetAllAccessTokens());
+            Assert.IsEmpty(accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: "unknown"));
+            Assert.IsEmpty(accessor.GetAllAccessTokens(partitionKey, partitionDiscriminator: "BUCKET-A"));
+            Assert.HasCount(2, accessor.AdditionalAccessTokenCachePartitions);
+            accessor.DeleteAccessToken(ordinary);
+            Assert.IsTrue(accessor.HasAccessOrRefreshTokens());
+            accessor.Clear();
+            Assert.IsEmpty(accessor.GetAllAccessTokens());
+            Assert.IsEmpty(accessor.AdditionalAccessTokenCachePartitions);
+            Assert.IsFalse(accessor.HasAccessOrRefreshTokens());
+        }
         #endregion
 
         #region App metadata tests

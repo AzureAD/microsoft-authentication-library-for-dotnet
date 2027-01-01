@@ -351,6 +351,10 @@ namespace Microsoft.Identity.Client.Internal.Requests
             metadata.Telemetry = apiEvent.MsalRuntimeTelemetry;
             metadata.RegionDetails = CreateRegionDetails(apiEvent);
             metadata.CachedAccessTokenCount = apiEvent.CachedAccessTokenCount;
+            if (apiEvent.TokenType == TelemetryTokenTypeConstants.IdJag)
+            {
+                metadata.TelemetryTokenType = TelemetryTokenTypeConstants.IdJag;
+            }
         }
 
         /// <summary>
@@ -370,6 +374,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 CacheRefreshReason = apiEvent.CacheInfo,
                 TokenEndpoint = apiEvent.TokenEndpoint,
                 RegionDetails = CreateRegionDetails(apiEvent),
+                TelemetryTokenType = apiEvent.TokenType,
             };
         }
 
@@ -392,7 +397,9 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 AuthenticationRequestParameters.RequestContext.ServiceBundle.Config.LegacyCacheCompatibilityEnabled;
 
             apiEvent.CacheInfo = CacheRefreshReason.NotApplicable;
-            apiEvent.TokenType = AuthenticationRequestParameters.AuthenticationScheme.TelemetryTokenType;
+            apiEvent.TokenType = AuthenticationRequestParameters.IsIdJagRequest
+                ? TelemetryTokenTypeConstants.IdJag
+                : AuthenticationRequestParameters.AuthenticationScheme.TelemetryTokenType;
             apiEvent.AssertionType = GetAssertionType();
 
             if (AuthenticationRequestParameters.ExtraQueryParameters.TryGetValue(Constants.ManagedCertKey, out string managedCertValue) 

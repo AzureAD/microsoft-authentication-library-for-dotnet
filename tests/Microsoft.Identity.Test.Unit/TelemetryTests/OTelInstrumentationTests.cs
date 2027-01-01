@@ -16,6 +16,7 @@ using Microsoft.Identity.Client.ManagedIdentity;
 using Microsoft.Identity.Client.OAuth2;
 using Microsoft.Identity.Client.Platforms.Features.OpenTelemetry;
 using Microsoft.Identity.Client.TelemetryCore;
+using Microsoft.Identity.Client.TelemetryCore.Internal.Events;
 using Microsoft.Identity.Test.Common;
 using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
@@ -63,6 +64,67 @@ namespace Microsoft.Identity.Test.Unit
                 .AddMeter(OtelInstrumentation.MeterName)
                 .AddInMemoryExporter(_exportedMetrics)
                 .Build();
+        }
+
+        [TestMethod]
+        [DataRow(false, false, 1)]
+        [DataRow(false, true, 1)]
+        [DataRow(true, false, 7)]
+        [DataRow(true, true, 7)]
+        public async Task OnBehalfOf_IdJagAndBearer_EmitDistinctTokenTypeTelemetryAsync(
+            bool idJag, bool extendedMetrics, int expectedTokenType)
+        {
+            // Arrange
+            using (new EnvVariableContext())
+            using (_harness = CreateTestHarness())
+            {
+                Environment.SetEnvironmentVariable(
+                    OtelInstrumentation.EnableExtendedTokenMetricsEnvVariable,
+                    extendedMetrics ? "true" : "false");
+                CreateApplication();
+                _harness.HttpManager.AddInstanceDiscoveryMockHandler();
+                _harness.HttpManager.AddSuccessTokenResponseMockHandlerForPost(TestConstants.AuthorityUtidTenant);
+                var request = _cca.AcquireTokenOnBehalfOf(
+                    TestConstants.s_scope, new UserAssertion(TestConstants.DefaultAccessToken));
+                if (idJag)
+                {
+                    request.WithIdJag("https://authorization-server.example/", "https://api.example/");
+                }
+
+                // Act
+                var acquired = await request.ExecuteAsync().ConfigureAwait(false);
+                var cached = await request.ExecuteAsync().ConfigureAwait(false);
+                _harness.HttpManager.AddTokenResponse(TokenResponseType.InvalidClient);
+                var error = await Assert.ThrowsAsync<MsalServiceException>(
+                    () => request.WithForceRefresh(true).ExecuteAsync()).ConfigureAwait(false);
+                s_meterProvider.ForceFlush();
+
+                // Assert
+                Assert.AreEqual("Bearer", acquired.TokenType);
+                Assert.AreEqual("Bearer", cached.TokenType);
+                Assert.AreEqual(TokenSource.IdentityProvider, acquired.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(TokenSource.Cache, cached.AuthenticationResultMetadata.TokenSource);
+                Assert.AreEqual(expectedTokenType, acquired.AuthenticationResultMetadata.TelemetryTokenType);
+                Assert.AreEqual(expectedTokenType, cached.AuthenticationResultMetadata.TelemetryTokenType);
+                Assert.AreEqual(expectedTokenType, error.AuthenticationResultMetadata.TelemetryTokenType);
+                var metricNames = new[]
+                {
+                    "MsalSuccess",
+                    "MsalFailure",
+                    extendedMetrics ? "MsalTotalDurationV2.1A" : "MsalTotalDuration.1A",
+                    extendedMetrics ? "MsalDurationInHttpV2.1A" : "MsalDurationInHttp.1A",
+                    "MsalRemainingTokenLifetime.1A"
+                };
+                foreach (string metricName in metricNames)
+                {
+                    var metric = _exportedMetrics.Single(metric => metric.Name == metricName);
+                    foreach (var point in metric.GetMetricPoints())
+                    {
+                        AssertTagValue(point.Tags, TelemetryConstants.TokenType, expectedTokenType);
+                        AssertTagValue(point.Tags, TelemetryConstants.ApiId, ApiEvent.ApiIds.AcquireTokenOnBehalfOf);
+                    }
+                }
+            }
         }
 
         [TestMethod]
