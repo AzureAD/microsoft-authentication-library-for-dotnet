@@ -5,6 +5,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client.Instance;
+using Microsoft.Identity.Client.Instance.Discovery;
 using Microsoft.Identity.Client.Instance.Validation;
 using Microsoft.Identity.Client.Internal;
 using Microsoft.Identity.Client.Utils;
@@ -40,6 +41,19 @@ namespace Microsoft.Identity.Client
             {
                 case AuthorityType.Generic:
                     CanonicalAuthority = authorityUri;
+                    var cacheAuthority = new UriBuilder(authorityUri)
+                    {
+                        Path = authorityUri.AbsolutePath.TrimEnd('/'),
+                        Fragment = string.Empty
+                    };
+                    string cacheEnvironment = cacheAuthority.Uri.AbsoluteUri;
+                    AppTokenCacheMetadata = new InstanceDiscoveryMetadataEntry
+                    {
+                        PreferredNetwork = cacheEnvironment,
+                        PreferredCache = cacheEnvironment,
+                        Aliases = new[] { cacheEnvironment },
+                        EnvironmentComparer = StringComparer.Ordinal
+                    };
                     break;
 
                 case AuthorityType.B2C:
@@ -86,6 +100,7 @@ namespace Microsoft.Identity.Client
                 other.UserRealmUriPrefix,
                 other.ValidateAuthority)
         {
+            AppTokenCacheMetadata = other.AppTokenCacheMetadata;
         }
 
         private AuthorityInfo(
@@ -102,6 +117,7 @@ namespace Microsoft.Identity.Client
 
         public string Host => CanonicalAuthority.Host;
         public Uri CanonicalAuthority { get; }
+        internal InstanceDiscoveryMetadataEntry AppTokenCacheMetadata { get; }
 
         // Please avoid the direct use of this property.
         // Ideally, this property should be removed. But due to

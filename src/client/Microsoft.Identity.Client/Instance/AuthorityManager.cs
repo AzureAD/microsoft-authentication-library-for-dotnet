@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client.Instance.Discovery;
 using Microsoft.Identity.Client.Instance.Validation;
@@ -46,6 +47,23 @@ namespace Microsoft.Identity.Client.Instance
         {
             await RunInstanceDiscoveryAndValidationAsync().ConfigureAwait(false);
             return _metadata;
+        }
+
+        internal InstanceDiscoveryMetadataEntry GetAccessTokenCacheMetadata(
+            InstanceDiscoveryMetadataEntry metadata, bool forApplicationCache)
+        {
+            return forApplicationCache ? _initialAuthority.AuthorityInfo.AppTokenCacheMetadata ?? metadata : metadata;
+        }
+
+        internal Task<InstanceDiscoveryMetadataEntry> GetCacheMetadataAsync(
+            IEnumerable<string> existingEnvironments, bool forApplicationCache)
+        {
+            var metadata = GetAccessTokenCacheMetadata(null, forApplicationCache);
+            // Cache aliases must use the original authority, not an mTLS-transformed host.
+            return metadata is not null
+                ? Task.FromResult(metadata)
+                : _requestContext.ServiceBundle.InstanceDiscoveryManager.GetMetadataEntryTryAvoidNetworkAsync(
+                    _initialAuthority.AuthorityInfo, existingEnvironments, _requestContext);
         }
 
         public async Task RunInstanceDiscoveryAndValidationAsync()

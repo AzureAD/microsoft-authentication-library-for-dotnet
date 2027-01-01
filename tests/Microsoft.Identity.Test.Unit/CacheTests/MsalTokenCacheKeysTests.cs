@@ -15,6 +15,65 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
     public class MsalTokenCacheKeysTests : TestBase
     {
         [TestMethod]
+        [DataRow("https://identity.example/Realm-A", "https://identity.example/Realm%2DA")]
+        [DataRow("https://identity.example:8443/Realms/A%2FB", "https://identity.example:8443/Realms/A%252FB")]
+        [DataRow("https://identity.example/Realm%2DA", "https://identity.example/Realm%252DA")]
+        [DataRow("IDENTITY.EXAMPLE", "identity.example")]
+        [DataRow(null, "")]
+        public void CredentialKey_PreservesUriEnvironmentAndNormalizesOtherFields(
+            string environment, string expectedEnvironment)
+        {
+            // Arrange
+            string expectedKey = $"uid.utid-{expectedEnvironment}-accesstoken_with_authscheme-clientid-tenant-api.read api.write-pop-key-id";
+
+            // Act
+            string key = MsalCacheKeys.GetCredentialKey(
+                "UID.UTID", environment, "AccessToken_With_AuthScheme", "ClientId",
+                "TENANT", "API.Read API.Write", "PoP", "KEY-ID");
+
+            // Assert
+            Assert.AreEqual(expectedKey, key);
+        }
+
+        [TestMethod]
+        public void CredentialKey_UriEnvironmentContainingDelimiter_DoesNotCollide()
+        {
+            // Arrange
+            const string ClientId = "client";
+
+            // Act
+            string keyA = MsalCacheKeys.GetCredentialKey(
+                "", "https://identity.example/realm-a", "AccessToken", ClientId, "", "read-accesstoken-client--write");
+            string keyB = MsalCacheKeys.GetCredentialKey(
+                "", "https://identity.example/realm-a-accesstoken-client--read", "AccessToken", ClientId, "", "write");
+
+            // Assert
+            Assert.AreNotEqual(keyA, keyB);
+        }
+
+        [TestMethod]
+        [DataRow("https://identity.example/realm-a?user=private", "identity.example")]
+        [DataRow("https://identity.example:8443/realm-b?user=private", "identity.example")]
+        [DataRow("identity.example", "identity.example")]
+        [DataRow("https://[invalid/realm?user=private", "[redacted]")]
+        public void AccessTokenLogString_WithoutPii_LogsOnlyEnvironmentHost(string environment, string expectedHost)
+        {
+            // Arrange
+            var item = new MsalAccessTokenCacheItem(
+                environment, "clientId", "api", "", "secret",
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddHours(1), null, null);
+
+            // Act
+            string withoutPii = item.ToLogString(piiEnabled: false);
+            string withPii = item.ToLogString(piiEnabled: true);
+
+            // Assert
+            Assert.AreEqual($"-{expectedHost}-accesstoken-clientid--api", withoutPii);
+            Assert.AreEqual(item.CacheKey, withPii);
+            Assert.AreEqual(environment, item.Environment);
+        }
+
+        [TestMethod]
         public void MsalAccessTokenCacheKey()
         {
             var tokenResponse = new MsalTokenResponse();

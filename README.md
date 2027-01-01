@@ -85,6 +85,24 @@ used through Microsoft.Identity.Web or MISE. It applies to MSAL applications in
 the process, not just one consuming SDK, and does not change logs emitted by
 those other libraries. Enable Verbose/Debug to see the demoted diagnostics.
 
+### Generic OIDC application-token caching
+
+For `WithOidcAuthority` and `AcquireTokenForClient`, the cached access token's
+`environment` contains the normalized authority URI, including its full path
+and non-default port. Paths remain case-sensitive, so `/realms/realm-a` and
+`/realms/realm-b` stay distinct. Generic authorities remain tenantless: the
+serialized `realm` stays empty and no path-derived `TenantId` is returned.
+Network discovery and `Account.Environment` continue to use hostnames.
+The authority's application-cache metadata is computed at configuration time
+and reused for cache lookup and storage; cache hits do not reconstruct the URI.
+
+Existing tokens with hostname-only environments are not reused; the first
+acquisition fetches a new token. External `SuggestedCacheKey` values are
+unchanged, so one serialized partition can contain tokens for multiple
+authorities, isolated by their cache environments. User flows are unchanged.
+Upgrade all readers of a shared cache; downgrading does not retain the new
+isolation behavior.
+
 ## Support SLA
 
 MSAL.NET became Generally Available with MSAL.NET 3.0.8. Since MSAL.NET moved to version 4:
