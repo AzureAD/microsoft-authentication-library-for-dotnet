@@ -15,7 +15,7 @@ namespace Microsoft.Identity.Client.KeyAttestation
 {
     /// <summary>
     /// Static facade for attesting a Credential Guard/CNG key and getting a JWT back.
-    /// Caches valid MAA tokens to avoid redundant native DLL calls and network round-trips.
+    /// Caches valid MAA tokens to avoid redundant SDK calls and network round-trips.
     /// Key discovery / rotation is the caller's responsibility.
     /// </summary>
     internal static class PopKeyAttestor
@@ -61,7 +61,7 @@ namespace Microsoft.Identity.Client.KeyAttestation
 
         /// <summary>
         /// Test hook to inject a mock attestation provider for unit testing.
-        /// When set, this delegate is called instead of loading the native DLL.
+        /// When set, this delegate is called instead of the KeyGuard SDK.
         /// </summary>
         /// <remarks>
         /// This field is internal and accessible only via InternalsVisibleTo for test assemblies.
@@ -91,9 +91,7 @@ namespace Microsoft.Identity.Client.KeyAttestation
         /// Asynchronously attests a Credential Guard/CNG key with the remote attestation service and returns a JWT.
         /// Returns a cached token if one is available and not within the expiration buffer.
         /// Uses a per-key semaphore to ensure only one in-flight attestation call occurs per cache key,
-        /// preventing redundant native DLL and network calls under concurrency.
-        /// The implementation wraps the synchronous native attestation call in <see cref="System.Threading.Tasks.Task.Run(System.Action)"/>;
-        /// cancellation can prevent the operation from starting but cannot stop the native call once it has begun.
+        /// preventing redundant SDK and network calls under concurrency.
         /// </summary>
         /// <param name="endpoint">Attestation service endpoint (required).</param>
         /// <param name="keyHandle">Valid SafeNCryptKeyHandle (must remain valid for duration of call).</param>
@@ -133,22 +131,7 @@ namespace Microsoft.Identity.Client.KeyAttestation
             {
                 logger?.Verbose(() => $"[PopKeyAttestor] Bypassing MAA token cache — no keyId supplied (endpoint '{Mask(endpoint)}').");
 
-                Task<AttestationResult> nonCachedAttestTask = s_testAttestationProvider != null
-                    ? s_testAttestationProvider(endpoint, keyHandle, clientId, keyId, cancellationToken)
-                    : Task.Run(() =>
-                    {
-                        try
-                        {
-                            using var client = new AttestationClient(logger);
-                            return client.Attest(endpoint, safeNCryptKeyHandle, clientId ?? string.Empty);
-                        }
-                        catch (Exception ex)
-                        {
-                            return new AttestationResult(AttestationStatus.Exception, null, string.Empty, -1, ex.Message);
-                        }
-                    }, cancellationToken);
-
-                return await nonCachedAttestTask.ConfigureAwait(false);
+                return await AttestAsync().ConfigureAwait(false);
             }
 
             string cacheKey = BuildCacheKey(endpoint, keyId);
@@ -177,28 +160,16 @@ namespace Microsoft.Identity.Client.KeyAttestation
 
                 logger?.Verbose(() => $"[PopKeyAttestor] Calling attestation provider for '{Mask(cacheKey)}'.");
 
-                // Check for test provider to avoid loading native DLL in unit tests.
-                Task<AttestationResult> attestTask = s_testAttestationProvider != null
-                    ? s_testAttestationProvider(endpoint, keyHandle, clientId, keyId, cancellationToken)
-                    : Task.Run(() =>
-                    {
-                        try
-                        {
-                            using var client = new AttestationClient(logger);
-                            return client.Attest(endpoint, safeNCryptKeyHandle, clientId ?? string.Empty);
-                        }
-                        catch (Exception ex)
-                        {
-                            return new AttestationResult(AttestationStatus.Exception, null, string.Empty, -1, ex.Message);
-                        }
-                    }, cancellationToken);
-
-                return await AttestAndCacheAsync(attestTask, cacheKey, logger).ConfigureAwait(false);
+                return await AttestAndCacheAsync(AttestAsync(), cacheKey, logger).ConfigureAwait(false);
             }
             finally
             {
                 s_keyLocks.Release(cacheKey);
             }
+
+            Task<AttestationResult> AttestAsync() =>
+                s_testAttestationProvider?.Invoke(endpoint, keyHandle, clientId, keyId, cancellationToken)
+                ?? AttestationClient.AttestAsync(endpoint, safeNCryptKeyHandle, clientId, logger, cancellationToken);
         }
 
         /// <summary>

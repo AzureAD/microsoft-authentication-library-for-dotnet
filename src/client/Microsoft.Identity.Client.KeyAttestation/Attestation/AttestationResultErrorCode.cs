@@ -8,7 +8,7 @@ using System.Text;
 namespace Microsoft.Identity.Client.KeyAttestation.Attestation
 {
     /// <summary>
-    /// Error codes returned by <c>AttestationClientLib.dll</c>.
+    /// KeyGuard status codes, including legacy native codes.
     /// A value of <see cref="SUCCESS"/> (0) indicates success; all other
     /// values are negative and represent specific failure categories.
     /// </summary>
