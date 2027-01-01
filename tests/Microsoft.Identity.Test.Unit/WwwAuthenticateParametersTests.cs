@@ -38,6 +38,48 @@ namespace Microsoft.Identity.Test.Unit
         private const string ErrorKey = "error";
 
         [TestMethod]
+        [DataRow(AuthorizationUriKey, "https://v2.0.example.org:8443/Tenant/oauth2/v2.0/authorize?next=/v2.0#/oauth2/authorize", "https://v2.0.example.org:8443/Tenant?next=/v2.0#/oauth2/authorize")]
+        [DataRow(AuthorizationKey, "https://oauth2/authorize", "https://oauth2/authorize")]
+        [DataRow(AuthorizationUriKey, "https://v2.0", "https://v2.0")]
+        [DataRow(AuthorizationKey, "https://Login.example.org:443/a%2Fb/v2.0#section", "https://Login.example.org:443/a%2Fb#section")]
+        [DataRow(AuthorizationUriKey, "https://example.org/v2.01/oauth2/authorize2", "https://example.org/v2.01/oauth2/authorize2")]
+        [DataRow(AuthorizationKey, "https://example.org/v2.0/oauth2/authorize/other", "https://example.org/v2.0/oauth2/authorize/other")]
+        [DataRow(AuthorizationUriKey, "https://example.org/v2.0/tenant/oauth2/authorize", "https://example.org/v2.0/tenant")]
+        public void NormalizeOnlyTerminalAuthorizationPath(string key, string value, string expected)
+        {
+            // Arrange
+            string header = $"Bearer {key}=\"{value}\"";
+
+            // Act
+            var parameters = WwwAuthenticateParameters.CreateFromWwwAuthenticateHeaderValue(header);
+
+            // Assert
+            Assert.AreEqual(expected, parameters.Authority);
+            Assert.AreEqual(value, parameters[key]);
+        }
+
+        [TestMethod]
+        [DataRow(AuthorizationValue, "https://example.org/other", "https://login.microsoftonline.com/common")]
+        [DataRow("", AuthorizationValue, "https://login.microsoftonline.com/common")]
+        [DataRow("", "", "https://example.org/fallback/v2.0")]
+        public void PreserveAuthorityFallbackOrder(string authorizationUri, string authorization, string expected)
+        {
+            // Arrange
+            var values = new Dictionary<string, string>
+            {
+                [AuthorizationUriKey] = authorizationUri,
+                [AuthorizationKey] = authorization,
+                [AuthorityKey] = "https://example.org/fallback/v2.0/"
+            };
+
+            // Act
+            var parameters = WwwAuthenticateParameters.CreateWwwAuthenticateParameters(values, "Bearer");
+
+            // Assert
+            Assert.AreEqual(expected, parameters.Authority);
+        }
+
+        [TestMethod]
         [DataRow("client_id=00000003-0000-0000-c000-000000000000", "authorization_uri=\"https://login.microsoftonline.com/common/oauth2/authorize\"")]
         [DataRow("client_id=00000003-0000-0000-c000-000000000000", "authorization=\"https://login.microsoftonline.com/common/oauth2/authorize\"")]
         [DataRow("client_id=00000003-0000-0000-c000-000000000000", "authority=\"https://login.microsoftonline.com/common/\"")]
@@ -490,7 +532,7 @@ namespace Microsoft.Identity.Test.Unit
             Assert.AreEqual(TestConstants.Nonce, popHeader1.Nonce);
 
             Assert.IsNotNull(bearerHeader2);
-            Assert.AreEqual("https://login.microsoftonline.com/TenantId2", bearerHeader2.Authority);
+            Assert.AreEqual("https://login.microsoftonline.com/TenantId/oauth2/authorize2", bearerHeader2.Authority);
 
             Assert.IsNotNull(popHeader2);
             Assert.AreEqual("someNonce2", popHeader2.Nonce);
