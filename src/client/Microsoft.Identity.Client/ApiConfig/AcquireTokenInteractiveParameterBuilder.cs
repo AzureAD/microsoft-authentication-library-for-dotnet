@@ -139,6 +139,12 @@ namespace Microsoft.Identity.Client
         /// </summary>
         /// <param name="loginHint">Identifier of the user. Generally in UserPrincipalName (UPN) format, e.g. <c>john.doe@contoso.com</c></param>
         /// <returns>The builder to chain the .With methods</returns>
+        /// <remarks>
+        /// When using the iOS broker, the login hint is omitted for the default prompt and
+        /// <see cref="Prompt.SelectAccount"/> to preserve account selection. Use
+        /// <c>WithLoginHint(loginHint).WithPrompt(Prompt.NoPrompt)</c> to forward the hint
+        /// and let the broker decide the sign-in experience. This does not guarantee that no UI is shown.
+        /// </remarks>
         public AcquireTokenInteractiveParameterBuilder WithLoginHint(string loginHint)
         {
             Parameters.LoginHint = loginHint;
