@@ -20,6 +20,9 @@ namespace Microsoft.Identity.Client.Platforms.Android
     {
         private const string AccessTokenSharedPreferenceName = "com.microsoft.identity.client.accessToken";
         private const string RefreshTokenSharedPreferenceName = "com.microsoft.identity.client.refreshToken";
+        private const string LegacyFamilyId = "1";
+        private static readonly string s_legacyFamilyKeySuffix = string.Join(MsalCacheKeys.CacheKeyDelimiter.ToString(),
+            string.Empty, StorageJsonValues.CredentialTypeRefreshToken, LegacyFamilyId, string.Empty, string.Empty).ToLowerInvariant();
         private const string IdTokenSharedPreferenceName = "com.microsoft.identity.client.idToken";
         private const string AccountSharedPreferenceName = "com.microsoft.identity.client.Account";
 
@@ -101,16 +104,71 @@ namespace Microsoft.Identity.Client.Platforms.Android
             (ISharedPreferences Legacy, ISharedPreferences Subject) store, Func<string, T> deserialize) where T : MsalCacheItemBase
         {
             var storage = GetStorage(item, cacheKey, store);
-            if (!item.IsAndroidSubject &&
-                Read(store.Legacy.GetString(storage.Key, null), deserialize)?.IsAndroidSubject == true)
+            if (!item.IsAndroidSubject)
+            {
+                RejectLegacySubject(Read(store.Legacy.GetString(storage.Key, null), deserialize));
+            }
+
+            var editor = storage.Preferences.Edit();
+            if (item is MsalRefreshTokenCacheItem refreshToken && !refreshToken.IsFRT)
+            {
+                RemoveLegacyFamilyEntry(refreshToken, store, editor, isSave: true);
+            }
+
+            editor.PutString(storage.Key, item.ToJObject().ToString());
+            editor.Apply();
+        }
+
+        private static void RejectLegacySubject(MsalCacheItemBase existing)
+        {
+            if (existing?.IsAndroidSubject == true)
             {
                 throw new MsalClientException(MsalError.UserMismatch,
                     "A legacy Android subject entry conflicts with this account. Clear the cache and sign in again.");
             }
+        }
 
-            var editor = storage.Preferences.Edit();
-            editor.PutString(storage.Key, item.ToJObject().ToString());
-            editor.Apply();
+        private static void RemoveLegacyFamilyEntry(
+            MsalRefreshTokenCacheItem item,
+            (ISharedPreferences Legacy, ISharedPreferences Subject) store,
+            ISharedPreferencesEditor editor,
+            bool isSave)
+        {
+            // Older Android versions stored ordinary RTs under the family key without serializing family_id.
+            string familyKey = MsalCacheKeys.GetCredentialKey(item.HomeAccountId, item.Environment,
+                StorageJsonValues.CredentialTypeRefreshToken, LegacyFamilyId, tenantId: null, scopes: null);
+            var storage = GetStorage(item, familyKey, store);
+            var existing = ReadLegacyFamilyEntry(() => storage.Preferences.GetString(storage.Key, null),
+                MsalRefreshTokenCacheItem.FromJsonString);
+            if (isSave && !item.IsAndroidSubject)
+            {
+                RejectLegacySubject(existing);
+            }
+
+            if (item.AdditionalCacheKeyComponents is null &&
+                existing is not null && !existing.IsFRT && existing.AdditionalCacheKeyComponents is null &&
+                !string.Equals(existing.CacheKey, familyKey, StringComparison.Ordinal) &&
+                existing.MatchesAccountIdentity(item.HomeAccountId, item.RawClientInfo) &&
+                string.Equals(existing.Environment, item.Environment, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(existing.ClientId, item.ClientId, StringComparison.OrdinalIgnoreCase))
+            {
+                editor.Remove(storage.Key);
+            }
+        }
+
+        private static T ReadLegacyFamilyEntry<T>(Func<string> getValue, Func<string, T> deserialize)
+            where T : MsalCacheItemBase
+        {
+            try
+            {
+                return Read(getValue(), deserialize);
+            }
+            catch (Exception ex) when (ex is Java.Lang.ClassCastException ||
+                ex is System.Text.Json.JsonException || ex is InvalidOperationException)
+            {
+                // Never remove an unreadable legacy entry or let it prevent deletion of the current key.
+                return null;
+            }
         }
         #endregion
 
@@ -140,6 +198,12 @@ namespace Microsoft.Identity.Client.Platforms.Android
         {
             var storage = GetStorage(item, cacheKey, store);
             var editor = storage.Preferences.Edit();
+            if (item is MsalRefreshTokenCacheItem refreshToken && !refreshToken.IsFRT &&
+                refreshToken.AdditionalCacheKeyComponents is null)
+            {
+                RemoveLegacyFamilyEntry(refreshToken, store, editor, isSave: false);
+            }
+
             editor.Remove(storage.Key);
             editor.Apply();
         }
@@ -209,14 +273,29 @@ namespace Microsoft.Identity.Client.Platforms.Android
         private List<T> ReadAll<T>((ISharedPreferences Legacy, ISharedPreferences Subject) store,
             Func<string, T> deserialize, ILoggerAdapter logger = null, bool includeLegacySubjects = false) where T : MsalCacheItemBase
         {
-            var items = store.Legacy.All.Values.Cast<string>().Select(json => Read(json, deserialize)).ToList();
+            var items = ReadEntries(store.Legacy, deserialize).ToList();
             if (!includeLegacySubjects && items.RemoveAll(item => item.IsAndroidSubject) > 0)
             {
                 (logger ?? _requestContext?.Logger)?.Warning("Ignoring legacy Android subject entries; sign-in is required.");
             }
 
-            items.AddRange(store.Subject.All.Values.Cast<string>().Select(json => Read(json, deserialize)));
+            items.AddRange(ReadEntries(store.Subject, deserialize));
             return items;
+        }
+
+        private IEnumerable<T> ReadEntries<T>(ISharedPreferences preferences, Func<string, T> deserialize)
+            where T : MsalCacheItemBase
+        {
+            if (!ReferenceEquals(preferences, _refreshTokenSharedPreference.Legacy) &&
+                !ReferenceEquals(preferences, _refreshTokenSharedPreference.Subject))
+            {
+                return preferences.All.Values.Cast<string>().Select(json => Read(json, deserialize));
+            }
+
+            // Sign-out scans identity evidence before deletion, including the old family key.
+            return preferences.All.Select(entry => entry.Key.EndsWith(s_legacyFamilyKeySuffix, StringComparison.Ordinal)
+                ? ReadLegacyFamilyEntry(() => entry.Value as string, deserialize)
+                : Read((string)entry.Value, deserialize)).Where(item => item is not null);
         }
 
         private HashSet<string> GetAmbiguousIdentities()

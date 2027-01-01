@@ -99,17 +99,14 @@ namespace Microsoft.Identity.Client
                 msalRefreshTokenCacheItem = new MsalRefreshTokenCacheItem(
                                     instanceDiscoveryMetadata.PreferredCache,
                                     requestParams.AppConfig.ClientId,
-                                    response,
+                                    response.RefreshToken,
+                                    response.ClientInfo,
+                                    _featureFlags.IsFociEnabled ? response.FamilyId : null,
                                     homeAccountId,
                                     requestParams.RefreshTokenCacheKeyComponents)
                 {
                     OboCacheKey = CacheKeyFactory.GetOboKey(requestParams.LongRunningOboCacheKey, requestParams.UserAssertion),
                 };
-
-                if (!_featureFlags.IsFociEnabled)
-                {
-                    msalRefreshTokenCacheItem.FamilyId = null;
-                }
             }
 
             Account account = null;
@@ -924,7 +921,15 @@ namespace Microsoft.Identity.Client
 
                 if (refreshTokens.Count > 0)
                 {
-                    return refreshTokens.FirstOrDefault();
+                    // Android storage is unordered. Prefer a regular session over a partitioned fallback.
+                    var first = refreshTokens[0];
+                    if (first.IsAndroidCacheItem && !requestParams.PartitionRefreshToken &&
+                        first.AdditionalCacheKeyComponents is not null)
+                    {
+                        return refreshTokens.FirstOrDefault(rt => rt.AdditionalCacheKeyComponents is null) ?? first;
+                    }
+
+                    return first;
                 }
             }
             else

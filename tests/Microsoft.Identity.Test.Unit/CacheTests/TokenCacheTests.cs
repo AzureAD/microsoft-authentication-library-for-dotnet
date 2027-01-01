@@ -936,6 +936,91 @@ namespace Microsoft.Identity.Test.Unit.CacheTests
         }
 
         [TestMethod]
+        [DataRow(false, false)]
+        [DataRow(false, true)]
+        [DataRow(true, false)]
+        [DataRow(true, true)]
+        public async Task SaveRefreshToken_PreservesCacheIdentityAsync(bool fociEnabled, bool partitionRefreshToken)
+        {
+            // Arrange
+            using (var harness = CreateTestHarness())
+            {
+                var testFlags = Substitute.For<IFeatureFlags>();
+                testFlags.IsFociEnabled.Returns(fociEnabled);
+                harness.ServiceBundle.PlatformProxy.SetFeatureFlags(testFlags);
+
+                ITokenCacheInternal cache = new TokenCache(harness.ServiceBundle, false);
+                var requestParams = TestCommon.CreateAuthenticationRequestParameters(harness.ServiceBundle);
+                requestParams.AuthorityManager = new AuthorityManager(
+                    requestParams.RequestContext,
+                    Authority.CreateAuthorityWithTenant(requestParams.AuthorityInfo, TestConstants.Utid));
+                AddHostToInstanceCache(harness.ServiceBundle, TestConstants.ProductionPrefNetworkEnvironment);
+
+                var expectedTokens = new Dictionary<string, string>(StringComparer.Ordinal);
+                var expectedServices = new HashSet<string>(StringComparer.Ordinal);
+                var clientIds = new[] { "client-a", "client-a", "client-b" };
+                var partitions = new[] { "part-a", "part-b", "part-b" };
+
+                for (int i = 0; i < clientIds.Length; i++)
+                {
+                    requestParams.AppConfig.ClientId = clientIds[i];
+                    requestParams.RefreshTokenCacheKeyComponents = partitionRefreshToken
+                        ? new SortedList<string, string>(StringComparer.Ordinal) { ["k"] = partitions[i] }
+                        : null;
+                    var response = TestConstants.CreateMsalTokenResponse();
+                    response.FamilyId = "1";
+                    response.RefreshToken = $"refresh-token-{i}";
+                    string homeAccountId = ClientInfo.CreateFromJson(response.ClientInfo).ToAccountIdentifier();
+                    var expectedItem = new MsalRefreshTokenCacheItem(
+                        TestConstants.ProductionPrefNetworkEnvironment,
+                        clientIds[i],
+                        response.RefreshToken,
+                        response.ClientInfo,
+                        fociEnabled ? response.FamilyId : null,
+                        homeAccountId,
+                        requestParams.RefreshTokenCacheKeyComponents);
+                    expectedTokens[expectedItem.CacheKey] = response.RefreshToken;
+                    expectedServices.Add(expectedItem.GetiOSService());
+
+                    // Act
+                    await cache.SaveTokenResponseAsync(requestParams, response).ConfigureAwait(false);
+
+                    // Assert
+                    var savedItems = cache.Accessor.GetAllRefreshTokens();
+                    Assert.HasCount(expectedTokens.Count, savedItems);
+                    foreach (var savedItem in savedItems)
+                    {
+                        Assert.AreEqual(expectedTokens[savedItem.CacheKey], savedItem.Secret);
+                        Assert.Contains(savedItem.GetiOSService(), expectedServices);
+                    }
+
+                    var item = savedItems.Single(rt => rt.CacheKey == expectedItem.CacheKey);
+                    Assert.AreEqual(fociEnabled, item.IsFRT);
+                    Assert.AreEqual(expectedItem.FamilyId, item.FamilyId);
+                    Assert.AreEqual(expectedItem.GetiOSService(), item.GetiOSService());
+                    Assert.AreEqual(expectedItem.iOSCacheKey.iOSGeneric, item.iOSCacheKey.iOSGeneric);
+                    if (partitionRefreshToken && !fociEnabled)
+                    {
+                        Assert.IsNotNull(item.AdditionalCacheKeyComponents);
+                        Assert.AreEqual(partitions[i], item.AdditionalCacheKeyComponents["k"]);
+                    }
+                    else
+                    {
+                        Assert.IsNull(item.AdditionalCacheKeyComponents);
+                    }
+
+                    var roundTrippedItem = MsalRefreshTokenCacheItem.FromJsonString(item.ToJsonString());
+                    Assert.AreEqual(item.CacheKey, roundTrippedItem.CacheKey);
+                    Assert.AreEqual(item.GetiOSService(), roundTrippedItem.GetiOSService());
+                    Assert.AreEqual("1", response.FamilyId);
+                }
+
+                Assert.HasCount(fociEnabled ? 1 : partitionRefreshToken ? 3 : 2, expectedTokens);
+                Assert.HasCount(expectedTokens.Count, expectedServices);
+            }
+        }
+
+        [TestMethod]
         public async Task SaveMultipleAppmetadataAsync()
         {
             var serviceBundle = TestCommon.CreateDefaultServiceBundle();
