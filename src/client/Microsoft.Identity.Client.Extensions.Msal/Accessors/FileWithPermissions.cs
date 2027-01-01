@@ -2,15 +2,10 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using System.Text;
-using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 namespace Microsoft.Identity.Client.Extensions.Msal.Accessors
@@ -19,32 +14,62 @@ namespace Microsoft.Identity.Client.Extensions.Msal.Accessors
     {
         #region Unix specific
 
-        /// <summary>
-        /// Calls open(2) with caller-supplied flags and mode. Used instead of creat(2) so that
-        /// O_NOFOLLOW can be included to atomically reject symlinks at the kernel level.
-        /// See https://man7.org/linux/man-pages/man2/open.2.html
-        /// </summary>
+        private const int OwnerReadWriteMode = 0x180; // 0600
+        private const int DefaultWriteMode = 0x1B6; // 0666, filtered by umask
+        private const int OpenReadOnly = 0;
+        private const int OpenWriteOnly = 1;
+
+        private static readonly bool s_isMacOS = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+
         [DllImport("libc", EntryPoint = "open", SetLastError = true)]
         private static extern int PosixOpen([MarshalAs(UnmanagedType.LPStr)] string pathname, int flags, int mode);
 
-        [DllImport("libc", EntryPoint = "chmod", SetLastError = true)]
-        private static extern int PosixChmod([MarshalAs(UnmanagedType.LPStr)] string pathname, int mode);
+        // Darwin arm64 passes open's variadic mode on the stack, after the eight argument registers.
+        [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+        private static extern int PosixOpenMacArm64(
+            [MarshalAs(UnmanagedType.LPStr)] string pathname, int flags,
+            long unused2, long unused3, long unused4, long unused5, long unused6, long unused7, long mode);
 
-        // open(2) flags — values differ between Linux and macOS.
-        // Linux:  O_WRONLY=0x1, O_CREAT=0x40,  O_TRUNC=0x200,  O_NOFOLLOW=0x20000
-        // macOS:  O_WRONLY=0x1, O_CREAT=0x200, O_TRUNC=0x400,  O_NOFOLLOW=0x100
-        private static readonly int s_openFlags = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
-            ? 0x1 | 0x200 | 0x400 | 0x100   // macOS
-            : 0x1 | 0x40  | 0x200 | 0x20000; // Linux
+        [DllImport("libc", EntryPoint = "fchmod", SetLastError = true)]
+        private static extern int PosixFchmod(SafeFileHandle file, int mode);
 
-        // ELOOP errno — kernel returns this when O_NOFOLLOW encounters a symlink.
-        // Linux: 40  macOS: 62
-        private static readonly int s_eloop = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? 62 : 40;
+        [DllImport("libc", EntryPoint = "futimens", SetLastError = true)]
+        private static extern int PosixFutimens(SafeFileHandle file, in FileTimes times);
+
+        // Two timespec values as used by the libc futimens symbol (including the 32-bit Linux ABI).
+        [StructLayout(LayoutKind.Sequential)]
+        private readonly struct FileTimes
+        {
+            public readonly IntPtr AccessSeconds;
+            public readonly IntPtr AccessNanoseconds;
+            public readonly IntPtr ModificationSeconds;
+            public readonly IntPtr ModificationNanoseconds;
+
+            public FileTimes(int accessNanoseconds, int modificationNanoseconds)
+            {
+                AccessSeconds = IntPtr.Zero;
+                AccessNanoseconds = new IntPtr(accessNanoseconds);
+                ModificationSeconds = IntPtr.Zero;
+                ModificationNanoseconds = new IntPtr(modificationNanoseconds);
+            }
+        }
+
+        internal sealed class UnixFileIOException : IOException
+        {
+            internal UnixFileIOException(string operation, int errno)
+                : base($"Unix {operation} failed for the cache file (errno {errno}).")
+            {
+                // EINTR, EBUSY, ETXTBSY and EAGAIN/EWOULDBLOCK (Darwin: 35, Linux: 11).
+                IsTransient = errno is 4 or 16 or 26 || errno == (s_isMacOS ? 35 : 11);
+            }
+
+            internal bool IsTransient { get; }
+        }
 
         #endregion
 
         /// <summary>
-        /// Creates a new file with "600" permissions (i.e. read / write only by the owner) and writes some data to it.
+        /// Writes data to a file with "600" permissions (i.e. read / write only by the owner).
         /// On Windows, file security is more complex, but an equivalent is achieved.
         /// </summary>
         /// <remarks>
@@ -53,14 +78,13 @@ namespace Microsoft.Identity.Client.Extensions.Msal.Accessors
         /// <exception cref="PlatformNotSupportedException"></exception>
         public static void WriteToNewFileWithOwnerRWPermissions(string path, byte[] data)
         {
-
             if (SharedUtilities.IsWindowsPlatform())
             {
                 WriteToNewFileWithOwnerRWPermissionsWindows(path, data);
             }
             else if (SharedUtilities.IsMacPlatform() || SharedUtilities.IsLinuxPlatform())
             {
-                WriteToNewFileWithOwnerRWPermissionsUnix(path, data);
+                WriteToFileUnix(path, data, ownerOnly: true);
             }
             else
             {
@@ -68,52 +92,95 @@ namespace Microsoft.Identity.Client.Extensions.Msal.Accessors
             }
         }
 
-        /// <summary>
-        /// Based on https://stackoverflow.com/questions/45132081/file-permissions-on-linux-unix-with-net-core and on 
-        /// https://github.com/NuGet/NuGet.Client/commit/d62db666c710bf95121fe8f5c6a6cbe01985456f
-        /// </summary>
-        /// <remarks>
-        /// <paramref name="path"/> must not be a symbolic link. Two layers enforce this:
-        /// <list type="number">
-        ///   <item>The caller (<see cref="FileIOWithRetries.CreateAndWriteToFile"/> with
-        ///   <c>setChmod600: true</c>) runs a pre-check via <c>lstat(2)</c> before entering the
-        ///   retry loop, throwing <see cref="InvalidOperationException"/> with a clear message for
-        ///   the non-adversarial case.</item>
-        ///   <item><c>open(2)</c> is called with <c>O_NOFOLLOW</c> so the kernel atomically rejects
-        ///   a symlink that appears in the race window between the pre-check and the write,
-        ///   returning <c>ELOOP</c> which is also surfaced as <see cref="InvalidOperationException"/>.</item>
-        /// </list>
-        /// </remarks>
-        private static void WriteToNewFileWithOwnerRWPermissionsUnix(string path, byte[] data)
+        internal static void WriteToFileUnix(string path, byte[] data, bool ownerOnly)
         {
-            int _0600 = Convert.ToInt32("600", 8);
+            using var file = OpenUnixFile(path, OpenWriteOnly, ownerOnly);
+            using var stream = new FileStream(file, FileAccess.Write);
 
-            int fileDescriptor = PosixOpen(path, s_openFlags, _0600);
+            // Truncate only after the descriptor's permissions have been secured.
+            stream.SetLength(0);
+            stream.Write(data, 0, data.Length);
+        }
 
+        internal static void TouchFileUnix(string path)
+        {
+            using var file = OpenUnixFile(path, OpenReadOnly, ownerOnly: true);
+
+            // UTIME_OMIT for atime and UTIME_NOW for mtime.
+            var times = s_isMacOS ? new FileTimes(-2, -1) : new FileTimes(0x3FFFFFFE, 0x3FFFFFFF);
+            if (PosixFutimens(file, in times) != 0)
+            {
+                throw new UnixFileIOException("futimens", Marshal.GetLastWin32Error());
+            }
+        }
+
+        private static SafeFileHandle OpenUnixFile(string path, int access, bool ownerOnly)
+        {
+            if (path.IndexOf('\0') >= 0)
+            {
+                throw new ArgumentException("The cache file path contains a null character.", nameof(path));
+            }
+
+            int mode = ownerOnly ? OwnerReadWriteMode : DefaultWriteMode;
+            int flags = access | GetUnixOpenFlags();
+            int fileDescriptor = s_isMacOS && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? PosixOpenMacArm64(path, flags, 0, 0, 0, 0, 0, 0, mode)
+                : PosixOpen(path, flags, mode);
             if (fileDescriptor == -1)
             {
                 int errno = Marshal.GetLastWin32Error();
-
-                if (errno == s_eloop)
+                if (errno == (s_isMacOS ? 62 : 40)) // ELOOP
                 {
                     throw new InvalidOperationException(
                         $"The cache file path '{path}' is a symbolic link. MSAL cache paths must not be symbolic links.");
                 }
 
-                // For any other error fall back to File.Create which will throw a meaningful exception.
-                using (File.Create(path))
-                {
-                    // File.Create() should have thrown an exception with an appropriate error message
-                }
-                File.Delete(path);
-                throw new InvalidOperationException($"libc open() failed with last error code {errno}, but File.Create did not");
+                throw new UnixFileIOException("open", errno);
             }
 
-            var safeFileHandle = new SafeFileHandle((IntPtr)fileDescriptor, ownsHandle: true);
-            using (var fileStream = new FileStream(safeFileHandle, FileAccess.ReadWrite))
+            var file = new SafeFileHandle((IntPtr)fileDescriptor, ownsHandle: true);
+            try
             {
-                fileStream.Write(data, 0, data.Length);
+                // open's creation mode does not fix permissions on an existing file.
+                if (ownerOnly && PosixFchmod(file, mode) != 0)
+                {
+                    throw new UnixFileIOException("fchmod", Marshal.GetLastWin32Error());
+                }
+
+                return file;
             }
+            catch
+            {
+                file.Dispose();
+                throw;
+            }
+        }
+
+        private static int GetUnixOpenFlags()
+        {
+            if (s_isMacOS)
+            {
+                // XNU bsd/sys/fcntl.h: O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK.
+                return 0x200 | 0x100 | 0x1000000 | 0x4;
+            }
+
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            {
+                throw new PlatformNotSupportedException();
+            }
+
+            // Linux UAPI asm-generic/fcntl.h and the arm, arm64 and powerpc overrides.
+            // Values 5–9 in Architecture are not named in the netstandard2.0 reference assembly.
+            int noFollow = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.Arm or Architecture.Arm64
+                    or (Architecture)7 /* Armv6 */ or (Architecture)8 /* Ppc64le */ => 0x8000,
+                Architecture.X86 or Architecture.X64
+                    or (Architecture)5 /* S390x */ or (Architecture)6 /* LoongArch64 */ or (Architecture)9 /* RiscV64 */ => 0x20000,
+                _ => throw new PlatformNotSupportedException()
+            };
+
+            return 0x40 | noFollow | 0x80000 | 0x800; // O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
         }
 
         /// <summary>
