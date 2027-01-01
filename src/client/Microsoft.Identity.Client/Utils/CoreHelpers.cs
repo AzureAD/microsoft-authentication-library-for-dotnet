@@ -15,6 +15,32 @@ namespace Microsoft.Identity.Client.Utils
 
     internal static class CoreHelpers
     {
+        /// <summary>
+        /// Compares two byte arrays in constant time (for equal-length inputs) to avoid timing side channels.
+        /// </summary>
+#if !NET
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining | System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)]
+#endif
+        internal static bool FixedTimeEquals(byte[] left, byte[] right)
+        {
+            if (left is null || right is null || left.Length != right.Length)
+            {
+                return false;
+            }
+
+#if NET
+            return CryptographicOperations.FixedTimeEquals(left, right);
+#else
+            int diff = 0;
+            for (int i = 0; i < left.Length; i++)
+            {
+                diff |= left[i] ^ right[i];
+            }
+
+            return diff == 0;
+#endif
+        }
+
         internal static string ByteArrayToString(byte[] input)
         {
             if (input == null || input.Length == 0)
