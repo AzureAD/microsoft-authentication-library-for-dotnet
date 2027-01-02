@@ -99,6 +99,17 @@ namespace Microsoft.Identity.Client.Instance
                 return CreateAuthority(authorityInfo);
             }
 
+            if (environment is null)
+            {
+                throw new ArgumentNullException(nameof(environment));
+            }
+
+            if (environment.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c is '/' or '\\' or '@' or '?' or '#' or '%') ||
+                Uri.CheckHostName(environment) == UriHostNameType.Unknown)
+            {
+                throw new ArgumentException("The cloud instance environment must contain only a host name.", nameof(environment));
+            }
+
             var uriBuilder = new UriBuilder(authorityInfo.CanonicalAuthority)
             {
                 Host = environment

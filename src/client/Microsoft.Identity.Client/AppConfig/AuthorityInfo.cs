@@ -552,7 +552,7 @@ namespace Microsoft.Identity.Client
                         {
                             return updateEnvironment ?
                                 CreateAuthorityWithTenant(
-                                    CreateAuthorityWithEnvironment(configAuthorityInfo, account.Environment),
+                                    Authority.CreateAuthorityWithEnvironment(configAuthorityInfo, account.Environment),
                                     account?.HomeAccountId?.TenantId,
                                     forceSpecifiedTenant: false) :
                                 CreateAuthorityWithTenant(
@@ -569,7 +569,7 @@ namespace Microsoft.Identity.Client
                         }
 
                         var requestAuthority = updateEnvironment ?
-                            new AadAuthority(CreateAuthorityWithEnvironment(requestAuthorityInfo, account?.Environment).AuthorityInfo) :
+                            new AadAuthority(Authority.CreateAuthorityWithEnvironment(requestAuthorityInfo, account?.Environment).AuthorityInfo) :
                             new AadAuthority(requestAuthorityInfo);
                         if (!requestAuthority.IsCommonOrOrganizationsTenant() ||
                             requestAuthority.IsOrganizationsTenantWithMsaPassthroughEnabled(requestContext.ServiceBundle.Config.IsBrokerEnabled && requestContext.ServiceBundle.Config.BrokerOptions != null && requestContext.ServiceBundle.Config.BrokerOptions.MsaPassthrough, account?.HomeAccountId?.TenantId))
@@ -579,7 +579,7 @@ namespace Microsoft.Identity.Client
 
                         return updateEnvironment ?
                                 CreateAuthorityWithTenant(
-                                    CreateAuthorityWithEnvironment(configAuthorityInfo, account.Environment),
+                                    Authority.CreateAuthorityWithEnvironment(configAuthorityInfo, account.Environment),
                                     account?.HomeAccountId?.TenantId,
                                     forceSpecifiedTenant: false) :
                                 CreateAuthorityWithTenant(
@@ -599,16 +599,6 @@ namespace Microsoft.Identity.Client
                 string tenantedAuthority = authority.GetTenantedAuthority(tenantId, forceSpecifiedTenant);
 
                 return Authority.CreateAuthority(tenantedAuthority, authority.AuthorityInfo.ValidateAuthority);
-            }
-
-            internal static Authority CreateAuthorityWithEnvironment(AuthorityInfo authorityInfo, string environment)
-            {
-                var uriBuilder = new UriBuilder(authorityInfo.CanonicalAuthority)
-                {
-                    Host = environment
-                };
-
-                return Authority.CreateAuthority(uriBuilder.Uri.AbsoluteUri, authorityInfo.ValidateAuthority);
             }
 
             private static void ValidateTypeMismatch(AuthorityInfo configAuthorityInfo, AuthorityInfo requestAuthorityInfo)
