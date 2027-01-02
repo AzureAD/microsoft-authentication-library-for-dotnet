@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Identity.Client.AppConfig;
+using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.ManagedIdentity.KeyProviders;
 using Microsoft.Identity.Client.PlatformsCommon.Shared;
 
@@ -42,12 +43,12 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
         // NotAfter, and therefore renewal, is unaffected.
         private static readonly TimeSpan s_clockSkewAllowance = TimeSpan.FromMinutes(5);
 
-        internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now)
+        internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now, ILoggerAdapter logger = null)
         {
             DateTime renewBy = now.UtcDateTime.Add(s_renewalWindow);
             if (bindingKey is null)
             {
-                return _managed.Resolve(now, renewBy);
+                return _managed.Resolve(now, renewBy, logger);
             }
 
             // Serialize minting per credential. Old certificates can still be in use by returned results.
@@ -55,16 +56,31 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             {
                 // Different MtlsPopKey wrappers can refer to the same caller-owned key.
                 AsymmetricAlgorithm key = bindingKey.Key;
-                if (!_wrapped.TryGetValue(key, out var certificate) || certificate.NotAfter.ToUniversalTime() <= renewBy)
+                bool found = _wrapped.TryGetValue(key, out var certificate);
+                if (!found || certificate.NotAfter.ToUniversalTime() <= renewBy)
                 {
+                    X509Certificate2 previous = certificate;
                     certificate = Wrap(key, now);
                     ThrowIfEphemeralWindowsKey(certificate);
                     _wrapped.Remove(key);
                     _wrapped.Add(key, certificate);
+                    LogNewCertificate(logger, "caller-owned", previous, certificate);
                 }
 
                 return certificate;
             }
+        }
+
+        // Tokens bound to the previous certificate are no longer served from the cache: the key id,
+        // and therefore the cache partition, changes.
+        private static void LogNewCertificate(ILoggerAdapter logger, string keyOwner, X509Certificate2 previous, X509Certificate2 current)
+        {
+            logger?.Info(() => previous is null
+                ? $"[BearerFicBindingKeys] Created binding certificate for the {keyOwner} key. " +
+                  $"Expires on {current.NotAfter.ToUniversalTime():O}; renews {s_renewalWindow.TotalDays} days before expiry."
+                : $"[BearerFicBindingKeys] Renewed binding certificate for the {keyOwner} key because the previous one expires on " +
+                  $"{previous.NotAfter.ToUniversalTime():O}, within the {s_renewalWindow.TotalDays}-day renewal window. " +
+                  $"Cached tokens bound to the previous certificate will not be used. New certificate expires on {current.NotAfter.ToUniversalTime():O}.");
         }
 
         /// <summary>
@@ -81,13 +97,15 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             private RSA _key;
             private RSA _retiredKey;
 
-            internal X509Certificate2 Resolve(DateTimeOffset now, DateTime renewBy)
+            internal X509Certificate2 Resolve(DateTimeOffset now, DateTime renewBy, ILoggerAdapter logger = null)
             {
                 lock (_lock)
                 {
                     if (_certificate is null || _certificate.NotAfter.ToUniversalTime() <= renewBy)
                     {
+                        X509Certificate2 previous = _certificate;
                         Rotate(now);
+                        LogNewCertificate(logger, "MSAL-managed", previous, _certificate);
                     }
 
                     return _certificate;
@@ -185,7 +203,7 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             return request.CreateSelfSigned(now - s_clockSkewAllowance, now.Add(s_certificateLifetime));
         }
 #else
-        internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now) =>
+        internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now, ILoggerAdapter logger = null) =>
             throw new PlatformNotSupportedException("Creating mTLS binding certificates requires the .NET Framework 4.7.2 or .NET 8+");
 #endif
     }

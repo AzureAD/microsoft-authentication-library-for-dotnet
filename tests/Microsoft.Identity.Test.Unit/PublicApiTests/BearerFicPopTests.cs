@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.AppConfig;
+using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal.ClientCredential;
 using Microsoft.Identity.Client.OAuth2;
@@ -22,6 +23,7 @@ using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Common.Core.Mocks;
 using Microsoft.Identity.Test.Unit.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using NSubstitute;
 
 namespace Microsoft.Identity.Test.Unit
 {
@@ -78,14 +80,22 @@ namespace Microsoft.Identity.Test.Unit
             return cngAlgorithm == CngAlgorithm.Rsa ? new RSACng(key) : new ECDsaCng(key);
         }
 
-        private static IConfidentialClientApplication CreateApp(MockHttpManager http, Func<string> getAssertion) =>
-            ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+        private static IConfidentialClientApplication CreateApp(MockHttpManager http, Func<string> getAssertion, List<string> logs = null)
+        {
+            var builder = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
                 .WithAuthority(TestConstants.AuthorityTenant)
                 .WithInstanceDiscovery(false)
                 .WithExperimentalFeatures()
                 .WithHttpManager(http)
-                .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(getAssertion()))
-                .Build();
+                .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(getAssertion()));
+
+            if (logs is not null)
+            {
+                builder.WithLogging((_, message, _) => { lock (logs) { logs.Add(message); } }, LogLevel.Info, enablePiiLogging: false);
+            }
+
+            return builder.Build();
+        }
 
         [TestMethod]
         [DataRow("RS256")]
@@ -627,6 +637,74 @@ namespace Microsoft.Identity.Test.Unit
             // Assert: a 24-hour token issued after an hour of latency still fits the certificate.
             Assert.AreSame(initial, reused);
             Assert.IsTrue(binding.CanBind(lastDayBeforeRenewal.AddHours(25)));
+        }
+
+        [TestMethod]
+        public async Task TokenOutlivingCertificateLogsTimesBeforeFailingAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            var logs = new List<string>();
+            var app = CreateApp(http, () => Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()), logs);
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop", expiresIn: "604800");
+
+            // Act
+            await Assert.ThrowsAsync<MsalClientException>(() =>
+                app.AcquireTokenForClient(TestConstants.s_scope).WithMtlsProofOfPossession().ExecuteAsync()).ConfigureAwait(false);
+
+            // Assert
+            string log = logs.Single(l => l.Contains("outlives its binding certificate"));
+            StringAssert.Contains(log, "certificate expires on");
+            StringAssert.Contains(log, "required buffer");
+        }
+
+        [TestMethod]
+        public async Task CachedTokenOutlivingCertificateIsBypassedAndLoggedAsync()
+        {
+            // Arrange: a cache written elsewhere holds a token for the current key that outlives the certificate.
+            using var http = new MockHttpManager();
+            var logs = new List<string>();
+            var app = CreateApp(http, () => Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()), logs);
+            byte[] blob = null;
+            app.AppTokenCache.SetBeforeAccess(args => { if (blob is not null) { args.TokenCache.DeserializeMsalV3(blob); } });
+            app.AppTokenCache.SetAfterAccess(args => { if (args.HasStateChanged) { blob = args.TokenCache.SerializeMsalV3(); } });
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+            await app.AcquireTokenForClient(TestConstants.s_scope).WithMtlsProofOfPossession().ExecuteAsync().ConfigureAwait(false);
+
+            string farFuture = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds().ToString();
+            blob = Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(
+                Encoding.UTF8.GetString(blob), "\"(expires_on|extended_expires_on)\":\"\\d+\"", m => $"\"{m.Groups[1].Value}\":\"{farFuture}\""));
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+            logs.Clear();
+
+            // Act
+            var result = await app.AcquireTokenForClient(TestConstants.s_scope).WithMtlsProofOfPossession().ExecuteAsync().ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(TokenSource.IdentityProvider, result.AuthenticationResultMetadata.TokenSource);
+            string log = logs.Single(l => l.Contains("Cached token outlives its binding certificate"));
+            StringAssert.Contains(log, "certificate expires on");
+        }
+
+        [TestMethod]
+        public void CertificateRenewalIsLogged()
+        {
+            // Arrange
+            var logger = Substitute.For<ILoggerAdapter>();
+            logger.IsLoggingEnabled(Arg.Any<LogLevel>()).Returns(true);
+            var keys = new BearerFicBindingKeys(new BearerFicBindingKeys.ManagedBindingKey());
+            var bindingKey = new MtlsPopKey(CreateKey("RS256"));
+            var now = DateTimeOffset.UtcNow;
+
+            // Act
+            keys.Resolve(bindingKey, now, logger);
+            keys.Resolve(bindingKey, now.AddDays(4), logger);
+            keys.Resolve(bindingKey, now.AddDays(6), logger);
+
+            // Assert: one log on creation, none on reuse, one on renewal.
+            logger.Received(1).Log(LogLevel.Info, string.Empty, Arg.Is<string>(m => m.Contains("Created binding certificate")));
+            logger.Received(1).Log(LogLevel.Info, string.Empty, Arg.Is<string>(m =>
+                m.Contains("Renewed binding certificate") && m.Contains("Cached tokens bound to the previous certificate will not be used")));
         }
 
         [TestMethod]

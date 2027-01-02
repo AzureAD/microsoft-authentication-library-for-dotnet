@@ -464,11 +464,25 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 return false;
             }
 
-            if (AuthenticationRequestParameters.IndependentMtlsPopBinding is { } binding &&
-                (!string.Equals(cacheItem.KeyId, binding.KeyId, StringComparison.Ordinal) ||
-                 !binding.CanBind(cacheItem.ExpiresOn)))
+            if (AuthenticationRequestParameters.IndependentMtlsPopBinding is { } binding)
             {
-                return false;
+                var logger = AuthenticationRequestParameters.RequestContext.Logger;
+
+                if (!string.Equals(cacheItem.KeyId, binding.KeyId, StringComparison.Ordinal))
+                {
+                    logger.InfoOrVerbose(
+                        "[ClientCredentialRequest] Cached token is bound to a different key than the current binding certificate. Bypassing cache.");
+                    return false;
+                }
+
+                if (!binding.CanBind(cacheItem.ExpiresOn))
+                {
+                    logger.Info(() =>
+                        "[ClientCredentialRequest] Cached token outlives its binding certificate. Bypassing cache. " +
+                        $"Token expires on {cacheItem.ExpiresOn:O}, certificate expires on {binding.BindingCertificate.NotAfter.ToUniversalTime():O}, " +
+                        $"required buffer {Constants.AccessTokenExpirationBuffer}.");
+                    return false;
+                }
             }
 
             // 2) If an mTLS cert is supplied for THIS request, reuse cache only if

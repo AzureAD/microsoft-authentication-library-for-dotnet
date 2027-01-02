@@ -149,6 +149,8 @@ This repository defines **Copilot Agent Skills** under `.github/skills/`.
 - Self-signed certificates that MSAL creates for a remote peer should backdate `NotBefore` (a few minutes) to tolerate clock skew. Don't change `NotAfter` or renewal timing to compensate.
 - Document key storage accurately. On Windows, keys that Schannel uses for mTLS must be persisted CNG keys (not "in memory"); say so in XML docs and PR descriptions, including who deletes them.
 - The throttling key (`ThrottleCommon.GetRequestStrictThumbprint`) uses only `client_id`, `scope`, authority and account, so per-request parameters such as proofs or timestamps don't affect throttling.
+- Log every reason MSAL skips a cached token or fails to save one. Give each reason its own message and include the values that were compared (for example, token and certificate expiry). Never log secrets or token contents. Use `Info` for rare events that force a network call (for example, a certificate renewal or a lifetime rejection), `InfoOrVerbose` for routine per-request diagnostics, and `Error` just before throwing.
+- When a check depends only on values fixed at save time (for example, comparing two absolute expiry times), a cache read can fail it only if another writer or version populated the cache. Log the event that actually changes the outcome in practice (for example, key rotation) as well as the defensive check.
 
 ## Local build and test
 - `global.json` pins an exact .NET SDK. If that SDK isn't installed, run `dotnet` from a directory outside the repo (for example, `$env:TEMP`) and pass the project path, so a newer installed SDK is used.

@@ -88,6 +88,10 @@ namespace Microsoft.Identity.Client
                 if (requestParams.IndependentMtlsPopBinding is { } binding &&
                     !binding.CanBind(msalAccessTokenCacheItem.ExpiresOn))
                 {
+                    requestParams.RequestContext.Logger.Error(
+                        "[SaveTokenResponseAsync] The token from the token endpoint outlives its binding certificate. " +
+                        $"Token expires on {msalAccessTokenCacheItem.ExpiresOn:O}, certificate expires on {binding.BindingCertificate.NotAfter.ToUniversalTime():O}, " +
+                        $"required buffer {Constants.AccessTokenExpirationBuffer}.");
                     throw new MsalClientException(MsalError.InvalidCertificate, MsalErrorMessage.MtlsPopBindingCertificateExpiresBeforeToken);
                 }
             }

@@ -67,7 +67,7 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
                 // Bearer FIC -> mTLS PoP token: the binding key is independent of the credential.
                 // The certificate identifies the cache partition and the resource key, not the TLS transport.
                 independentMtlsPopBinding = new MtlsPopAuthenticationOperation(
-                    binding.Keys.Resolve(binding.CallerKey, DateTimeOffset.UtcNow));
+                    binding.Keys.Resolve(binding.CallerKey, DateTimeOffset.UtcNow, ServiceBundle.ApplicationLogger));
             }
             else
             {
