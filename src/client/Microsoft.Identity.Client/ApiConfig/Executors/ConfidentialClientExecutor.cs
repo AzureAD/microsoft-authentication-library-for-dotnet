@@ -65,8 +65,9 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
             if (clientParameters.IndependentMtlsPopBinding is { } binding)
             {
                 // Bearer FIC -> mTLS PoP token: the binding key is independent of the credential.
-                independentMtlsPopBinding = MtlsPopParametersInitializer.InitIndependentMtlsPopBinding(
-                    ServiceBundle, commonParameters, binding.Keys, binding.CallerKey);
+                // The certificate identifies the cache partition and the resource key, not the TLS transport.
+                independentMtlsPopBinding = new MtlsPopAuthenticationOperation(
+                    binding.Keys.Resolve(binding.CallerKey, DateTimeOffset.UtcNow));
             }
             else
             {
@@ -75,8 +76,7 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
                     .ConfigureAwait(false);
             }
 
-            RequestContext requestContext = CreateRequestContextAndLogVersionInfo(
-                commonParameters.CorrelationId, commonParameters.MtlsCertificate, cancellationToken, independentMtlsPopBinding);
+            RequestContext requestContext = CreateRequestContextAndLogVersionInfo(commonParameters.CorrelationId, commonParameters.MtlsCertificate, cancellationToken);
 
             AuthenticationRequestParameters requestParams = await _confidentialClientApplication.CreateRequestParametersAsync(
                 commonParameters,
@@ -85,6 +85,7 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
                 cancellationToken).ConfigureAwait(false);
        
             requestParams.SendX5C = clientParameters.SendX5C ?? false;
+            requestParams.IndependentMtlsPopBinding = independentMtlsPopBinding;
 
             var handler = new ClientCredentialRequest(
                 ServiceBundle,

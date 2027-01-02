@@ -12,11 +12,18 @@ using Microsoft.Identity.Client.Utils;
 
 namespace Microsoft.Identity.Client.OAuth2
 {
+    /// <summary>
+    /// Creates the req_cnf_proof that binds a bearer federated assertion to an mTLS PoP certificate.
+    /// </summary>
     internal static class BearerFicProof
     {
         private static readonly TimeSpan ProofLifetime = TimeSpan.FromMinutes(10);
 
-        internal static void AddTo(IDictionary<string, string> form, X509Certificate2 certificate, ICryptographyManager crypto)
+        /// <summary>
+        /// Creates a proof over the client assertion in a fully composed token request form. It runs before
+        /// OnBeforeTokenRequest handlers; a handler that changes the assertion owns the consequences.
+        /// </summary>
+        internal static string Create(IReadOnlyDictionary<string, string> form, X509Certificate2 certificate, ICryptographyManager crypto)
         {
             if (form.ContainsKey(OAuth2Parameter.RequestConfirmation) || form.ContainsKey(OAuth2Parameter.RequestConfirmationProof) ||
                 !form.TryGetValue(OAuth2Parameter.ClientAssertionType, out string type) || type != OAuth2AssertionType.JwtBearer ||
@@ -26,9 +33,10 @@ namespace Microsoft.Identity.Client.OAuth2
                 throw new MsalClientException(MsalError.InvalidCredentialMaterial, MsalErrorMessage.BearerFicProofRequestInvalid);
             }
 
-            form.Add(OAuth2Parameter.RequestConfirmationProof, Create(assertion, certificate, crypto, DateTimeOffset.UtcNow));
+            return Create(assertion, certificate, crypto, DateTimeOffset.UtcNow);
         }
 
+        // Internal for tests, which need a fixed clock.
         internal static string Create(string assertion, X509Certificate2 certificate, ICryptographyManager crypto, DateTimeOffset now)
         {
             // The assertion is opaque to MSAL (it may be a JWS, a JWE or another format) and ESTS validates it.

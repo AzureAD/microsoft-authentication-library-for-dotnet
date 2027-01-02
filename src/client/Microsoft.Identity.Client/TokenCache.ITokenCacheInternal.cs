@@ -85,7 +85,7 @@ namespace Microsoft.Identity.Client
                         requestParams.CacheKeyComponents);
 
                 // Validate the stored expiry, not the response time: ShouldUseCachedToken applies the same rule.
-                if (requestParams.RequestContext.IndependentMtlsPopBinding is { } binding &&
+                if (requestParams.IndependentMtlsPopBinding is { } binding &&
                     !binding.CanBind(msalAccessTokenCacheItem.ExpiresOn))
                 {
                     throw new MsalClientException(MsalError.InvalidCertificate, MsalErrorMessage.MtlsPopBindingCertificateExpiresBeforeToken);

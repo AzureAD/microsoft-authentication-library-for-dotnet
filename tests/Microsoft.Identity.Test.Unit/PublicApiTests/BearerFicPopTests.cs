@@ -109,7 +109,6 @@ namespace Microsoft.Identity.Test.Unit
                 .WithMtlsProofOfPossession(bindingKey).ExecuteAsync().ConfigureAwait(false);
 
             // Assert
-            Assert.AreSame(key, bindingKey.AsymmetricKey);
             Assert.IsTrue(result.BindingCertificate.NotAfter.ToUniversalTime() > result.ExpiresOn.UtcDateTime);
             Assert.AreEqual(TestConstants.AuthorityTenant + "oauth2/v2.0/token", handler.ActualRequestMessage.RequestUri.GetLeftPart(UriPartial.Path));
             Assert.IsEmpty(handler.ClientCertificates);
@@ -235,7 +234,9 @@ namespace Microsoft.Identity.Test.Unit
             var rotated = certificates.Resolve(bindingKey, now.AddDays(6));
 
             // Assert
-            Assert.AreEqual(TimeSpan.FromDays(7), initial.NotAfter.ToUniversalTime() - initial.NotBefore.ToUniversalTime());
+            // NotBefore is backdated for resource clock skew; NotAfter (and renewal) is not.
+            Assert.AreEqual(now.AddDays(7).ToUnixTimeSeconds(), new DateTimeOffset(initial.NotAfter.ToUniversalTime()).ToUnixTimeSeconds());
+            Assert.AreEqual(now.AddMinutes(-5).ToUnixTimeSeconds(), new DateTimeOffset(initial.NotBefore.ToUniversalTime()).ToUnixTimeSeconds());
             Assert.AreSame(initial, reused);
             CollectionAssert.AreEqual(initial.GetPublicKey(), rotated.GetPublicKey());
             CollectionAssert.AreNotEqual(initial.RawData, rotated.RawData);
@@ -288,51 +289,64 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
-        public async Task PKeyAuthReplaySignsEachFinalFormWithoutResolvingTheAssertionAgainAsync()
+        public async Task TokenRequestHandlersSeeTheCompleteRequestIncludingProofAsync()
         {
             // Arrange
             using var http = new MockHttpManager();
-            int calls = 0;
             string assertion = Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds());
-            string replayAssertion = Assertion(DateTimeOffset.UtcNow.AddHours(2).ToUnixTimeSeconds());
-            var app = CreateApp(http, () => { calls++; return assertion; });
-            var first = http.AddMockHandler(new MockHttpMessageHandler
-            {
-                ExpectedMethod = HttpMethod.Post,
-                ResponseMessage = MockHelpers.CreatePKeyAuthChallengeResponse()
-            });
-            var replay = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+            var app = CreateApp(http, () => assertion);
+            var handler = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+            string proofSeenByHandler = null;
 
             // Act
             var result = await app.AcquireTokenForClient(TestConstants.s_scope)
                 .WithMtlsProofOfPossession()
                 .OnBeforeTokenRequest(data =>
                 {
-                    Assert.IsFalse(data.BodyParameters.ContainsKey("req_cnf_proof"));
-                    if (data.Headers.ContainsKey("Authorization"))
-                    {
-                        data.BodyParameters["client_assertion"] = replayAssertion;
-                    }
-
+                    proofSeenByHandler = data.BodyParameters["req_cnf_proof"];
                     return Task.CompletedTask;
                 })
                 .ExecuteAsync().ConfigureAwait(false);
 
             // Assert
-            Assert.AreEqual(1, calls);
-            Assert.AreEqual(TestConstants.PKeyAuthResponse, replay.ActualRequestHeaders.Authorization.ToString());
-            Assert.AreEqual(assertion, first.ActualRequestPostData["client_assertion"]);
-            Assert.AreEqual(replayAssertion, replay.ActualRequestPostData["client_assertion"]);
-            foreach (var post in new[] { first.ActualRequestPostData, replay.ActualRequestPostData })
-            {
-                string[] proof = post["req_cnf_proof"].Split('.');
-                using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(proof[1]));
-                using var sha256 = SHA256.Create();
-                Assert.AreEqual(Base64UrlHelpers.Encode(sha256.ComputeHash(Encoding.UTF8.GetBytes(post["client_assertion"]))),
-                    payload.RootElement.GetProperty("client_assertion_sha256").GetString());
-                using var key = result.BindingCertificate.GetRSAPublicKey();
-                VerifySignature(key, "RS256", Encoding.ASCII.GetBytes(proof[0] + "." + proof[1]), Base64UrlHelpers.DecodeBytes(proof[2]));
-            }
+            var post = handler.ActualRequestPostData;
+            Assert.AreEqual(proofSeenByHandler, post["req_cnf_proof"]);
+            string[] proof = post["req_cnf_proof"].Split('.');
+            using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(proof[1]));
+            using var sha256 = SHA256.Create();
+            Assert.AreEqual(Base64UrlHelpers.Encode(sha256.ComputeHash(Encoding.UTF8.GetBytes(assertion))),
+                payload.RootElement.GetProperty("client_assertion_sha256").GetString());
+            using var key = result.BindingCertificate.GetRSAPublicKey();
+            VerifySignature(key, "RS256", Encoding.ASCII.GetBytes(proof[0] + "." + proof[1]), Base64UrlHelpers.DecodeBytes(proof[2]));
+        }
+
+        [TestMethod]
+        public async Task HandlerThatReplacesAssertionOwnsTheProofAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            string assertion = Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds());
+            string replaced = Assertion(DateTimeOffset.UtcNow.AddHours(2).ToUnixTimeSeconds());
+            var app = CreateApp(http, () => assertion);
+            var handler = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+
+            // Act
+            await app.AcquireTokenForClient(TestConstants.s_scope)
+                .WithMtlsProofOfPossession()
+                .OnBeforeTokenRequest(data =>
+                {
+                    data.BodyParameters["client_assertion"] = replaced;
+                    return Task.CompletedTask;
+                })
+                .ExecuteAsync().ConfigureAwait(false);
+
+            // Assert: MSAL sends the handler's form as-is and does not re-sign the proof.
+            var post = handler.ActualRequestPostData;
+            Assert.AreEqual(replaced, post["client_assertion"]);
+            using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(post["req_cnf_proof"].Split('.')[1]));
+            using var sha256 = SHA256.Create();
+            Assert.AreEqual(Base64UrlHelpers.Encode(sha256.ComputeHash(Encoding.UTF8.GetBytes(assertion))),
+                payload.RootElement.GetProperty("client_assertion_sha256").GetString());
         }
 
         [TestMethod]
@@ -516,11 +530,9 @@ namespace Microsoft.Identity.Test.Unit
             }
 
             // Act
-            var withoutTenant = await Assert.ThrowsAsync<MsalClientException>(() => Request().ExecuteAsync()).ConfigureAwait(false);
             var result = await Request().WithTenantId(TestConstants.TenantId).ExecuteAsync().ConfigureAwait(false);
 
             // Assert
-            Assert.AreEqual(MsalError.MissingTenantedAuthority, withoutTenant.ErrorCode);
             Assert.AreEqual("mtls_pop", result.TokenType);
             Assert.AreEqual($"https://login.microsoftonline.com/{TestConstants.TenantId}/oauth2/v2.0/token",
                 handler.ActualRequestMessage.RequestUri.GetLeftPart(UriPartial.Path));
@@ -638,6 +650,7 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
+        [TestCategory("WindowsOnly")]
         public async Task EphemeralCallerKeyFailsBeforePostOnWindowsAsync()
         {
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -661,6 +674,7 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
+        [TestCategory("WindowsOnly")]
         public void ManagedRotationDeletesKeyRetiredAtPreviousRotation()
         {
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))

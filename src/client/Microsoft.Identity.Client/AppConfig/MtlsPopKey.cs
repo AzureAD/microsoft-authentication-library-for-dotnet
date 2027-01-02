@@ -47,10 +47,9 @@ namespace Microsoft.Identity.Client.AppConfig
                 throw new NotSupportedException("An RSA or ECDSA signing key is required for mTLS token binding.");
             }
 
-            AsymmetricKey = key;
+            Key = key;
         }
 
-        /// <summary>The RSA or ECDSA signing key supplied by the caller.</summary>
-        public AsymmetricAlgorithm AsymmetricKey { get; }
+        internal AsymmetricAlgorithm Key { get; }
     }
 }

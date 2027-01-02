@@ -141,15 +141,10 @@ namespace Microsoft.Identity.Client.OAuth2
                 {
                     if (method == HttpMethod.Post)
                     {
-                        bool isTokenRequest = typeof(T) == typeof(MsalTokenResponse);
-                        var binding = isTokenRequest ? requestContext.IndependentMtlsPopBinding : null;
-                        // PKeyAuth can replay this POST. Never carry a proof or its form edits into another attempt.
-                        var form = binding is null ? _bodyParameters : new Dictionary<string, string>(_bodyParameters);
-
                         if (onBeforePostRequestHandlers != null)
                         {
                             requestContext.Logger.Verbose(() => "[Oauth2Client] Processing onBeforePostRequestData ");
-                            var requestData = new OnBeforeTokenRequestData(form, _headers, endpointUri, effectiveCancellationToken);
+                            var requestData = new OnBeforeTokenRequestData(_bodyParameters, _headers, endpointUri, effectiveCancellationToken);
                             
                             foreach(var handler in onBeforePostRequestHandlers)
                             {
@@ -159,16 +154,11 @@ namespace Microsoft.Identity.Client.OAuth2
                             endpointUri = requestData.RequestUri;
                         }
 
-                        if (binding is not null)
-                        {
-                            BearerFicProof.AddTo(form, binding.BindingCertificate, requestContext.ServiceBundle.PlatformProxy.CryptographyManager);
-                        }
-
-                        tokenPostStarted = isTokenRequest && !effectiveCancellationToken.IsCancellationRequested;
+                        tokenPostStarted = typeof(T) == typeof(MsalTokenResponse) && !effectiveCancellationToken.IsCancellationRequested;
                         response = await _httpManager.SendRequestAsync(
                             endpointUri,
                             _headers,
-                            body: new FormUrlEncodedContent(form),
+                            body: new FormUrlEncodedContent(_bodyParameters),
                             method: HttpMethod.Post,
                             logger: requestContext.Logger,
                             doNotThrow: false,

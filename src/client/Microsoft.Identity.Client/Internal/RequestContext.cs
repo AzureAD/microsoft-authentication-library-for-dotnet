@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Internal.Logger;
 using Microsoft.Identity.Client.ManagedIdentity;
@@ -34,26 +33,16 @@ namespace Microsoft.Identity.Client.Internal
 
         public X509Certificate2 MtlsCertificate { get; }
 
-        // Set only when a bearer federated assertion is exchanged for an mTLS PoP token. One resource
-        // binding per execution, shared by cache lookup, proof signing and result formatting.
-        internal MtlsPopAuthenticationOperation IndependentMtlsPopBinding { get; }
-
         public bool IsAttestationRequested { get; set; }
         
         public bool IsMtlsRequested { get; set; }
 
-        public RequestContext(
-            IServiceBundle serviceBundle,
-            Guid correlationId,
-            X509Certificate2 mtlsCertificate,
-            CancellationToken cancellationToken = default,
-            MtlsPopAuthenticationOperation independentMtlsPopBinding = null)
+        public RequestContext(IServiceBundle serviceBundle, Guid correlationId, X509Certificate2 mtlsCertificate, CancellationToken cancellationToken = default)
         {
             ServiceBundle = serviceBundle ?? throw new ArgumentNullException(nameof(serviceBundle));
             Logger = LoggerHelper.CreateLogger(correlationId, ServiceBundle.Config, ServiceBundle.ApplicationLogger.IsReducedLoggingEnabled);
             CorrelationId = correlationId;
             UserCancellationToken = cancellationToken;
-            IndependentMtlsPopBinding = independentMtlsPopBinding;
             IsMtlsRequested = mtlsCertificate != null;
         }
     }

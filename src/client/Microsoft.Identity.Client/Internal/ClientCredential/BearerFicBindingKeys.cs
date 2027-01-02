@@ -38,6 +38,10 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
         private static readonly TimeSpan s_certificateLifetime = TimeSpan.FromDays(7);
         private static readonly TimeSpan s_renewalWindow = TimeSpan.FromDays(2);
 
+        // NotBefore is backdated so a resource whose clock runs behind still accepts a new certificate.
+        // NotAfter, and therefore renewal, is unaffected.
+        private static readonly TimeSpan s_clockSkewAllowance = TimeSpan.FromMinutes(5);
+
         internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now)
         {
             DateTime renewBy = now.UtcDateTime.Add(s_renewalWindow);
@@ -50,7 +54,7 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             lock (_wrapped)
             {
                 // Different MtlsPopKey wrappers can refer to the same caller-owned key.
-                AsymmetricAlgorithm key = bindingKey.AsymmetricKey;
+                AsymmetricAlgorithm key = bindingKey.Key;
                 if (!_wrapped.TryGetValue(key, out var certificate) || certificate.NotAfter.ToUniversalTime() <= renewBy)
                 {
                     certificate = Wrap(key, now);
@@ -178,7 +182,7 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
             request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
                 new OidCollection { new Oid("1.3.6.1.5.5.7.3.2") }, false));
-            return request.CreateSelfSigned(now, now.Add(s_certificateLifetime));
+            return request.CreateSelfSigned(now - s_clockSkewAllowance, now.Add(s_certificateLifetime));
         }
 #else
         internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now) =>

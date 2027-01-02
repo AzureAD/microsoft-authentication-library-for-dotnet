@@ -1,11 +1,9 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-using System;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.AuthScheme;
 using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Core;
@@ -22,19 +20,6 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
     /// </summary>
     internal static class MtlsPopParametersInitializer
     {
-        internal static MtlsPopAuthenticationOperation InitIndependentMtlsPopBinding(
-            IServiceBundle serviceBundle,
-            AcquireTokenCommonParameters p,
-            BearerFicBindingKeys keys,
-            MtlsPopKey callerKey)
-        {
-            // WithTenantId and request-level WithAuthority replace the application authority.
-            ValidateAadAuthorityForPop(p.AuthorityOverride ?? serviceBundle.Config.Authority?.AuthorityInfo);
-
-            // The certificate identifies the cache partition and the resource key, not the TLS transport.
-            return new MtlsPopAuthenticationOperation(keys.Resolve(callerKey, DateTimeOffset.UtcNow));
-        }
-
         internal static async Task TryInitAsync(
             AcquireTokenCommonParameters p,
             IServiceBundle serviceBundle,
@@ -259,11 +244,9 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
         /// <see cref="MsalError.MtlsCertificateNotProvided"/> error-code contract before
         /// authority-shape errors surface. See <see cref="InitExplicitMtlsPopAsync"/>.
         /// </summary>
-        private static void ValidateAadAuthorityForPop(IServiceBundle serviceBundle) =>
-            ValidateAadAuthorityForPop(serviceBundle.Config.Authority?.AuthorityInfo);
-
-        private static void ValidateAadAuthorityForPop(AuthorityInfo authorityInfo)
+        private static void ValidateAadAuthorityForPop(IServiceBundle serviceBundle)
         {
+            AuthorityInfo authorityInfo = serviceBundle.Config.Authority?.AuthorityInfo;
             if (authorityInfo?.AuthorityType != AuthorityType.Aad)
             {
                 return;

@@ -95,12 +95,18 @@ namespace Microsoft.Identity.Client
         /// Requests a certificate-bound token for use with mTLS (Mutual TLS) at the resource.
         /// A certificate credential or a bound federated assertion uses the same certificate at
         /// the token endpoint and the resource. With experimental features enabled and a string-returning
-        /// bearer assertion callback, MSAL manages an independent resource key in memory instead.
+        /// bearer assertion callback, MSAL manages an independent resource key instead. The key is shared
+        /// by the process and rotated about every five days. On Windows it is a persisted CNG key, because
+        /// Schannel cannot use ephemeral keys for TLS client authentication; MSAL deletes retired keys
+        /// but cannot delete the current key if the process exits.
         /// For more information, refer to the <see href="https://aka.ms/mtls-pop">Proof-of-Possession documentation</see>.
         /// </summary>
         /// <remarks>
         /// Present <see cref="AuthenticationResult.BindingCertificate"/> at the resource.
         /// For an MSAL-managed key, do not dispose the certificate; cached tokens can still use it.
+        /// With a bearer federated assertion, the request includes a <c>req_cnf_proof</c> signed over the
+        /// client assertion. <c>OnBeforeTokenRequest</c> handlers run after it is added; a handler that
+        /// changes the client assertion invalidates the proof.
         /// </remarks>
         /// <returns>The current instance of <see cref="AcquireTokenForClientParameterBuilder"/> to enable method chaining.</returns>
         public AcquireTokenForClientParameterBuilder WithMtlsProofOfPossession() =>

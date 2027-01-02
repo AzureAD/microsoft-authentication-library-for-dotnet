@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.Identity.Client.ApiConfig.Parameters;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.AuthScheme;
+using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Cache;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Extensibility;
@@ -174,9 +175,13 @@ namespace Microsoft.Identity.Client.Internal.Requests
         /// </summary>
         public IAuthenticationOperation AuthenticationScheme
         {
-            get => RequestContext.IndependentMtlsPopBinding ?? _requestOverrideScheme ?? _commonParameters.AuthenticationOperation;
+            get => IndependentMtlsPopBinding ?? _requestOverrideScheme ?? _commonParameters.AuthenticationOperation;
             internal set => _requestOverrideScheme = value;
         }
+
+        // Set only when a bearer federated assertion is exchanged for an mTLS PoP token. One resource
+        // binding per execution, shared by cache lookup, proof signing and result formatting.
+        internal MtlsPopAuthenticationOperation IndependentMtlsPopBinding { get; set; }
 
         public IEnumerable<string> PersistedCacheParameters => _commonParameters.AdditionalCacheParameters;
 

@@ -22,12 +22,10 @@ namespace Microsoft.Identity.Client.AuthScheme.PoP
 
         internal X509Certificate2 BindingCertificate { get; }
 
-        internal DateTimeOffset BindingCertificateNotAfter => BindingCertificate.NotAfter.ToUniversalTime();
-
         // A token is usable only if the binding certificate outlives it by the expiration buffer.
         // Applied to the stored cache item's ExpiresOn both when saving and when reading the cache.
         internal bool CanBind(DateTimeOffset tokenExpiresOn) =>
-            tokenExpiresOn < BindingCertificateNotAfter - Constants.AccessTokenExpirationBuffer;
+            tokenExpiresOn < BindingCertificate.NotAfter.ToUniversalTime() - Constants.AccessTokenExpirationBuffer;
 
         public int TelemetryTokenType => TelemetryTokenTypeConstants.MtlsPop;
 
