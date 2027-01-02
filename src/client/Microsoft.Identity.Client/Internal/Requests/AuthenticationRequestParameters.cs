@@ -174,7 +174,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
         /// </summary>
         public IAuthenticationOperation AuthenticationScheme
         {
-            get => RequestContext.BearerFicBinding ?? _requestOverrideScheme ?? _commonParameters.AuthenticationOperation;
+            get => RequestContext.IndependentMtlsPopBinding ?? _requestOverrideScheme ?? _commonParameters.AuthenticationOperation;
             internal set => _requestOverrideScheme = value;
         }
 

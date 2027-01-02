@@ -25,9 +25,9 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
             Guid correlationId,
             X509Certificate2 mtlsCertificate,
             CancellationToken userCancellationToken = default,
-            MtlsPopAuthenticationOperation bearerFicBinding = null)
+            MtlsPopAuthenticationOperation independentMtlsPopBinding = null)
         {
-            var requestContext = new RequestContext(ServiceBundle, correlationId, mtlsCertificate, userCancellationToken, bearerFicBinding);
+            var requestContext = new RequestContext(ServiceBundle, correlationId, mtlsCertificate, userCancellationToken, independentMtlsPopBinding);
 
             requestContext.Logger.InfoOrVerbose(
                 () => string.Format(

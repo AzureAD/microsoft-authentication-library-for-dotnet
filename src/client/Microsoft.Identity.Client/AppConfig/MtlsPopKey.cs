@@ -19,6 +19,20 @@ namespace Microsoft.Identity.Client.AppConfig
         /// An <see cref="RSA"/> or <see cref="ECDsa"/> private key. Reuse the same key instance
         /// for cache hits and supply a new instance when rotating the key.
         /// </param>
+        /// <remarks>
+        /// <para>
+        /// RSA keys produce RS256 proofs. ECDSA keys produce ES256, ES384 or ES512 proofs based on the
+        /// curve size; at the time of writing, some Microsoft Entra ID deployments reject ECDSA proofs
+        /// (AADSTS90023), so prefer RSA keys.
+        /// </para>
+        /// <para>
+        /// On Windows, Schannel can only use a persisted CNG key for TLS client authentication.
+        /// Ephemeral keys such as those returned by <c>RSA.Create()</c> or <c>ECDsa.Create()</c> are
+        /// rejected with <see cref="MsalError.InvalidCredentialMaterial"/>. Create the key with
+        /// <c>CngKey.Create</c> and a key name, then wrap it in <c>RSACng</c> or <c>ECDsaCng</c>.
+        /// The caller owns the key's lifetime, including deleting it.
+        /// </para>
+        /// </remarks>
         /// <exception cref="ArgumentNullException">The key is null.</exception>
         /// <exception cref="NotSupportedException">The key is neither RSA nor ECDSA.</exception>
         public MtlsPopKey(AsymmetricAlgorithm key)

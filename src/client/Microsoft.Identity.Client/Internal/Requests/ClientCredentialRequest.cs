@@ -464,9 +464,9 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 return false;
             }
 
-            if (AuthenticationRequestParameters.RequestContext.BearerFicBinding is { } binding &&
+            if (AuthenticationRequestParameters.RequestContext.IndependentMtlsPopBinding is { } binding &&
                 (!string.Equals(cacheItem.KeyId, binding.KeyId, StringComparison.Ordinal) ||
-                 cacheItem.ExpiresOn >= binding.LatestTokenExpiry))
+                 cacheItem.ExpiresOn >= binding.BindingCertificateNotAfter - Constants.AccessTokenExpirationBuffer))
             {
                 return false;
             }

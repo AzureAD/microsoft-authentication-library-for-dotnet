@@ -34,8 +34,9 @@ namespace Microsoft.Identity.Client.Internal
 
         public X509Certificate2 MtlsCertificate { get; }
 
-        // One resource binding per execution, shared by cache lookup, proof signing and result formatting.
-        internal MtlsPopAuthenticationOperation BearerFicBinding { get; }
+        // Set only when a bearer federated assertion is exchanged for an mTLS PoP token. One resource
+        // binding per execution, shared by cache lookup, proof signing and result formatting.
+        internal MtlsPopAuthenticationOperation IndependentMtlsPopBinding { get; }
 
         public bool IsAttestationRequested { get; set; }
         
@@ -46,13 +47,13 @@ namespace Microsoft.Identity.Client.Internal
             Guid correlationId,
             X509Certificate2 mtlsCertificate,
             CancellationToken cancellationToken = default,
-            MtlsPopAuthenticationOperation bearerFicBinding = null)
+            MtlsPopAuthenticationOperation independentMtlsPopBinding = null)
         {
             ServiceBundle = serviceBundle ?? throw new ArgumentNullException(nameof(serviceBundle));
             Logger = LoggerHelper.CreateLogger(correlationId, ServiceBundle.Config, ServiceBundle.ApplicationLogger.IsReducedLoggingEnabled);
             CorrelationId = correlationId;
             UserCancellationToken = cancellationToken;
-            BearerFicBinding = bearerFicBinding;
+            IndependentMtlsPopBinding = independentMtlsPopBinding;
             IsMtlsRequested = mtlsCertificate != null;
         }
     }

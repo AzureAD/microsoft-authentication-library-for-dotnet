@@ -12,8 +12,10 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
     {
         public bool ForceRefresh { get; set; }
 
-        // No value means ordinary acquisition. A bearer FIC with no supplied key uses MSAL's key.
-        internal (FicBindingCertificates Certificates, MtlsPopKey Key)? BearerFic { get; set; }
+        // Set when a bearer federated assertion is exchanged for an mTLS PoP token. The token is bound
+        // to a resource key that is independent of token-endpoint authentication. CallerKey is null
+        // when MSAL manages the key.
+        internal (BearerFicBindingKeys Keys, MtlsPopKey CallerKey)? IndependentMtlsPopBinding { get; set; }
 
         /// <summary>
         /// The SHA-256 hash of the access token that should be refreshed.

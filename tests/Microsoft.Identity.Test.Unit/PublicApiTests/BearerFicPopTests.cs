@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -30,14 +31,52 @@ namespace Microsoft.Identity.Test.Unit
         private static string Assertion(long exp) =>
             "e30." + Base64UrlHelpers.Encode($"{{\"exp\":{exp},\"sub\":\"test\"}}") + ".signature";
 
-        private static AsymmetricAlgorithm CreateKey(string algorithm) => algorithm switch
+        private readonly List<CngKey> _persistedKeys = new();
+
+        public override void TestCleanup()
         {
-            "RS256" => RSA.Create(2048),
-            "ES256" => ECDsa.Create(ECCurve.NamedCurves.nistP256),
-            "ES384" => ECDsa.Create(ECCurve.NamedCurves.nistP384),
-            "ES512" => ECDsa.Create(ECCurve.NamedCurves.nistP521),
-            _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
-        };
+            foreach (var key in _persistedKeys)
+            {
+                key.Delete();
+            }
+
+            _persistedKeys.Clear();
+            base.TestCleanup();
+        }
+
+        // Schannel requires persisted CNG keys on Windows, so caller keys are persisted there.
+        private AsymmetricAlgorithm CreateKey(string algorithm)
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                return algorithm switch
+                {
+                    "RS256" => RSA.Create(2048),
+                    "ES256" => ECDsa.Create(ECCurve.NamedCurves.nistP256),
+                    "ES384" => ECDsa.Create(ECCurve.NamedCurves.nistP384),
+                    "ES512" => ECDsa.Create(ECCurve.NamedCurves.nistP521),
+                    _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
+                };
+            }
+
+            CngAlgorithm cngAlgorithm = algorithm switch
+            {
+                "RS256" => CngAlgorithm.Rsa,
+                "ES256" => CngAlgorithm.ECDsaP256,
+                "ES384" => CngAlgorithm.ECDsaP384,
+                "ES512" => CngAlgorithm.ECDsaP521,
+                _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
+            };
+            var creation = new CngKeyCreationParameters { Provider = CngProvider.MicrosoftSoftwareKeyStorageProvider };
+            if (cngAlgorithm == CngAlgorithm.Rsa)
+            {
+                creation.Parameters.Add(new CngProperty("Length", BitConverter.GetBytes(2048), CngPropertyOptions.Persist));
+            }
+
+            var key = CngKey.Create(cngAlgorithm, "MSAL-TEST-" + Guid.NewGuid().ToString("N"), creation);
+            _persistedKeys.Add(key);
+            return cngAlgorithm == CngAlgorithm.Rsa ? new RSACng(key) : new ECDsaCng(key);
+        }
 
         private static IConfidentialClientApplication CreateApp(MockHttpManager http, Func<string> getAssertion) =>
             ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
@@ -63,6 +102,7 @@ namespace Microsoft.Identity.Test.Unit
             var app = CreateApp(http, () => assertion);
             var handler = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
             var bindingKey = new MtlsPopKey(key);
+            long minProofExpiry = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds();
 
             // Act
             var result = await app.AcquireTokenForClient(TestConstants.s_scope)
@@ -86,7 +126,7 @@ namespace Microsoft.Identity.Test.Unit
             var chain = header.RootElement.GetProperty("x5c");
             Assert.AreEqual(1, chain.GetArrayLength());
             CollectionAssert.AreEqual(result.BindingCertificate.RawData, chain[0].GetBytesFromBase64());
-            Assert.AreEqual(expiry, payload.RootElement.GetProperty("exp").GetInt64());
+            Assert.IsGreaterThanOrEqualTo(minProofExpiry, payload.RootElement.GetProperty("exp").GetInt64());
             using var sha256 = SHA256.Create();
             Assert.AreEqual(Base64UrlHelpers.Encode(sha256.ComputeHash(Encoding.UTF8.GetBytes(assertion))),
                 payload.RootElement.GetProperty("client_assertion_sha256").GetString());
@@ -186,7 +226,7 @@ namespace Microsoft.Identity.Test.Unit
             // Arrange
             using var key = CreateKey(algorithm);
             var bindingKey = new MtlsPopKey(key);
-            var certificates = new FicBindingCertificates();
+            var certificates = new BearerFicBindingKeys();
             var now = DateTimeOffset.UtcNow;
 
             // Act
@@ -210,7 +250,7 @@ namespace Microsoft.Identity.Test.Unit
         public async Task ManagedRotationRetainsOutstandingResultsAsync()
         {
             // Arrange
-            var certificates = new FicBindingCertificates();
+            var certificates = new BearerFicBindingKeys();
             var now = DateTimeOffset.UtcNow;
             var first = certificates.Resolve(null, now);
 
@@ -230,7 +270,7 @@ namespace Microsoft.Identity.Test.Unit
         {
             // Arrange
             using var http = new MockHttpManager();
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var key = CreateKey("ES256");
             var app = CreateApp(http, () => Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
             var handler = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
 
@@ -244,7 +284,7 @@ namespace Microsoft.Identity.Test.Unit
             Assert.AreEqual("{\"test\":\"value\"}", handler.ActualRequestPostData["attributes"]);
             using var publicKey = result.BindingCertificate.GetECDsaPublicKey();
             byte[] data = Encoding.ASCII.GetBytes("test");
-            Assert.IsTrue(publicKey.VerifyData(data, key.SignData(data, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256));
+            Assert.IsTrue(publicKey.VerifyData(data, ((ECDsa)key).SignData(data, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256));
         }
 
         [TestMethod]
@@ -312,27 +352,6 @@ namespace Microsoft.Identity.Test.Unit
 
             // Assert
             Assert.AreEqual(MsalError.InvalidCredentialMaterial, ex.ErrorCode);
-        }
-
-        [TestMethod]
-        [DataRow("not-a-jwt")]
-        [DataRow("e30.e30.signature")]
-        [DataRow("e30.invalid-value.signature")]
-        [DataRow("e30.eyJleHAiOjF9.signature")]
-        public async Task InvalidOrExpiredAssertionFailsBeforePostAsync(string assertion)
-        {
-            // Arrange
-            using var http = new MockHttpManager();
-            var app = CreateApp(http, () => assertion);
-
-            // Act
-            var ex = await Assert.ThrowsAsync<MsalClientException>(() => app.AcquireTokenForClient(TestConstants.s_scope)
-                .WithMtlsProofOfPossession()
-                .ExecuteAsync()).ConfigureAwait(false);
-
-            // Assert
-            Assert.AreEqual(MsalError.InvalidClientAssertion, ex.ErrorCode);
-            Assert.DoesNotContain(assertion, ex.ToString());
         }
 
         [TestMethod]
@@ -437,6 +456,254 @@ namespace Microsoft.Identity.Test.Unit
             // Assert
             Assert.AreEqual(error, ex.ErrorCode);
             Assert.AreEqual(TokenSource.IdentityProvider, next.AuthenticationResultMetadata.TokenSource);
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("RS256")]
+        [DataRow("ES256")]
+        public async Task IndependentBindingRejectsAppTokenProviderAsync(string algorithm)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            using var key = algorithm is null ? null : CreateKey(algorithm);
+            int providerCalls = 0;
+            var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithAuthority(TestConstants.AuthorityTenant)
+                .WithInstanceDiscovery(false)
+                .WithExperimentalFeatures()
+                .WithHttpManager(http)
+                .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds())))
+                .WithAppTokenProvider(_ =>
+                {
+                    providerCalls++;
+                    return Task.FromResult(new AppTokenProviderResult { AccessToken = "unbound", ExpiresInSeconds = 3600 });
+                })
+                .Build();
+            var request = app.AcquireTokenForClient(TestConstants.s_scope);
+            request = key is null ? request.WithMtlsProofOfPossession() : request.WithMtlsProofOfPossession(new MtlsPopKey(key));
+
+            // Act
+            var ex = await Assert.ThrowsAsync<MsalClientException>(() => request.ExecuteAsync()).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(MsalError.InvalidCredentialMaterial, ex.ErrorCode);
+            Assert.AreEqual(MsalErrorMessage.MtlsPopBindingNotSupportedWithAppTokenProvider, ex.Message);
+            Assert.AreEqual(0, providerCalls);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task RequestTenantOverridesNonTenantedAppAuthorityAsync(bool callerKey)
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            using var key = callerKey ? CreateKey("RS256") : null;
+            var app = ConfidentialClientApplicationBuilder.Create(TestConstants.ClientId)
+                .WithAuthority("https://login.microsoftonline.com/common")
+                .WithInstanceDiscovery(false)
+                .WithExperimentalFeatures()
+                .WithHttpManager(http)
+                .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds())))
+                .Build();
+            var handler = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+
+            AcquireTokenForClientParameterBuilder Request()
+            {
+                var builder = app.AcquireTokenForClient(TestConstants.s_scope);
+                return callerKey ? builder.WithMtlsProofOfPossession(new MtlsPopKey(key)) : builder.WithMtlsProofOfPossession();
+            }
+
+            // Act
+            var withoutTenant = await Assert.ThrowsAsync<MsalClientException>(() => Request().ExecuteAsync()).ConfigureAwait(false);
+            var result = await Request().WithTenantId(TestConstants.TenantId).ExecuteAsync().ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(MsalError.MissingTenantedAuthority, withoutTenant.ErrorCode);
+            Assert.AreEqual("mtls_pop", result.TokenType);
+            Assert.AreEqual($"https://login.microsoftonline.com/{TestConstants.TenantId}/oauth2/v2.0/token",
+                handler.ActualRequestMessage.RequestUri.GetLeftPart(UriPartial.Path));
+        }
+
+        [TestMethod]
+        public async Task SerializedCacheKeepsTokensForEachBindingKeyAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            using var keyA = CreateKey("RS256");
+            using var keyB = CreateKey("RS256");
+            int calls = 0;
+            byte[] blob = null;
+            var app = CreateApp(http, () => { calls++; return Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()); });
+            app.AppTokenCache.SetBeforeAccess(args => args.TokenCache.DeserializeMsalV3(blob, shouldClearExistingCache: true));
+            app.AppTokenCache.SetAfterAccess(args =>
+            {
+                if (args.HasStateChanged)
+                {
+                    blob = args.TokenCache.SerializeMsalV3();
+                }
+            });
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "token-A", tokenType: "mtls_pop");
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(token: "token-B", tokenType: "mtls_pop");
+
+            Task<AuthenticationResult> AcquireAsync(AsymmetricAlgorithm key) =>
+                app.AcquireTokenForClient(TestConstants.s_scope)
+                    .WithMtlsProofOfPossession(new MtlsPopKey(key)).ExecuteAsync();
+
+            // Act
+            var firstA = await AcquireAsync(keyA).ConfigureAwait(false);
+            var firstB = await AcquireAsync(keyB).ConfigureAwait(false);
+            var backToA = await AcquireAsync(keyA).ConfigureAwait(false);
+            var backToB = await AcquireAsync(keyB).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(TokenSource.IdentityProvider, firstA.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(TokenSource.IdentityProvider, firstB.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(TokenSource.Cache, backToA.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual("token-A", backToA.AccessToken);
+            Assert.AreEqual(TokenSource.Cache, backToB.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual("token-B", backToB.AccessToken);
+            Assert.AreEqual(2, calls);
+        }
+
+        [TestMethod]
+        [DataRow("jws")]
+        [DataRow("expired-jws")]
+        [DataRow("header.key.iv.ciphertext.tag")]
+        [DataRow("opaque-assertion")]
+        public async Task ProofLifetimeIsTenMinutesForAnyAssertionFormatAsync(string assertion)
+        {
+            // Arrange
+            assertion = assertion switch
+            {
+                "jws" => Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()),
+                "expired-jws" => Assertion(1),
+                _ => assertion
+            };
+            using var http = new MockHttpManager();
+            var app = CreateApp(http, () => assertion);
+            var handler = http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+            long before = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds();
+
+            // Act
+            await app.AcquireTokenForClient(TestConstants.s_scope)
+                .WithMtlsProofOfPossession().ExecuteAsync().ConfigureAwait(false);
+
+            // Assert
+            long after = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds();
+            Assert.AreEqual(assertion, handler.ActualRequestPostData["client_assertion"]);
+            string[] proof = handler.ActualRequestPostData["req_cnf_proof"].Split('.');
+            using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(proof[1]));
+            long exp = payload.RootElement.GetProperty("exp").GetInt64();
+            Assert.IsTrue(exp >= before && exp <= after, $"Unexpected proof exp {exp}.");
+        }
+
+        [TestMethod]
+        public async Task EphemeralCallerKeyFailsBeforePostOnWindowsAsync()
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                Assert.Inconclusive("Schannel ephemeral-key restriction is Windows only.");
+            }
+
+            // Arrange
+            using var http = new MockHttpManager();
+            using var key = RSA.Create(2048);
+            var app = CreateApp(http, () => Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
+
+            // Act
+            var ex = await Assert.ThrowsAsync<MsalClientException>(() => app.AcquireTokenForClient(TestConstants.s_scope)
+                .WithMtlsProofOfPossession(new MtlsPopKey(key))
+                .ExecuteAsync()).ConfigureAwait(false);
+
+            // Assert
+            Assert.AreEqual(MsalError.InvalidCredentialMaterial, ex.ErrorCode);
+            Assert.AreEqual(MsalErrorMessage.MtlsPopEphemeralWindowsKey, ex.Message);
+        }
+
+        [TestMethod]
+        public void ManagedRotationDeletesKeyRetiredAtPreviousRotation()
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                Assert.Inconclusive("Persisted managed keys are Windows only.");
+            }
+
+            // Arrange
+            var keys = new BearerFicBindingKeys();
+            var now = DateTimeOffset.UtcNow;
+            var first = keys.Resolve(null, now);
+
+            // Act
+            var second = keys.Resolve(null, now.AddDays(6));
+            using (var stillUsable = first.GetRSAPrivateKey())
+            {
+                Assert.IsNotNull(stillUsable);
+            }
+
+            var third = keys.Resolve(null, now.AddDays(12));
+
+            // Assert
+            Assert.AreNotSame(second, third);
+            Assert.Throws<CryptographicException>(() =>
+            {
+                using var deleted = first.GetRSAPrivateKey();
+                deleted.SignData(new byte[] { 1 }, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            });
+            using var current = second.GetRSAPrivateKey();
+            Assert.IsNotNull(current.SignData(new byte[] { 1 }, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("RS256")]
+        [DataRow("ES256")]
+        public async Task BindingCertificateAuthenticatesTlsClientAsync(string algorithm)
+        {
+            // Arrange
+            using var key = algorithm is null ? null : CreateKey(algorithm);
+            var bindingCertificate = new BearerFicBindingKeys().Resolve(key is null ? null : new MtlsPopKey(key), DateTimeOffset.UtcNow);
+
+            // Act
+            byte[] received = await TlsHandshakeAsync(bindingCertificate).ConfigureAwait(false);
+
+            // Assert
+            Assert.IsNotNull(received, "The TLS stack did not send the binding certificate.");
+            CollectionAssert.AreEqual(bindingCertificate.RawData, received);
+        }
+
+        private async Task<byte[]> TlsHandshakeAsync(X509Certificate2 clientCertificate)
+        {
+            using var serverKey = (RSA)CreateKey("RS256");
+            var serverRequest = new CertificateRequest("CN=localhost", serverKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var serverCertificate = serverRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            try
+            {
+                int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+                var serverTask = Task.Run(async () =>
+                {
+                    using var serverClient = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                    using var server = new System.Net.Security.SslStream(serverClient.GetStream(), false, (_, _, _, _) => true);
+                    await server.AuthenticateAsServerAsync(serverCertificate, clientCertificateRequired: true,
+                        System.Security.Authentication.SslProtocols.Tls12, checkCertificateRevocation: false).ConfigureAwait(false);
+                    return server.RemoteCertificate?.GetRawCertData();
+                });
+
+                using var tcp = new System.Net.Sockets.TcpClient();
+                await tcp.ConnectAsync(System.Net.IPAddress.Loopback, port).ConfigureAwait(false);
+                using var client = new System.Net.Security.SslStream(tcp.GetStream(), false, (_, _, _, _) => true, (_, _, _, _, _) => clientCertificate);
+                await client.AuthenticateAsClientAsync("localhost", new X509CertificateCollection { clientCertificate },
+                    System.Security.Authentication.SslProtocols.Tls12, checkCertificateRevocation: false).ConfigureAwait(false);
+                return await serverTask.ConfigureAwait(false);
+            }
+            finally
+            {
+                listener.Stop();
+            }
         }
     }
 }

@@ -142,7 +142,7 @@ namespace Microsoft.Identity.Client.OAuth2
                     if (method == HttpMethod.Post)
                     {
                         bool isTokenRequest = typeof(T) == typeof(MsalTokenResponse);
-                        var binding = isTokenRequest ? requestContext.BearerFicBinding : null;
+                        var binding = isTokenRequest ? requestContext.IndependentMtlsPopBinding : null;
                         // PKeyAuth can replay this POST. Never carry a proof or its form edits into another attempt.
                         var form = binding is null ? _bodyParameters : new Dictionary<string, string>(_bodyParameters);
 

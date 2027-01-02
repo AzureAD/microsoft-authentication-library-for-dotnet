@@ -22,7 +22,7 @@ namespace Microsoft.Identity.Client.AuthScheme.PoP
 
         internal X509Certificate2 BindingCertificate { get; }
 
-        internal DateTimeOffset LatestTokenExpiry => BindingCertificate.NotAfter.ToUniversalTime() - Constants.AccessTokenExpirationBuffer;
+        internal DateTimeOffset BindingCertificateNotAfter => BindingCertificate.NotAfter.ToUniversalTime();
 
         public int TelemetryTokenType => TelemetryTokenTypeConstants.MtlsPop;
 

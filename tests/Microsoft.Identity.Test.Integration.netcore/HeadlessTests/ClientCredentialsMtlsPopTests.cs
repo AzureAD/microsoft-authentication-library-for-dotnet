@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -86,6 +87,7 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             AssertIndependentBinding(result, cert);
             using var key = result.BindingCertificate.GetRSAPublicKey();
             Assert.IsNotNull(key);
+            await CallResourceOverMtlsPopAsync(result, GraphMtlsResourceUri).ConfigureAwait(false);
         }
 
         [TestMethod]
@@ -97,25 +99,38 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
             using var cert = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
             var http = new HttpSnifferClientFactory(LogTokenRequest);
             string bearerFic = await AcquireBearerFicAsync(cert, http).ConfigureAwait(false);
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
-            // Act
-            var app = ConfidentialClientApplicationBuilder.Create(MsiAllowListedAppIdforSNI)
-                .WithAuthority(LabAuthority)
-                .WithExperimentalFeatures()
-                .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(bearerFic))
-                .WithHttpClientFactory(http)
-                .Build();
+            // Schannel requires a persisted CNG key on Windows; the caller owns and deletes it.
+            CngKey cngKey = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? CngKey.Create(CngAlgorithm.ECDsaP256, "MSAL-E2E-" + Guid.NewGuid().ToString("N"))
+                : null;
+            try
+            {
+                using ECDsa key = cngKey is null ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : new ECDsaCng(cngKey);
 
-            var result = await app.AcquireTokenForClient(new[] { GraphAppScope })
-                .WithMtlsProofOfPossession(new MtlsPopKey(key))
-                .WithExtraQueryParameters(s_bearerFicTestSlice)
-                .ExecuteAsync()
-                .ConfigureAwait(false);
+                // Act
+                var app = ConfidentialClientApplicationBuilder.Create(MsiAllowListedAppIdforSNI)
+                    .WithAuthority(LabAuthority)
+                    .WithExperimentalFeatures()
+                    .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(bearerFic))
+                    .WithHttpClientFactory(http)
+                    .Build();
 
-            // Assert
-            AssertIndependentBinding(result, cert);
-            CollectionAssert.AreEqual(key.ExportSubjectPublicKeyInfo(), result.BindingCertificate.PublicKey.ExportSubjectPublicKeyInfo());
+                var result = await app.AcquireTokenForClient(new[] { GraphAppScope })
+                    .WithMtlsProofOfPossession(new MtlsPopKey(key))
+                    .WithExtraQueryParameters(s_bearerFicTestSlice)
+                    .ExecuteAsync()
+                    .ConfigureAwait(false);
+
+                // Assert
+                AssertIndependentBinding(result, cert);
+                CollectionAssert.AreEqual(key.ExportSubjectPublicKeyInfo(), result.BindingCertificate.PublicKey.ExportSubjectPublicKeyInfo());
+                await CallResourceOverMtlsPopAsync(result, GraphMtlsResourceUri).ConfigureAwait(false);
+            }
+            finally
+            {
+                cngKey?.Delete();
+            }
         }
 
         private static async Task<string> AcquireBearerFicAsync(X509Certificate2 cert, IMsalHttpClientFactory http)

@@ -22,15 +22,17 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
     /// </summary>
     internal static class MtlsPopParametersInitializer
     {
-        internal static MtlsPopAuthenticationOperation InitBearerFicBinding(
+        internal static MtlsPopAuthenticationOperation InitIndependentMtlsPopBinding(
             IServiceBundle serviceBundle,
-            FicBindingCertificates certificates,
-            MtlsPopKey key)
+            AcquireTokenCommonParameters p,
+            BearerFicBindingKeys keys,
+            MtlsPopKey callerKey)
         {
-            ValidateAadAuthorityForPop(serviceBundle);
+            // WithTenantId and request-level WithAuthority replace the application authority.
+            ValidateAadAuthorityForPop(p.AuthorityOverride ?? serviceBundle.Config.Authority?.AuthorityInfo);
 
             // The certificate identifies the cache partition and the resource key, not the TLS transport.
-            return new MtlsPopAuthenticationOperation(certificates.Resolve(key, DateTimeOffset.UtcNow));
+            return new MtlsPopAuthenticationOperation(keys.Resolve(callerKey, DateTimeOffset.UtcNow));
         }
 
         internal static async Task TryInitAsync(
@@ -257,9 +259,11 @@ namespace Microsoft.Identity.Client.ApiConfig.Parameters
         /// <see cref="MsalError.MtlsCertificateNotProvided"/> error-code contract before
         /// authority-shape errors surface. See <see cref="InitExplicitMtlsPopAsync"/>.
         /// </summary>
-        private static void ValidateAadAuthorityForPop(IServiceBundle serviceBundle)
+        private static void ValidateAadAuthorityForPop(IServiceBundle serviceBundle) =>
+            ValidateAadAuthorityForPop(serviceBundle.Config.Authority?.AuthorityInfo);
+
+        private static void ValidateAadAuthorityForPop(AuthorityInfo authorityInfo)
         {
-            AuthorityInfo authorityInfo = serviceBundle.Config.Authority?.AuthorityInfo;
             if (authorityInfo?.AuthorityType != AuthorityType.Aad)
             {
                 return;

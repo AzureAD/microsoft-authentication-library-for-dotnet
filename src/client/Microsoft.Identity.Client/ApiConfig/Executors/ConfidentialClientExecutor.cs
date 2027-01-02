@@ -61,19 +61,22 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
             AcquireTokenForClientParameters clientParameters,
             CancellationToken cancellationToken)
         {
-            MtlsPopAuthenticationOperation bearerFicBinding = null;
-            if (clientParameters.BearerFic is { } fic)
+            MtlsPopAuthenticationOperation independentMtlsPopBinding = null;
+            if (clientParameters.IndependentMtlsPopBinding is { } binding)
             {
-                bearerFicBinding = MtlsPopParametersInitializer.InitBearerFicBinding(ServiceBundle, fic.Certificates, fic.Key);
+                // Bearer FIC -> mTLS PoP token: the binding key is independent of the credential.
+                independentMtlsPopBinding = MtlsPopParametersInitializer.InitIndependentMtlsPopBinding(
+                    ServiceBundle, commonParameters, binding.Keys, binding.CallerKey);
             }
             else
             {
+                // Certificate credentials and bound FICs: the token is bound to the credential's certificate.
                 await commonParameters.TryInitMtlsPopParametersAsync(ServiceBundle, cancellationToken)
                     .ConfigureAwait(false);
             }
 
             RequestContext requestContext = CreateRequestContextAndLogVersionInfo(
-                commonParameters.CorrelationId, commonParameters.MtlsCertificate, cancellationToken, bearerFicBinding);
+                commonParameters.CorrelationId, commonParameters.MtlsCertificate, cancellationToken, independentMtlsPopBinding);
 
             AuthenticationRequestParameters requestParams = await _confidentialClientApplication.CreateRequestParametersAsync(
                 commonParameters,

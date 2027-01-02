@@ -19,7 +19,7 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
     internal sealed class ClientAssertionStringDelegateCredential : IClientCredential
     {
         private readonly Func<AssertionRequestOptions, CancellationToken, Task<string>> _provider;
-        private FicBindingCertificates _bindingCertificates;
+        private BearerFicBindingKeys _bindingKeys;
 
         internal ClientAssertionStringDelegateCredential(
             Func<AssertionRequestOptions, CancellationToken, Task<string>> provider)
@@ -29,8 +29,8 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
 
         public AssertionType AssertionType => AssertionType.ClientAssertion;
 
-        internal FicBindingCertificates BindingCertificates =>
-            LazyInitializer.EnsureInitialized(ref _bindingCertificates, () => new FicBindingCertificates());
+        internal BearerFicBindingKeys BindingKeys =>
+            LazyInitializer.EnsureInitialized(ref _bindingKeys, () => new BearerFicBindingKeys());
 
         public async Task<CredentialMaterial> GetCredentialMaterialAsync(
             CredentialContext context,

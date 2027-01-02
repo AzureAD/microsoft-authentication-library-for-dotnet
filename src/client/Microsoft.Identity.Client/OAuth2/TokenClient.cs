@@ -111,11 +111,10 @@ namespace Microsoft.Identity.Client.OAuth2
                             response.TokenType));
                 }
 
-                if (_requestParams.RequestContext.BearerFicBinding is { } binding &&
-                    response.ExpiresIn >= (binding.LatestTokenExpiry - DateTimeOffset.UtcNow).TotalSeconds)
+                if (_requestParams.RequestContext.IndependentMtlsPopBinding is { } binding &&
+                    response.ExpiresIn >= (binding.BindingCertificateNotAfter - Constants.AccessTokenExpirationBuffer - DateTimeOffset.UtcNow).TotalSeconds)
                 {
-                    throw new MsalClientException(MsalError.InvalidCertificate,
-                        "The binding certificate must remain valid beyond the access token lifetime.");
+                    throw new MsalClientException(MsalError.InvalidCertificate, MsalErrorMessage.MtlsPopBindingCertificateExpiresBeforeToken);
                 }
 
                 return response;

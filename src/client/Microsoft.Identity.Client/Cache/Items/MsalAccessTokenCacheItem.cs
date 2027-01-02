@@ -193,6 +193,14 @@ namespace Microsoft.Identity.Client.Cache.Items
             {
                 _extraKeyParts = new[] { TokenType };
                 _credentialDescriptor = StorageJsonValues.CredentialTypeAccessTokenWithAuthScheme;
+
+                // mTLS PoP tokens for different binding keys must not overwrite each other in a shared
+                // serialized cache. The kid is already part of the in-memory partition key.
+                if (string.Equals(TokenType, Constants.MtlsPoPTokenType, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(KeyId))
+                {
+                    _extraKeyParts = new[] { TokenType, KeyId };
+                }
             }
 
             if (AdditionalCacheKeyComponents != null)

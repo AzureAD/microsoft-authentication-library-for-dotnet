@@ -14,6 +14,8 @@ namespace Microsoft.Identity.Client.OAuth2
 {
     internal static class BearerFicProof
     {
+        private static readonly TimeSpan ProofLifetime = TimeSpan.FromMinutes(10);
+
         internal static void AddTo(IDictionary<string, string> form, X509Certificate2 certificate, ICryptographyManager crypto)
         {
             if (form.ContainsKey(OAuth2Parameter.RequestConfirmation) || form.ContainsKey(OAuth2Parameter.RequestConfirmationProof) ||
@@ -21,8 +23,7 @@ namespace Microsoft.Identity.Client.OAuth2
                 !form.TryGetValue(OAuth2Parameter.TokenType, out string tokenType) || tokenType != Constants.MtlsPoPTokenType ||
                 !form.TryGetValue(OAuth2Parameter.ClientAssertion, out string assertion) || string.IsNullOrWhiteSpace(assertion))
             {
-                throw new MsalClientException(MsalError.InvalidCredentialMaterial,
-                    "A bearer federated assertion must request mtls_pop without a separate req_cnf or req_cnf_proof.");
+                throw new MsalClientException(MsalError.InvalidCredentialMaterial, MsalErrorMessage.BearerFicProofRequestInvalid);
             }
 
             form.Add(OAuth2Parameter.RequestConfirmationProof, Create(assertion, certificate, crypto, DateTimeOffset.UtcNow));
@@ -30,11 +31,9 @@ namespace Microsoft.Identity.Client.OAuth2
 
         internal static string Create(string assertion, X509Certificate2 certificate, ICryptographyManager crypto, DateTimeOffset now)
         {
-            long expiry = Math.Min(ReadAssertionExpiry(assertion), now.AddMinutes(10).ToUnixTimeSeconds());
-            if (expiry <= now.ToUnixTimeSeconds())
-            {
-                throw new MsalClientException(MsalError.InvalidClientAssertion, "The federated assertion has expired.");
-            }
+            // The assertion is opaque to MSAL (it may be a JWS, a JWE or another format) and ESTS validates it.
+            // The proof only needs to outlive the token request.
+            long expiry = now.Add(ProofLifetime).ToUnixTimeSeconds();
 
             var profile = ClientAssertionSigningProfile.Resolve(certificate, useRsaPssAndSha256Thumbprint: false);
             using var stream = new MemoryStream();
@@ -59,31 +58,6 @@ namespace Microsoft.Identity.Client.OAuth2
             writer.Flush();
             string input = header + "." + Base64UrlHelpers.Encode(stream.ToArray());
             return input + "." + Base64UrlHelpers.Encode(crypto.SignClientAssertionInput(input, certificate, profile));
-        }
-
-        // The assertion is authenticated by ESTS. Read exp only to cap the local proof lifetime.
-        private static long ReadAssertionExpiry(string assertion)
-        {
-            try
-            {
-                string[] parts = assertion.Split('.');
-                if (parts.Length == 3)
-                {
-                    using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(parts[1]));
-                    if (payload.RootElement.ValueKind == JsonValueKind.Object &&
-                        payload.RootElement.TryGetProperty("exp", out var exp) &&
-                        exp.ValueKind == JsonValueKind.Number && exp.TryGetInt64(out long seconds))
-                    {
-                        return seconds;
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is FormatException or JsonException)
-            {
-                // Do not include the assertion or parser diagnostics in the exception.
-            }
-
-            throw new MsalClientException(MsalError.InvalidClientAssertion, "Expected a federated JWT with a numeric expiration.");
         }
     }
 }
