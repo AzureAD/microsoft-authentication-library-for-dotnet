@@ -21,6 +21,7 @@ namespace Android.Content
         ISharedPreferencesEditor Remove(string key);
         ISharedPreferencesEditor Clear();
         void Apply();
+        bool Commit();
     }
 
     internal enum FileCreationMode { Private }

@@ -233,6 +233,18 @@ namespace Microsoft.Identity.Client
                         }
                     }
 
+                    // Clean up the hydrated legacy cache before committing any part of a rotation.
+                    if (msalRefreshTokenCacheItem?.AdditionalCacheKeyComponents is { Count: > 0 } &&
+                        IsLegacyAdalCacheEnabled(requestParams))
+                    {
+                        var previous = Accessor.GetAllRefreshTokens(CacheKeyFactory.GetKeyFromCachedItem(msalRefreshTokenCacheItem))
+                            .FirstOrDefault(item => string.Equals(item.CacheKey, msalRefreshTokenCacheItem.CacheKey, StringComparison.Ordinal));
+                        if (previous is not null && !string.Equals(previous.Secret, msalRefreshTokenCacheItem.Secret, StringComparison.Ordinal))
+                        {
+                            CacheFallbackOperations.RemoveAdalRefreshTokenCopies(logger, LegacyCachePersistence, previous);
+                        }
+                    }
+
                     // Don't cache access tokens from broker
                     if (ShouldCacheAccessToken(msalAccessTokenCacheItem, response.TokenSource))
                     {
@@ -397,7 +409,10 @@ namespace Microsoft.Identity.Client
             string tenantId,
             InstanceDiscoveryMetadataEntry instanceDiscoveryMetadata)
         {
-            if (msalRefreshTokenCacheItem?.RawClientInfo != null &&
+            // ADAL cannot represent a refresh-token partition.
+            if (!requestParams.PartitionRefreshToken &&
+                msalRefreshTokenCacheItem?.RawClientInfo != null &&
+                msalRefreshTokenCacheItem.AdditionalCacheKeyComponents is not { Count: > 0 } &&
                 msalIdTokenCacheItem?.IdToken?.GetUniqueId() != null &&
                 IsLegacyAdalCacheEnabled(requestParams))
             {
@@ -564,6 +579,24 @@ namespace Microsoft.Identity.Client
             {
                 requestParams.RequestContext.Logger.Verbose(() => "No tokens found that match the additional key components filter. ");
             }
+        }
+
+        private static List<MsalRefreshTokenCacheItem> GetPartitionedRefreshTokens(
+            List<MsalRefreshTokenCacheItem> refreshTokens, string clientId)
+        {
+            // Username-only ADAL accounts have no home ID to match until the legacy entry is read.
+            List<MsalRefreshTokenCacheItem> partitioned = null;
+            foreach (var item in refreshTokens)
+            {
+                if (!item.IsFRT && !MatchesRefreshTokenPartition(item, null) &&
+                    string.Equals(item.ClientId, clientId, StringComparison.OrdinalIgnoreCase))
+                {
+                    partitioned ??= new List<MsalRefreshTokenCacheItem>();
+                    partitioned.Add(item);
+                }
+            }
+
+            return partitioned;
         }
 
         private void FilterRefreshTokensByAdditionalKeyComponents(List<MsalRefreshTokenCacheItem> refreshTokens, AuthenticationRequestParameters requestParams)
@@ -891,10 +924,16 @@ namespace Microsoft.Identity.Client
 
             var requestKey = CacheKeyFactory.GetKeyFromRequest(requestParams);
             var refreshTokens = Accessor.GetAllRefreshTokens(requestKey);
+            List<MsalRefreshTokenCacheItem> partitioned = null;
             requestParams.RequestContext.Logger.Always($"[FindRefreshTokenAsync] Discovered {refreshTokens.Count} refresh tokens in cache using key: {requestKey}");
 
             if (refreshTokens.Count != 0)
             {
+                if (string.IsNullOrEmpty(familyId) && !requestParams.PartitionRefreshToken)
+                {
+                    partitioned = GetPartitionedRefreshTokens(refreshTokens, requestParams.AppConfig.ClientId);
+                }
+
                 FilterRefreshTokensByHomeAccountIdOrAssertion(refreshTokens, requestParams, familyId);
 
                 IEnumerable<string> lookupEnvironments = null;
@@ -917,6 +956,10 @@ namespace Microsoft.Identity.Client
                 {
                     FilterRefreshTokensByAdditionalKeyComponents(refreshTokens, requestParams);
                 }
+                else if (partitioned is not null)
+                {
+                    refreshTokens.RemoveAll(static item => !MatchesRefreshTokenPartition(item, null));
+                }
 
                 FilterAmbiguousAccountIdentities(refreshTokens, lookupEnvironments, requestParams.RequestContext.Logger);
 
@@ -930,6 +973,12 @@ namespace Microsoft.Identity.Client
             else
             {
                 requestParams.RequestContext.Logger.Verbose(() => "[FindRefreshTokenAsync] No RTs found in the MSAL cache ");
+            }
+
+            // ADAL cannot match refresh-token partition keys.
+            if (requestParams.PartitionRefreshToken)
+            {
+                return null;
             }
 
             requestParams.RequestContext.Logger.Verbose(() => "[FindRefreshTokenAsync] Checking ADAL cache for matching RT. ");
@@ -954,13 +1003,15 @@ namespace Microsoft.Identity.Client
                     return null;
                 }
 
+                partitioned?.RemoveAll(item => !aliases.ContainsOrdinalIgnoreCase(item.Environment));
                 var refreshToken = CacheFallbackOperations.GetRefreshToken(
                     requestParams.RequestContext.Logger,
                     LegacyCachePersistence,
                     aliases,
                     requestParams.AppConfig.ClientId,
                     requestParams.Account,
-                    accountFilter);
+                    accountFilter,
+                    partitioned);
 
                 if (refreshToken is not null && identityFilter is not null)
                 {
