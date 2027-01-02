@@ -19,26 +19,29 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
     {
 #if NET8_0_OR_GREATER || NET472
         private readonly ConditionalWeakTable<AsymmetricAlgorithm, X509Certificate2> _wrapped = new();
-        private X509Certificate2 _managed;
-        private RSA _managedKey;
-        private RSA _retiredManagedKey;
+        private readonly ManagedBindingKey _managed;
+
+        internal BearerFicBindingKeys() : this(ManagedBindingKey.Process)
+        {
+        }
+
+        // Internal for tests, which need isolated managed-key state.
+        internal BearerFicBindingKeys(ManagedBindingKey managed)
+        {
+            _managed = managed;
+        }
 
         internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now)
         {
+            DateTime renewBy = now.UtcDateTime.AddDays(1).Add(Constants.AccessTokenExpirationBuffer);
+            if (bindingKey is null)
+            {
+                return _managed.Resolve(now, renewBy);
+            }
+
             // Serialize minting per credential. Old certificates can still be in use by returned results.
             lock (_wrapped)
             {
-                DateTime renewBy = now.UtcDateTime.AddDays(1).Add(Constants.AccessTokenExpirationBuffer);
-                if (bindingKey is null)
-                {
-                    if (_managed is null || _managed.NotAfter.ToUniversalTime() <= renewBy)
-                    {
-                        RotateManagedKey(now);
-                    }
-
-                    return _managed;
-                }
-
                 // Different MtlsPopKey wrappers can refer to the same caller-owned key.
                 AsymmetricAlgorithm key = bindingKey.AsymmetricKey;
                 if (!_wrapped.TryGetValue(key, out var certificate) || certificate.NotAfter.ToUniversalTime() <= renewBy)
@@ -53,28 +56,56 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             }
         }
 
-        private void RotateManagedKey(DateTimeOffset now)
+        /// <summary>
+        /// The MSAL-managed binding key. Like the managed identity key provider, one key is shared by the
+        /// whole process, so creating and releasing applications does not create (and leak) persisted keys.
+        /// At most two persisted keys exist: the current one and the one retired at the last rotation.
+        /// </summary>
+        internal sealed class ManagedBindingKey
         {
-            // Same key creation as managed identity mTLS: a persisted CNG key on Windows, because
-            // Schannel cannot use ephemeral keys for TLS client authentication.
-            RSA key = InMemoryManagedIdentityKeyProvider.CreateRsaKeyPair();
-            X509Certificate2 certificate;
-            try
+            internal static readonly ManagedBindingKey Process = new();
+
+            private readonly object _lock = new();
+            private X509Certificate2 _certificate;
+            private RSA _key;
+            private RSA _retiredKey;
+
+            internal X509Certificate2 Resolve(DateTimeOffset now, DateTime renewBy)
             {
-                certificate = Wrap(key, now);
-            }
-            catch
-            {
-                DeletePersistedKey(key);
-                throw;
+                lock (_lock)
+                {
+                    if (_certificate is null || _certificate.NotAfter.ToUniversalTime() <= renewBy)
+                    {
+                        Rotate(now);
+                    }
+
+                    return _certificate;
+                }
             }
 
-            // Rotation happens at least a day before expiry and certificates live seven days, so the
-            // key retired at the previous rotation has expired and no result can still use it.
-            DeletePersistedKey(_retiredManagedKey);
-            _retiredManagedKey = _managedKey;
-            _managedKey = key;
-            _managed = certificate;
+            private void Rotate(DateTimeOffset now)
+            {
+                // Same key creation as managed identity mTLS: a persisted CNG key on Windows, because
+                // Schannel cannot use ephemeral keys for TLS client authentication.
+                RSA key = InMemoryManagedIdentityKeyProvider.CreateRsaKeyPair();
+                X509Certificate2 certificate;
+                try
+                {
+                    certificate = Wrap(key, now);
+                }
+                catch
+                {
+                    DeletePersistedKey(key);
+                    throw;
+                }
+
+                // Rotation happens at least a day before expiry and certificates live seven days, so the
+                // key retired at the previous rotation has expired and no result can still use it.
+                DeletePersistedKey(_retiredKey);
+                _retiredKey = _key;
+                _key = key;
+                _certificate = certificate;
+            }
         }
 
         private static void DeletePersistedKey(RSA key)

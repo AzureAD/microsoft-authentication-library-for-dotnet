@@ -83,6 +83,13 @@ namespace Microsoft.Identity.Client
                         CacheKeyFactory.GetOboKey(requestParams.LongRunningOboCacheKey, requestParams.UserAssertion),
                         requestParams.PersistedCacheParameters,
                         requestParams.CacheKeyComponents);
+
+                // Validate the stored expiry, not the response time: ShouldUseCachedToken applies the same rule.
+                if (requestParams.RequestContext.IndependentMtlsPopBinding is { } binding &&
+                    !binding.CanBind(msalAccessTokenCacheItem.ExpiresOn))
+                {
+                    throw new MsalClientException(MsalError.InvalidCertificate, MsalErrorMessage.MtlsPopBindingCertificateExpiresBeforeToken);
+                }
             }
 
             if (!string.IsNullOrEmpty(response.RefreshToken))

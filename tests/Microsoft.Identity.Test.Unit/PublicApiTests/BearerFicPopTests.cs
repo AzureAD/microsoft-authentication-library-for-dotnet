@@ -226,7 +226,7 @@ namespace Microsoft.Identity.Test.Unit
             // Arrange
             using var key = CreateKey(algorithm);
             var bindingKey = new MtlsPopKey(key);
-            var certificates = new BearerFicBindingKeys();
+            var certificates = new BearerFicBindingKeys(new BearerFicBindingKeys.ManagedBindingKey());
             var now = DateTimeOffset.UtcNow;
 
             // Act
@@ -250,7 +250,7 @@ namespace Microsoft.Identity.Test.Unit
         public async Task ManagedRotationRetainsOutstandingResultsAsync()
         {
             // Arrange
-            var certificates = new BearerFicBindingKeys();
+            var certificates = new BearerFicBindingKeys(new BearerFicBindingKeys.ManagedBindingKey());
             var now = DateTimeOffset.UtcNow;
             var first = certificates.Resolve(null, now);
 
@@ -600,6 +600,26 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
+        public async Task ManagedKeyIsSharedAcrossApplicationsAsync()
+        {
+            // Arrange
+            using var http = new MockHttpManager();
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
+            string assertion = Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds());
+
+            // Act
+            var first = await CreateApp(http, () => assertion).AcquireTokenForClient(TestConstants.s_scope)
+                .WithMtlsProofOfPossession().ExecuteAsync().ConfigureAwait(false);
+            var second = await CreateApp(http, () => assertion).AcquireTokenForClient(TestConstants.s_scope)
+                .WithMtlsProofOfPossession().ExecuteAsync().ConfigureAwait(false);
+
+            // Assert: a new application does not create (and later leak) another persisted key.
+            Assert.AreEqual(TokenSource.IdentityProvider, second.AuthenticationResultMetadata.TokenSource);
+            Assert.AreSame(first.BindingCertificate, second.BindingCertificate);
+        }
+
+        [TestMethod]
         public async Task EphemeralCallerKeyFailsBeforePostOnWindowsAsync()
         {
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -631,7 +651,7 @@ namespace Microsoft.Identity.Test.Unit
             }
 
             // Arrange
-            var keys = new BearerFicBindingKeys();
+            var keys = new BearerFicBindingKeys(new BearerFicBindingKeys.ManagedBindingKey());
             var now = DateTimeOffset.UtcNow;
             var first = keys.Resolve(null, now);
 
@@ -663,7 +683,7 @@ namespace Microsoft.Identity.Test.Unit
         {
             // Arrange
             using var key = algorithm is null ? null : CreateKey(algorithm);
-            var bindingCertificate = new BearerFicBindingKeys().Resolve(key is null ? null : new MtlsPopKey(key), DateTimeOffset.UtcNow);
+            var bindingCertificate = new BearerFicBindingKeys(new BearerFicBindingKeys.ManagedBindingKey()).Resolve(key is null ? null : new MtlsPopKey(key), DateTimeOffset.UtcNow);
 
             // Act
             byte[] received = await TlsHandshakeAsync(bindingCertificate).ConfigureAwait(false);

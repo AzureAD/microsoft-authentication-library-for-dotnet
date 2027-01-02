@@ -466,7 +466,7 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
             if (AuthenticationRequestParameters.RequestContext.IndependentMtlsPopBinding is { } binding &&
                 (!string.Equals(cacheItem.KeyId, binding.KeyId, StringComparison.Ordinal) ||
-                 cacheItem.ExpiresOn >= binding.BindingCertificateNotAfter - Constants.AccessTokenExpirationBuffer))
+                 !binding.CanBind(cacheItem.ExpiresOn)))
             {
                 return false;
             }

@@ -111,12 +111,6 @@ namespace Microsoft.Identity.Client.OAuth2
                             response.TokenType));
                 }
 
-                if (_requestParams.RequestContext.IndependentMtlsPopBinding is { } binding &&
-                    response.ExpiresIn >= (binding.BindingCertificateNotAfter - Constants.AccessTokenExpirationBuffer - DateTimeOffset.UtcNow).TotalSeconds)
-                {
-                    throw new MsalClientException(MsalError.InvalidCertificate, MsalErrorMessage.MtlsPopBindingCertificateExpiresBeforeToken);
-                }
-
                 return response;
             }
         }
