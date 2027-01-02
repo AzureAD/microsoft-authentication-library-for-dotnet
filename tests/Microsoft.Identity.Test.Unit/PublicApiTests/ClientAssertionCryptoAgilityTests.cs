@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft Corporation. All rights reserved.
+﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
 using System;
@@ -541,6 +541,114 @@ namespace Microsoft.Identity.Test.Unit
                 input[0] ^= 1;
                 Assert.IsFalse(publicKey.VerifyData(input, signature, hash));
             }
+        }
+
+        private static string SignPayload(JsonWebToken jwt)
+        {
+            using (RSA key = RSA.Create(2048))
+            using (X509Certificate2 certificate = new CertificateRequest(
+                "CN=Payload test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
+            {
+                return Base64UrlHelpers.Decode(jwt.Sign(certificate, false, false).Split('.')[1]);
+            }
+        }
+
+        [TestMethod]
+        public void DefaultClaimsAreEscapedAndCannotBeInjected()
+        {
+            // Arrange
+            const string clientId = "client\",\"admin\":\"true\\";
+            const string audience = "https://host/\"x\\y";
+            var jwt = new JsonWebToken(new CommonCryptographyManager(), clientId, audience);
+
+            // Act
+            using (var doc = System.Text.Json.JsonDocument.Parse(SignPayload(jwt)))
+            {
+                // Assert
+                System.Text.Json.JsonElement root = doc.RootElement;
+                Assert.AreEqual(clientId, root.GetProperty("iss").GetString());
+                Assert.AreEqual(clientId, root.GetProperty("sub").GetString());
+                Assert.AreEqual(audience, root.GetProperty("aud").GetString());
+                Assert.IsFalse(root.TryGetProperty("admin", out _));
+            }
+        }
+
+        [TestMethod]
+        public void DictionaryClaimsWithQuotesAndBackslashesAreEscaped()
+        {
+            // Arrange
+            var jwt = new JsonWebToken(
+                new CommonCryptographyManager(),
+                TestConstants.ClientId,
+                "aud",
+                new Dictionary<string, string> { { "k\"ey\\", "v\"al\\" } },
+                appendDefaultClaims: true);
+
+            // Act
+            using (var doc = System.Text.Json.JsonDocument.Parse(SignPayload(jwt)))
+            {
+                // Assert
+                Assert.AreEqual("v\"al\\", doc.RootElement.GetProperty("k\"ey\\").GetString());
+            }
+        }
+
+        [TestMethod]
+        public void ExtraJsonClaimsAreEscapedAndAppendedAfterDefaults()
+        {
+            // Arrange
+            var jwt = new JsonWebToken(
+                new CommonCryptographyManager(),
+                TestConstants.ClientId,
+                "default-aud",
+                """{"aud":"custom-aud","q":"a\"b\\c"}""",
+                appendDefaultClaims: true);
+
+            // Act
+            string payload = SignPayload(jwt);
+
+            // Assert
+            using (var doc = System.Text.Json.JsonDocument.Parse(payload))
+            {
+                Assert.AreEqual("a\"b\\c", doc.RootElement.GetProperty("q").GetString());
+                Assert.AreEqual(TestConstants.ClientId, doc.RootElement.GetProperty("iss").GetString());
+            }
+
+            Assert.Contains("\"aud\":\"default-aud\"", payload);
+            Assert.Contains("\"aud\":\"custom-aud\"", payload);
+        }
+        [TestMethod]
+        public void EmptyExtraJsonObjectWithDefaultsProducesValidPayload()
+        {
+            // Arrange
+            var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, "aud", "{}", appendDefaultClaims: true);
+
+            // Act
+            using (var doc = System.Text.Json.JsonDocument.Parse(SignPayload(jwt)))
+            {
+                // Assert
+                Assert.AreEqual("aud", doc.RootElement.GetProperty("aud").GetString());
+            }
+        }
+
+        [TestMethod]
+        [DataRow("\"x\":\"y\",\"exp\":1", true)]
+        [DataRow("{\"a\":\"b\"},{\"exp\":1}", true)]
+        [DataRow("{\"a\":\"b\"", true)]
+        [DataRow("[1,2]", true)]
+        [DataRow("\"str\"", true)]
+        [DataRow("{\"a\":\"b\",}", false)]
+        [DataRow("not json", false)]
+        public void MalformedOrNonObjectExtraJsonThrows(string claims, bool appendDefaultClaims)
+        {
+            // Arrange
+            var jwt = new JsonWebToken(new CommonCryptographyManager(), TestConstants.ClientId, "aud", claims, appendDefaultClaims);
+
+            // Act
+            MsalClientException ex = Assert.ThrowsExactly<MsalClientException>(() => SignPayload(jwt));
+
+            // Assert
+            Assert.AreEqual(MsalError.JsonParseError, ex.ErrorCode);
         }
 
         private sealed class SigningTrackingCryptographyManager : CommonCryptographyManager

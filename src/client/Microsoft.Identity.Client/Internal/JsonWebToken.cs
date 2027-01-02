@@ -61,64 +61,77 @@ namespace Microsoft.Identity.Client.Internal
             bool hasClaimsFromDictionary = _claimsToSign != null && _claimsToSign.Count > 0;
             bool hasClaimsFromJson = !string.IsNullOrWhiteSpace(_claimsToSignJson);
 
-            if (!hasClaimsFromDictionary && !hasClaimsFromJson)
+            JsonDocument extraClaims = hasClaimsFromJson ? ParseExtraClaims(_claimsToSignJson.Trim()) : null;
+            using (extraClaims)
             {
-                return $$"""{"aud":"{{_audience}}","iss":"{{_clientId}}","sub":"{{_clientId}}","nbf":{{validFrom}},"exp":{{validTo}},"jti":"{{Guid.NewGuid()}}"}""";
-            }
-
-            // extra claims
-            StringBuilder payload = new StringBuilder();
-
-            if (_appendDefaultClaims)
-            {
-                string defaultClaims = $$"""{"aud":"{{_audience}}","iss":"{{_clientId}}","sub":"{{_clientId}}","nbf":{{validFrom}},"exp":{{validTo}},"jti":"{{Guid.NewGuid()}}",""";
-                payload.Append(defaultClaims);
-            }
-            else
-            {
-                payload.Append('{');
-            }
-
-            // Handle claims from JSON string
-            if (hasClaimsFromJson)
-            {
-                // Remove outer braces from JSON string and append
-                string jsonClaims = _claimsToSignJson.Trim();
-                if (jsonClaims.StartsWith("{") && jsonClaims.EndsWith("}"))
+                // Without default claims the caller owns the whole payload; it is validated and used as-is.
+                if (extraClaims != null && !_appendDefaultClaims)
                 {
-                    jsonClaims = jsonClaims.Substring(1, jsonClaims.Length - 2);
+                    return _claimsToSignJson.Trim();
                 }
 
-                payload.Append(jsonClaims);
-            }
-
-            // Handle claims from dictionary
-            else if (hasClaimsFromDictionary)
-            {
                 using (var stream = new MemoryStream())
                 {
                     using (var writer = new Utf8JsonWriter(stream))
                     {
                         writer.WriteStartObject();
 
-                        foreach (var claim in _claimsToSign)
+                        if (_appendDefaultClaims || (!hasClaimsFromDictionary && extraClaims == null))
                         {
-                            writer.WriteString(claim.Key, claim.Value);
+                            writer.WriteString("aud", _audience);
+                            writer.WriteString("iss", _clientId);
+                            writer.WriteString("sub", _clientId);
+                            writer.WriteNumber("nbf", validFrom);
+                            writer.WriteNumber("exp", validTo);
+                            writer.WriteString("jti", Guid.NewGuid().ToString());
+                        }
+
+                        if (extraClaims != null)
+                        {
+                            foreach (JsonProperty property in extraClaims.RootElement.EnumerateObject())
+                            {
+                                property.WriteTo(writer);
+                            }
+                        }
+                        else if (hasClaimsFromDictionary)
+                        {
+                            foreach (var claim in _claimsToSign)
+                            {
+                                writer.WriteString(claim.Key, claim.Value);
+                            }
                         }
 
                         writer.WriteEndObject();
                     }
 
-                    var jsonClaims = Encoding.UTF8.GetString(stream.ToArray());
-
-                    //Remove extra brackets from JSON result
-                    payload.Append(jsonClaims.Substring(1, jsonClaims.Length - 2));
+                    return Encoding.UTF8.GetString(stream.ToArray());
                 }
             }
+        }
+        private static JsonDocument ParseExtraClaims(string json)
+        {
+            JsonDocument document;
+            try
+            {
+                document = JsonDocument.Parse(json);
+            }
+            catch (JsonException ex)
+            {
+                throw new MsalClientException(
+                    MsalError.JsonParseError,
+                    MsalErrorMessage.ClientAssertionClaimsNotJsonObject,
+                    ex);
+            }
 
-            payload.Append('}');
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                document.Dispose();
+                throw new MsalClientException(
+                    MsalError.JsonParseError,
+                    MsalErrorMessage.ClientAssertionClaimsNotJsonObject);
+            }
 
-            return payload.ToString();
+            return document;
         }
 
         public string Sign(X509Certificate2 certificate, bool sendX5C, bool useSha2AndPss)
