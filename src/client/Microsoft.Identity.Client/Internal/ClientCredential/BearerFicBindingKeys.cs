@@ -32,10 +32,10 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             _managed = managed;
         }
 
-        // Certificates live seven days and renew when less than two days remain. Two days covers the
-        // longest access token lifetime (24 hours) plus request latency, so a token issued under a
-        // certificate always passes MtlsPopAuthenticationOperation.CanBind. Rotations are therefore at
-        // least five days apart, and a retired certificate expires before the next rotation.
+        // Certificates live seven days and renew when less than two days remain. This is the only place
+        // that ties certificate and token lifetimes together: two days exceeds the longest access token
+        // lifetime, so the certificate for any cached token (same key id) outlives the token. Rotations
+        // are therefore at least five days apart, and a retired certificate expires before the next rotation.
         private static readonly TimeSpan s_certificateLifetime = TimeSpan.FromDays(7);
         private static readonly TimeSpan s_renewalWindow = TimeSpan.FromDays(2);
 

@@ -1,7 +1,6 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-using System;
 using System.Collections.Generic;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
@@ -21,11 +20,6 @@ namespace Microsoft.Identity.Client.AuthScheme.PoP
         }
 
         internal X509Certificate2 BindingCertificate { get; }
-
-        // A token is usable only if the binding certificate outlives it by the expiration buffer.
-        // Applied to the stored cache item's ExpiresOn both when saving and when reading the cache.
-        internal bool CanBind(DateTimeOffset tokenExpiresOn) =>
-            tokenExpiresOn < BindingCertificate.NotAfter.ToUniversalTime() - Constants.AccessTokenExpirationBuffer;
 
         public int TelemetryTokenType => TelemetryTokenTypeConstants.MtlsPop;
 
