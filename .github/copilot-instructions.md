@@ -131,10 +131,11 @@ This repository defines **Copilot Agent Skills** under `.github/skills/`.
 - Keep transport classes out of protocol decisions: compose protocol parameters (including proofs over other parameters) in `TokenClient` or the owning component before handing the form to `OAuth2Client`. Don't add protocol special cases to the transport class.
 - `OnBeforeTokenRequest` handlers see the fully composed request and are responsible for any changes they make. Don't reorder MSAL's own parameters to accommodate handlers.
 - Keep per-request state on `AuthenticationRequestParameters` or the request's parameter object, not on `RequestContext`, unless it is truly cross-cutting (logging, correlation, cancellation).
+- Cache item classes (`MsalAccessTokenCacheItem` and friends) are data classes. Don't add feature-specific decisions to them (for example, "if the token type is X, add Y to the key"). To separate tokens in the cache, add an entry to `AuthenticationRequestParameters.CacheKeyComponents` from the component that owns the feature (see `AssociateTokenWithCertificate` and `BindToIndependentMtlsPopKey`). Lookup, partitioning and serialization then follow automatically.
 
 ## Backward compatibility
 - Adding a public member is permanent: it can only be removed in a major version. Don't add a public getter, overload or type unless callers need it; a getter that only echoes a constructor argument usually isn't needed.
-- Don't change existing public behavior (error codes, exception types, cache keys, wire parameters) for callers that don't opt in to a new feature. Gate new behavior behind the new API or `WithExperimentalFeatures()`.
+- Don't change existing public behavior (error codes, exception types, cache keys, wire parameters) for callers that don't opt in to a new feature. Gate new behavior behind the new API or `WithExperimentalFeatures()`. A cache-key change that applies to a whole token type (for example, every `mtls_pop` token) also affects flows that already shipped; scope it to the new flow.
 - Keep `PublicAPI.Unshipped.txt` in sync for every target framework whenever public surface is added, removed or changed.
 
 ## Minimal internal surface

@@ -85,7 +85,10 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
                 cancellationToken).ConfigureAwait(false);
        
             requestParams.SendX5C = clientParameters.SendX5C ?? false;
-            requestParams.IndependentMtlsPopBinding = independentMtlsPopBinding;
+            if (independentMtlsPopBinding is not null)
+            {
+                requestParams.BindToIndependentMtlsPopKey(independentMtlsPopBinding);
+            }
 
             var handler = new ClientCredentialRequest(
                 ServiceBundle,

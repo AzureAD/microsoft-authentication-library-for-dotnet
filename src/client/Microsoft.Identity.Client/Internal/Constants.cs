@@ -54,6 +54,7 @@ namespace Microsoft.Identity.Client.Internal
         public const string ManagedIdentityDefaultTenant = "managed_identity";
         public const string CiamAuthorityHostSuffix = ".ciamlogin.com";
         public const string CertSerialNumber = "cert_sn";
+        public const string MtlsPopKeyId = "mtls_pop_kid";
         public const string FmiNodeClientId = "urn:microsoft:identity:fmi";
 
         // Telemetry query parameter keys

@@ -181,7 +181,17 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         // Set only when a bearer federated assertion is exchanged for an mTLS PoP token. One resource
         // binding per execution, shared by cache lookup, proof signing and result formatting.
-        internal MtlsPopAuthenticationOperation IndependentMtlsPopBinding { get; set; }
+        internal MtlsPopAuthenticationOperation IndependentMtlsPopBinding { get; private set; }
+
+        // Tokens for different binding keys (caller keys, or the managed key across rotations) must not
+        // overwrite each other in a shared serialized cache, so the key id joins the cache key.
+        // Scoped to independent binding: other mTLS PoP flows keep their existing cache key shape.
+        internal void BindToIndependentMtlsPopKey(MtlsPopAuthenticationOperation binding)
+        {
+            IndependentMtlsPopBinding = binding;
+            CacheKeyComponents ??= new SortedList<string, string>(StringComparer.Ordinal);
+            CacheKeyComponents[Constants.MtlsPopKeyId] = binding.KeyId;
+        }
 
         public IEnumerable<string> PersistedCacheParameters => _commonParameters.AdditionalCacheParameters;
 
