@@ -125,6 +125,44 @@ This repository defines **Copilot Agent Skills** under `.github/skills/`.
 - For cache-key changes, assert the cached entry state after each relevant acquisition call, not only after the final call.
 - For pooling/lazy-creation fixes, verify creation counts or factory invocation counts so the test fails against the old eager-allocation implementation.
 
+## Single responsibility in the request pipeline
+- Keep transport classes protocol-neutral. `OAuth2Client` sends requests, and `HttpManager` handles HTTP, retries and mTLS transport. Neither should know about a specific grant, credential or token type.
+- Put protocol logic (body parameters, proofs, assertions) in the component that owns it: credential material resolvers, `IAuthenticationOperation` implementations, or `TokenClient`, which composes the token request.
+- Keep transport classes out of protocol decisions: compose protocol parameters (including proofs over other parameters) in `TokenClient` or the owning component before handing the form to `OAuth2Client`. Don't add protocol special cases to the transport class.
+- `OnBeforeTokenRequest` handlers see the fully composed request and are responsible for any changes they make. Don't reorder MSAL's own parameters to accommodate handlers.
+- Keep per-request state on `AuthenticationRequestParameters` or the request's parameter object, not on `RequestContext`, unless it is truly cross-cutting (logging, correlation, cancellation).
+- Cache item classes (`MsalAccessTokenCacheItem` and friends) are data classes. Don't add feature-specific decisions to them (for example, "if the token type is X, add Y to the key"). To separate tokens in the cache, add an entry to `AuthenticationRequestParameters.CacheKeyComponents` from the component that owns the feature (see `AssociateTokenWithCertificate` and `BindToIndependentMtlsPopKey`). Lookup, partitioning and serialization then follow automatically.
+
+## Backward compatibility
+- Adding a public member is permanent: it can only be removed in a major version. Don't add a public getter, overload or type unless callers need it; a getter that only echoes a constructor argument usually isn't needed.
+- Don't change existing public behavior (error codes, exception types, cache keys, wire parameters) for callers that don't opt in to a new feature. Gate new behavior behind the new API or `WithExperimentalFeatures()`. A cache-key change that applies to a whole token type (for example, every `mtls_pop` token) also affects flows that already shipped; scope it to the new flow.
+- Keep `PublicAPI.Unshipped.txt` in sync for every target framework whenever public surface is added, removed or changed.
+
+## Minimal internal surface
+- Prefer `private`. Use `internal` only when another product class needs the member.
+- If a member is `internal` only so tests can use it (through `InternalsVisibleTo`), mark it with a comment such as `// Internal for tests` and explain why the test needs it (for example, "needs a fixed clock" or "needs isolated state").
+- Don't add properties or interface members that only forward existing data; inline them at the single call site.
+- Tag tests that need Windows with `[TestCategory("WindowsOnly")]`, even if they call `Assert.Inconclusive` on other platforms. Linux CI scripts (for example, `build/mldsa/test-mldsa.ps1`) treat an inconclusive result as a failure.
+
+## Protocol and design notes
+- PKeyAuth is a legacy device-authentication protocol for public clients. Don't design confidential-client features around PKeyAuth replays, even though `TokenClient` contains a generic replay path.
+- Prefer removing a redundant check over patching it. Don't duplicate validation already done by a central component (for example, authority resolution in `AuthorityInfo`/`Authority`) in a feature-specific preflight.
+- Self-signed certificates that MSAL creates for a remote peer should backdate `NotBefore` (a few minutes) to tolerate clock skew. Don't change `NotAfter` or renewal timing to compensate.
+- Document key storage accurately. On Windows, keys that Schannel uses for mTLS must be persisted CNG keys (not "in memory"); say so in XML docs and PR descriptions, including who deletes them.
+- The throttling key (`ThrottleCommon.GetRequestStrictThumbprint`) uses only `client_id`, `scope`, authority and account, so per-request parameters such as proofs or timestamps don't affect throttling.
+- Log every reason MSAL skips a cached token or fails to save one, and the events that change cache behavior (for example, a binding-certificate renewal that changes the key id). Give each reason its own message and include the values involved. Never log secrets or token contents. Use `Info` for rare events that force a network call, `InfoOrVerbose` for routine per-request diagnostics, and `Error` just before throwing.
+- Don't add defensive checks for conditions that a design invariant already rules out. Enforce the invariant in one place and document it there (for example, the binding certificate renews two days before expiry, which exceeds any token lifetime, so no token-versus-certificate expiry check is needed). Extra checks add code, tests and logs for cases that cannot happen.
+- Only throw when the caller can act on the exception. If a condition depends on external input (for example, a server-chosen `expires_in`), prefer degrading safely over throwing, and don't use `Debug.Assert` for it (asserts are for internal invariants, and a failing assert stops the .NET test host).
+
+## Local build and test
+- `global.json` pins an exact .NET SDK. If that SDK isn't installed, run `dotnet` from a directory outside the repo (for example, `$env:TEMP`) and pass the project path, so a newer installed SDK is used.
+- Pass `-p:INCLUDE_MOBILE_AND_LEGACY_TFM=` to skip mobile and legacy target frameworks locally, for example:
+  `dotnet test <repo>\tests\Microsoft.Identity.Test.Unit\Microsoft.Identity.Test.Unit.csproj --filter "FullyQualifiedName~<TestClass>" -p:INCLUDE_MOBILE_AND_LEGACY_TFM=`
+
+## Working with reviewers
+- When a reviewer proposes a design direction, challenge it with concrete evidence (code paths, downstream usage, protocol contracts) if you disagree, then follow the agreed decision.
+- Record durable lessons from review sessions in this file.
+
 ---
 
 # Copilot Instructions for MSAL.NET mTLS Proof-of-Possession

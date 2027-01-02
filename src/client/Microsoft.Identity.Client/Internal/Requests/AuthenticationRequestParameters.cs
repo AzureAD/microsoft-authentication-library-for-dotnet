@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.Identity.Client.ApiConfig.Parameters;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.AuthScheme;
+using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Cache;
 using Microsoft.Identity.Client.Core;
 using Microsoft.Identity.Client.Extensibility;
@@ -169,12 +170,27 @@ namespace Microsoft.Identity.Client.Internal.Requests
 
         /// <summary>
         /// Effective authentication operation (scheme) for this request.
-        /// Defaults to the app's configured operation unless a request-scoped override is applied.
+        /// Independent FIC binding is fixed at preflight. Other requests can override the configured
+        /// operation, for example when retrying with a fresh authentication certificate.
         /// </summary>
         public IAuthenticationOperation AuthenticationScheme
         {
-            get => _requestOverrideScheme ?? _commonParameters.AuthenticationOperation;
+            get => IndependentMtlsPopBinding ?? _requestOverrideScheme ?? _commonParameters.AuthenticationOperation;
             internal set => _requestOverrideScheme = value;
+        }
+
+        // Set only when a bearer federated assertion is exchanged for an mTLS PoP token. One resource
+        // binding per execution, shared by cache lookup, proof signing and result formatting.
+        internal MtlsPopAuthenticationOperation IndependentMtlsPopBinding { get; private set; }
+
+        // Tokens for different binding keys (caller keys, or the managed key across rotations) must not
+        // overwrite each other in a shared serialized cache, so the key id joins the cache key.
+        // Scoped to independent binding: other mTLS PoP flows keep their existing cache key shape.
+        internal void BindToIndependentMtlsPopKey(MtlsPopAuthenticationOperation binding)
+        {
+            IndependentMtlsPopBinding = binding;
+            CacheKeyComponents ??= new SortedList<string, string>(StringComparer.Ordinal);
+            CacheKeyComponents[Constants.MtlsPopKeyId] = binding.KeyId;
         }
 
         public IEnumerable<string> PersistedCacheParameters => _commonParameters.AdditionalCacheParameters;

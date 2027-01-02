@@ -22,12 +22,12 @@ namespace Microsoft.Identity.Test.Common
         readonly HttpClient _httpClient;
 
         /// <summary>
-        /// records all HTTP requests and responses made through clients created by this factory.
+        /// Requests and responses captured by the default recorder.
         /// </summary>
         public IList<(HttpRequestMessage, HttpResponseMessage)> RequestsAndResponses { get; }
 
         /// <summary>
-        /// last HTTP content data read from a request. This is populated for all requests with content, regardless of whether the test asserts on it, to ensure that tests that do assert on content don't break when this factory is used.
+        /// Last request body read by the default recorder.
         /// </summary>
         public static string LastHttpContentData { get; set; }
 
@@ -35,11 +35,18 @@ namespace Microsoft.Identity.Test.Common
         /// Initializes a new instance of the <see cref="HttpSnifferClientFactory"/> class.
         /// Used for recording HTTP requests and responses in test scenarios.
         /// </summary>
-        public HttpSnifferClientFactory()
+        public HttpSnifferClientFactory() : this(null)
+        {
+        }
+
+        /// <summary>
+        /// Supply a custom recorder instead of retaining HTTP messages, buffering bodies and tracing headers.
+        /// </summary>
+        public HttpSnifferClientFactory(Action<HttpRequestMessage, HttpResponseMessage> recordExchange)
         {
             RequestsAndResponses = new List<(HttpRequestMessage, HttpResponseMessage)>();
 
-            var recordingHandler = new RecordingHandler((req, res) =>
+            void RecordByDefault(HttpRequestMessage req, HttpResponseMessage res)
             {
                 // Always capture body so tests that assert on it don't break
                 if (req.Content != null)
@@ -57,8 +64,9 @@ namespace Microsoft.Identity.Test.Common
                     Trace.WriteLine($"[MSAL][HTTP Request]: {req}");
                     Trace.WriteLine($"[MSAL][HTTP Response]: {res}");
                 }
-            });
+            }
 
+            var recordingHandler = new RecordingHandler(recordExchange ?? RecordByDefault);
             recordingHandler.InnerHandler = new HttpClientHandler();
             _httpClient = new HttpClient(recordingHandler);
         }

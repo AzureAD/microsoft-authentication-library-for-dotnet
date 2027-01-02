@@ -14,11 +14,12 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
     /// <summary>
     /// Client assertion provided as a string JWT via a delegate.
     /// Cannot return a <see cref="ClientSignedAssertion.TokenBindingCertificate"/> and therefore
-    /// is incompatible with mTLS.
+    /// does not authenticate the token endpoint connection with mTLS.
     /// </summary>
     internal sealed class ClientAssertionStringDelegateCredential : IClientCredential
     {
         private readonly Func<AssertionRequestOptions, CancellationToken, Task<string>> _provider;
+        private BearerFicBindingKeys _bindingKeys;
 
         internal ClientAssertionStringDelegateCredential(
             Func<AssertionRequestOptions, CancellationToken, Task<string>> provider)
@@ -27,6 +28,9 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
         }
 
         public AssertionType AssertionType => AssertionType.ClientAssertion;
+
+        internal BearerFicBindingKeys BindingKeys =>
+            LazyInitializer.EnsureInitialized(ref _bindingKeys, () => new BearerFicBindingKeys());
 
         public async Task<CredentialMaterial> GetCredentialMaterialAsync(
             CredentialContext context,

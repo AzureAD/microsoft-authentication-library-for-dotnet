@@ -8,6 +8,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client.ApiConfig.Executors;
 using Microsoft.Identity.Client.ApiConfig.Parameters;
+using Microsoft.Identity.Client.AppConfig;
+using Microsoft.Identity.Client.AuthScheme.Bearer;
 using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal;
@@ -90,11 +92,78 @@ namespace Microsoft.Identity.Client
         }
 
         /// <summary>
-        /// Specifies that the certificate provided will be used for PoP tokens with mTLS (Mutual TLS) authentication.
+        /// Requests a certificate-bound token for use with mTLS (Mutual TLS) at the resource.
+        /// A certificate credential or a bound federated assertion uses the same certificate at
+        /// the token endpoint and the resource. With experimental features enabled and a string-returning
+        /// bearer assertion callback, MSAL manages an independent resource key instead. The key is shared
+        /// by the process and rotated about every five days. On Windows it is a persisted CNG key, because
+        /// Schannel cannot use ephemeral keys for TLS client authentication; MSAL deletes retired keys
+        /// but cannot delete the current key if the process exits.
         /// For more information, refer to the <see href="https://aka.ms/mtls-pop">Proof-of-Possession documentation</see>.
         /// </summary>
+        /// <remarks>
+        /// Present <see cref="AuthenticationResult.BindingCertificate"/> at the resource.
+        /// For an MSAL-managed key, do not dispose the certificate; cached tokens can still use it.
+        /// With a bearer federated assertion, the request includes a <c>req_cnf_proof</c> signed over the
+        /// client assertion. <c>OnBeforeTokenRequest</c> handlers run after it is added; a handler that
+        /// changes the client assertion invalidates the proof.
+        /// </remarks>
         /// <returns>The current instance of <see cref="AcquireTokenForClientParameterBuilder"/> to enable method chaining.</returns>
-        public AcquireTokenForClientParameterBuilder WithMtlsProofOfPossession()
+        public AcquireTokenForClientParameterBuilder WithMtlsProofOfPossession() =>
+            WithMtlsProofOfPossessionCore(null);
+
+        /// <summary>
+        /// Experimental: exchange a bearer federated assertion for a token bound to a caller-owned
+        /// key. Configure the application with <c>WithExperimentalFeatures()</c> and a string-returning
+        /// <c>WithClientAssertion</c> callback.
+        /// </summary>
+        /// <param name="bindingKey">The signing key for the resource certificate, not the token endpoint.</param>
+        /// <remarks>
+        /// MSAL creates and renews a seven-day certificate. Use the returned
+        /// <see cref="AuthenticationResult.BindingCertificate"/> for mTLS at the resource.
+        /// Do not dispose this shared certificate. Independent binding requires the .NET Framework 4.7.2
+        /// or .NET 8+ MSAL asset on a confidential client platform.
+        /// </remarks>
+        /// <returns>The builder for chaining calls.</returns>
+        public AcquireTokenForClientParameterBuilder WithMtlsProofOfPossession(MtlsPopKey bindingKey)
+        {
+            ValidateUseOfExperimentalFeature();
+            return WithMtlsProofOfPossessionCore(bindingKey ?? throw new ArgumentNullException(nameof(bindingKey)));
+        }
+
+        private AcquireTokenForClientParameterBuilder WithMtlsProofOfPossessionCore(MtlsPopKey bindingKey)
+        {
+            // Two distinct models:
+            // 1. Bearer FIC -> mTLS PoP token. Only string-returning WithClientAssertion callbacks
+            //    (ClientAssertionStringDelegateCredential) are bearer FICs: their assertion carries no
+            //    certificate, so the resource key is independent of token-endpoint authentication.
+            //    Typed ClientSignedAssertion callbacks are not included, because whether they return a
+            //    certificate is only known after invoking them.
+            // 2. Certificate credential or bound FIC -> mTLS PoP token. The token is bound to the
+            //    certificate used for token-endpoint mTLS.
+            if (ServiceBundle.Config.ExperimentalFeaturesEnabled &&
+                ServiceBundle.Config.ClientCredential is ClientAssertionStringDelegateCredential bearerFic)
+            {
+                return WithIndependentMtlsPopBinding(bearerFic, bindingKey);
+            }
+
+            if (bindingKey is not null)
+            {
+                throw new MsalClientException(MsalError.InvalidCredentialMaterial, MsalErrorMessage.MtlsPopKeyRequiresBearerFic);
+            }
+
+            return WithCredentialBoundMtlsPop();
+        }
+
+        private AcquireTokenForClientParameterBuilder WithIndependentMtlsPopBinding(
+            ClientAssertionStringDelegateCredential bearerFic,
+            MtlsPopKey callerKey)
+        {
+            Parameters.IndependentMtlsPopBinding = (bearerFic.BindingKeys, callerKey);
+            return this;
+        }
+
+        private AcquireTokenForClientParameterBuilder WithCredentialBoundMtlsPop()
         {
             if (ServiceBundle.Config.ClientCredential is CertificateClientCredential certificateCredential)
             {
@@ -109,6 +178,7 @@ namespace Microsoft.Identity.Client
                 CommonParameters.MtlsCertificate = certificateCredential.Certificate;               
             }
 
+            // Bound FICs resolve their certificate per request in MtlsPopParametersInitializer.
             CommonParameters.IsMtlsPopRequested = true;
             return this;
         }
@@ -196,6 +266,20 @@ namespace Microsoft.Identity.Client
         protected override void Validate()
         {
             base.Validate();
+
+            if (Parameters.IndependentMtlsPopBinding is not null)
+            {
+                if (CommonParameters.AuthenticationOperation is not BearerAuthenticationOperation)
+                {
+                    throw new MsalClientException(MsalError.InvalidCredentialMaterial, MsalErrorMessage.MtlsPopConflictingTokenType);
+                }
+
+                // An app token provider bypasses the token endpoint, so the returned token would not be bound.
+                if (ServiceBundle.Config.AppTokenProvider is not null)
+                {
+                    throw new MsalClientException(MsalError.InvalidCredentialMaterial, MsalErrorMessage.MtlsPopBindingNotSupportedWithAppTokenProvider);
+                }
+            }
 
             // Force refresh + AccessTokenHashToRefresh APIs cannot be used together
             if (Parameters.ForceRefresh && !string.IsNullOrEmpty(Parameters.AccessTokenHashToRefresh))

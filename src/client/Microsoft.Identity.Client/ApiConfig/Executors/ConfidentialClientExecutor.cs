@@ -10,7 +10,6 @@ using Microsoft.Identity.Client.AuthScheme.PoP;
 using Microsoft.Identity.Client.Instance.Discovery;
 using Microsoft.Identity.Client.Instance.Validation;
 using Microsoft.Identity.Client.Internal;
-using Microsoft.Identity.Client.Internal.ClientCredential;
 using Microsoft.Identity.Client.Internal.Requests;
 using Microsoft.Identity.Client.ManagedIdentity;
 using Microsoft.Identity.Client.Utils;
@@ -62,8 +61,20 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
             AcquireTokenForClientParameters clientParameters,
             CancellationToken cancellationToken)
         {
-            await commonParameters.TryInitMtlsPopParametersAsync(ServiceBundle, cancellationToken)
-                .ConfigureAwait(false);
+            MtlsPopAuthenticationOperation independentMtlsPopBinding = null;
+            if (clientParameters.IndependentMtlsPopBinding is { } binding)
+            {
+                // Bearer FIC -> mTLS PoP token: the binding key is independent of the credential.
+                // The certificate identifies the cache partition and the resource key, not the TLS transport.
+                independentMtlsPopBinding = new MtlsPopAuthenticationOperation(
+                    binding.Keys.Resolve(binding.CallerKey, DateTimeOffset.UtcNow, ServiceBundle.ApplicationLogger));
+            }
+            else
+            {
+                // Certificate credentials and bound FICs: the token is bound to the credential's certificate.
+                await commonParameters.TryInitMtlsPopParametersAsync(ServiceBundle, cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
             RequestContext requestContext = CreateRequestContextAndLogVersionInfo(commonParameters.CorrelationId, commonParameters.MtlsCertificate, cancellationToken);
 
@@ -74,6 +85,10 @@ namespace Microsoft.Identity.Client.ApiConfig.Executors
                 cancellationToken).ConfigureAwait(false);
        
             requestParams.SendX5C = clientParameters.SendX5C ?? false;
+            if (independentMtlsPopBinding is not null)
+            {
+                requestParams.BindToIndependentMtlsPopKey(independentMtlsPopBinding);
+            }
 
             var handler = new ClientCredentialRequest(
                 ServiceBundle,

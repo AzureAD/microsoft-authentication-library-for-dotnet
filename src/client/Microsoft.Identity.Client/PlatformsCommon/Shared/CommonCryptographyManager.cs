@@ -123,6 +123,10 @@ namespace Microsoft.Identity.Client.PlatformsCommon.Shared
             return string.Concat(token, ".", Base64UrlHelpers.Encode(signature));
         }
 
+        byte[] ICryptographyManager.SignClientAssertionInput(
+            string input, X509Certificate2 certificate, ClientAssertionSigningProfile profile) =>
+            SignClientAssertionInput(input, certificate, profile);
+
         internal virtual byte[] SignClientAssertionInput(
             string input, X509Certificate2 certificate, ClientAssertionSigningProfile profile)
         {

@@ -2,17 +2,23 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.AppConfig;
 using Microsoft.Identity.Client.Extensibility;
 using Microsoft.Identity.Client.Internal;
+using Microsoft.Identity.Client.Utils;
+using Microsoft.Identity.Test.Common;
 using Microsoft.Identity.Test.Common.Core.Helpers;
 using Microsoft.Identity.Test.Integration.Infrastructure;
 using Microsoft.Identity.Test.LabInfrastructure;
@@ -29,10 +35,16 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
     {
         private const string MsiAllowListedAppIdforSNI = "163ffef9-a313-45b4-ab2f-c7e2f5e0e23e";
         private const string TokenExchangeUrl = "api://AzureADTokenExchange/.default";
+        private const string LabAuthority = "https://login.microsoftonline.com/bea21ebe-8b64-4d06-9f6d-6a889b120a7c";
 
-        // Microsoft Graph scope. Every mTLS PoP test acquires a Graph-scoped, cert-bound token and then
-        // calls Microsoft Graph over mTLS with that certificate — the resource must be ESTS allow-listed
-        // for mtls_pop (Graph is), NOT the client app.
+        // Remove the routing parameters once bearer FIC binding is available outside the test slice.
+        private static readonly Dictionary<string, (string Value, bool IncludeInCacheKey)> s_bearerFicTestSlice = new()
+        {
+            ["dc"] = ("ESTSR-PUB-WUS3-AZ1-TEST1", false),
+            ["slice"] = ("TestSlice", false)
+        };
+
+        // The resource must be ESTS allow-listed for mtls_pop (Graph is), NOT the client app.
         private const string GraphAppScope = "https://graph.microsoft.com/.default";
 
         // Microsoft Graph mTLS (PoP) endpoint. A cert-bound (mtls_pop) token MUST be presented with the
@@ -44,6 +56,125 @@ namespace Microsoft.Identity.Test.Integration.HeadlessTests
         public void TestInitialize()
         {
             ApplicationBase.ResetStateForTest();
+        }
+
+        public TestContext TestContext { get; set; }
+
+        [TestMethod]
+        [TestCategory("BearerFicPopE2E")]
+        public async Task BearerFicToIndependentBindingAsync()
+        {
+            // Arrange
+            using var cert = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
+            var http = new HttpSnifferClientFactory(LogTokenRequest);
+            string bearerFic = await AcquireBearerFicAsync(cert, http).ConfigureAwait(false);
+
+            // Act
+            var app = ConfidentialClientApplicationBuilder.Create(MsiAllowListedAppIdforSNI)
+                .WithAuthority(LabAuthority)
+                .WithExperimentalFeatures()
+                .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(bearerFic))
+                .WithHttpClientFactory(http)
+                .Build();
+
+            var result = await app.AcquireTokenForClient(new[] { GraphAppScope })
+                .WithMtlsProofOfPossession()
+                .WithExtraQueryParameters(s_bearerFicTestSlice)
+                .ExecuteAsync()
+                .ConfigureAwait(false);
+
+            // Assert
+            AssertIndependentBinding(result, cert);
+            using var key = result.BindingCertificate.GetRSAPublicKey();
+            Assert.IsNotNull(key);
+            await CallResourceOverMtlsPopAsync(result, GraphMtlsResourceUri).ConfigureAwait(false);
+        }
+
+        [TestMethod]
+        [TestCategory("BearerFicPopE2E")]
+        [Ignore("ESTS rejects ES256 req_cnf_proof with AADSTS90023. Re-enable when ES256 proofs are supported.")]
+        public async Task BearerFicToIndependentBindingEcdsaAsync()
+        {
+            // Arrange
+            using var cert = CertificateHelper.FindCertificateByName(TestConstants.AutomationTestCertName);
+            var http = new HttpSnifferClientFactory(LogTokenRequest);
+            string bearerFic = await AcquireBearerFicAsync(cert, http).ConfigureAwait(false);
+
+            // Schannel requires a persisted CNG key on Windows; the caller owns and deletes it.
+            CngKey cngKey = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? CngKey.Create(CngAlgorithm.ECDsaP256, "MSAL-E2E-" + Guid.NewGuid().ToString("N"))
+                : null;
+            try
+            {
+                using ECDsa key = cngKey is null ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : new ECDsaCng(cngKey);
+
+                // Act
+                var app = ConfidentialClientApplicationBuilder.Create(MsiAllowListedAppIdforSNI)
+                    .WithAuthority(LabAuthority)
+                    .WithExperimentalFeatures()
+                    .WithClientAssertion((AssertionRequestOptions _) => Task.FromResult(bearerFic))
+                    .WithHttpClientFactory(http)
+                    .Build();
+
+                var result = await app.AcquireTokenForClient(new[] { GraphAppScope })
+                    .WithMtlsProofOfPossession(new MtlsPopKey(key))
+                    .WithExtraQueryParameters(s_bearerFicTestSlice)
+                    .ExecuteAsync()
+                    .ConfigureAwait(false);
+
+                // Assert
+                AssertIndependentBinding(result, cert);
+                CollectionAssert.AreEqual(key.ExportSubjectPublicKeyInfo(), result.BindingCertificate.PublicKey.ExportSubjectPublicKeyInfo());
+                await CallResourceOverMtlsPopAsync(result, GraphMtlsResourceUri).ConfigureAwait(false);
+            }
+            finally
+            {
+                cngKey?.Delete();
+            }
+        }
+
+        private static async Task<string> AcquireBearerFicAsync(X509Certificate2 cert, IMsalHttpClientFactory http)
+        {
+            var issuer = ConfidentialClientApplicationBuilder.Create(MsiAllowListedAppIdforSNI)
+                .WithAuthority(LabAuthority)
+                .WithCertificate(cert, true)
+                .WithHttpClientFactory(http)
+                .Build();
+
+            var bearer = await issuer.AcquireTokenForClient(new[] { TokenExchangeUrl })
+                .ExecuteAsync()
+                .ConfigureAwait(false);
+            Assert.AreEqual("Bearer", bearer.TokenType);
+            return bearer.AccessToken;
+        }
+
+        private void AssertIndependentBinding(AuthenticationResult result, X509Certificate2 issuerCertificate)
+        {
+            Assert.AreEqual(Constants.MtlsPoPTokenType, result.TokenType);
+            Assert.IsNotNull(result.BindingCertificate);
+            Assert.IsTrue(result.BindingCertificate.HasPrivateKey);
+            Assert.AreNotEqual(issuerCertificate.Thumbprint, result.BindingCertificate.Thumbprint);
+            Assert.IsTrue(result.BindingCertificate.NotAfter.ToUniversalTime() > result.ExpiresOn.UtcDateTime);
+
+            // Only the lab inspects the JWT. Production clients treat access tokens as opaque.
+            string[] parts = result.AccessToken.Split('.');
+            Assert.HasCount(3, parts, "The lab must issue a readable JWT to verify its certificate binding.");
+            using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(parts[1]));
+            Assert.IsTrue(payload.RootElement.TryGetProperty("cnf", out var cnf) &&
+                cnf.TryGetProperty("x5t#S256", out var thumbprint) &&
+                thumbprint.GetString() == result.BindingCertificate.ComputeX5tS256KeyId(),
+                "The issued token does not confirm the requested binding certificate.");
+            TestContext.WriteLine("mtls_pop: cnf.x5t#S256 matches BindingCertificate.");
+        }
+
+        private void LogTokenRequest(HttpRequestMessage request, HttpResponseMessage response)
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                request.Headers.TryGetValues("client-request-id", out var clientIds);
+                response.Headers.TryGetValues("x-ms-request-id", out var serverIds);
+                TestContext.WriteLine($"HTTP {(int)response.StatusCode}, client-request-id={clientIds?.FirstOrDefault()}, x-ms-request-id={serverIds?.FirstOrDefault()}");
+            }
         }
 
         [RunOn(SkipConditions.Linux)] // PoP is not supported on Linux

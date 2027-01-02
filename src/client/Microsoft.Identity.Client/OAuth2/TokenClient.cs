@@ -191,6 +191,14 @@ namespace Microsoft.Identity.Client.OAuth2
                 }
             }
 
+            // Must follow every other body parameter: the proof hashes the final client assertion.
+            if (_requestParams.IndependentMtlsPopBinding is { } binding)
+            {
+                _oAuth2Client.AddBodyParameter(
+                    OAuth2Parameter.RequestConfirmationProof,
+                    BearerFicProof.Create(_oAuth2Client.GetBodyParameters(), binding.BindingCertificate, _serviceBundle.PlatformProxy.CryptographyManager));
+            }
+
             _oAuth2Client.AddHeader(
                 TelemetryConstants.XClientCurrentTelemetry,
                 _serviceBundle.HttpTelemetryManager.GetCurrentRequestHeader(

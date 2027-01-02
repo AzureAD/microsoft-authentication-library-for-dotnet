@@ -464,6 +464,15 @@ namespace Microsoft.Identity.Client.Internal.Requests
                 return false;
             }
 
+            // The key id is also a cache key component, but this guards against entries from other writers.
+            if (AuthenticationRequestParameters.IndependentMtlsPopBinding is { } binding &&
+                !string.Equals(cacheItem.KeyId, binding.KeyId, StringComparison.Ordinal))
+            {
+                AuthenticationRequestParameters.RequestContext.Logger.InfoOrVerbose(
+                    "[ClientCredentialRequest] Cached token is bound to a different key than the current binding certificate. Bypassing cache.");
+                return false;
+            }
+
             // 2) If an mTLS cert is supplied for THIS request, reuse cache only if
             //    the cached token's KeyId matches the one provided in the request.
             X509Certificate2 requestCert = AuthenticationRequestParameters.MtlsCertificate;
