@@ -231,7 +231,7 @@ namespace Microsoft.Identity.Test.Unit
 
             // Act
             var initial = certificates.Resolve(bindingKey, now);
-            var reused = certificates.Resolve(bindingKey, now.AddDays(5));
+            var reused = certificates.Resolve(bindingKey, now.AddDays(4));
             var rotated = certificates.Resolve(bindingKey, now.AddDays(6));
 
             // Assert
@@ -597,6 +597,24 @@ namespace Microsoft.Identity.Test.Unit
             using var payload = JsonDocument.Parse(Base64UrlHelpers.DecodeBytes(proof[1]));
             long exp = payload.RootElement.GetProperty("exp").GetInt64();
             Assert.IsTrue(exp >= before && exp <= after, $"Unexpected proof exp {exp}.");
+        }
+
+        [TestMethod]
+        public void CertificateJustBeforeRenewalStillFitsADayLongToken()
+        {
+            // Arrange
+            var keys = new BearerFicBindingKeys(new BearerFicBindingKeys.ManagedBindingKey());
+            var now = DateTimeOffset.UtcNow;
+            var initial = keys.Resolve(null, now);
+            var lastDayBeforeRenewal = now.AddDays(5).AddMinutes(-1);
+
+            // Act
+            var reused = keys.Resolve(null, lastDayBeforeRenewal);
+            var binding = new Microsoft.Identity.Client.AuthScheme.PoP.MtlsPopAuthenticationOperation(reused);
+
+            // Assert: a 24-hour token issued after an hour of latency still fits the certificate.
+            Assert.AreSame(initial, reused);
+            Assert.IsTrue(binding.CanBind(lastDayBeforeRenewal.AddHours(25)));
         }
 
         [TestMethod]

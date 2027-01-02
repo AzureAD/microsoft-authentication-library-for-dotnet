@@ -31,9 +31,16 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             _managed = managed;
         }
 
+        // Certificates live seven days and renew when less than two days remain. Two days covers the
+        // longest access token lifetime (24 hours) plus request latency, so a token issued under a
+        // certificate always passes MtlsPopAuthenticationOperation.CanBind. Rotations are therefore at
+        // least five days apart, and a retired certificate expires before the next rotation.
+        private static readonly TimeSpan s_certificateLifetime = TimeSpan.FromDays(7);
+        private static readonly TimeSpan s_renewalWindow = TimeSpan.FromDays(2);
+
         internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now)
         {
-            DateTime renewBy = now.UtcDateTime.AddDays(1).Add(Constants.AccessTokenExpirationBuffer);
+            DateTime renewBy = now.UtcDateTime.Add(s_renewalWindow);
             if (bindingKey is null)
             {
                 return _managed.Resolve(now, renewBy);
@@ -99,8 +106,8 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
                     throw;
                 }
 
-                // Rotation happens at least a day before expiry and certificates live seven days, so the
-                // key retired at the previous rotation has expired and no result can still use it.
+                // Rotations are at least five days apart (see s_renewalWindow), so the key retired at the
+                // previous rotation has expired and no cached token or result can still use it.
                 DeletePersistedKey(_retiredKey);
                 _retiredKey = _key;
                 _key = key;
@@ -171,7 +178,7 @@ namespace Microsoft.Identity.Client.Internal.ClientCredential
             request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
             request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
                 new OidCollection { new Oid("1.3.6.1.5.5.7.3.2") }, false));
-            return request.CreateSelfSigned(now, now.AddDays(7));
+            return request.CreateSelfSigned(now, now.Add(s_certificateLifetime));
         }
 #else
         internal X509Certificate2 Resolve(MtlsPopKey bindingKey, DateTimeOffset now) =>
