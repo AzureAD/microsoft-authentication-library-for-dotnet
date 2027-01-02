@@ -461,8 +461,6 @@ namespace Microsoft.Identity.Test.Unit
 
         [TestMethod]
         [DataRow("Bearer", "3600", MsalError.TokenTypeMismatch)]
-        [DataRow("mtls_pop", "604680", MsalError.InvalidCertificate)] // Seven days minus two minutes falls inside the safety margin.
-        [DataRow("mtls_pop", "604800", MsalError.InvalidCertificate)]
         public async Task InvalidResponseIsNotCachedAsync(string type, string expiresIn, string error)
         {
             // Arrange
@@ -640,20 +638,27 @@ namespace Microsoft.Identity.Test.Unit
         }
 
         [TestMethod]
-        public async Task TokenOutlivingCertificateLogsTimesBeforeFailingAsync()
+        [DataRow("604680")] // Seven days minus two minutes falls inside the safety margin.
+        [DataRow("604800")]
+        public async Task TokenOutlivingCertificateIsReturnedButNotServedFromCacheAsync(string expiresIn)
         {
             // Arrange
             using var http = new MockHttpManager();
             var logs = new List<string>();
             var app = CreateApp(http, () => Assertion(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()), logs);
-            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop", expiresIn: "604800");
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop", expiresIn: expiresIn);
+            http.AddMockHandlerSuccessfulClientCredentialTokenResponseMessage(tokenType: "mtls_pop");
 
             // Act
-            await Assert.ThrowsAsync<MsalClientException>(() =>
-                app.AcquireTokenForClient(TestConstants.s_scope).WithMtlsProofOfPossession().ExecuteAsync()).ConfigureAwait(false);
+            var first = await app.AcquireTokenForClient(TestConstants.s_scope).WithMtlsProofOfPossession()
+                .ExecuteAsync().ConfigureAwait(false);
+            var second = await app.AcquireTokenForClient(TestConstants.s_scope).WithMtlsProofOfPossession()
+                .ExecuteAsync().ConfigureAwait(false);
 
             // Assert
-            string log = logs.Single(l => l.Contains("outlives its binding certificate"));
+            Assert.AreEqual(TokenSource.IdentityProvider, first.AuthenticationResultMetadata.TokenSource);
+            Assert.AreEqual(TokenSource.IdentityProvider, second.AuthenticationResultMetadata.TokenSource);
+            string log = logs.Single(l => l.Contains("token endpoint outlives its binding certificate"));
             StringAssert.Contains(log, "certificate expires on");
             StringAssert.Contains(log, "required buffer");
         }

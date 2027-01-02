@@ -85,14 +85,16 @@ namespace Microsoft.Identity.Client
                         requestParams.CacheKeyComponents);
 
                 // Validate the stored expiry, not the response time: ShouldUseCachedToken applies the same rule.
+                // Certificates renew well before the longest token lifetime, so this only happens if the server
+                // issues an unexpectedly long-lived token. The token is still valid; ShouldUseCachedToken will
+                // not serve it from the cache, so the next request fetches a new one.
                 if (requestParams.IndependentMtlsPopBinding is { } binding &&
                     !binding.CanBind(msalAccessTokenCacheItem.ExpiresOn))
                 {
-                    requestParams.RequestContext.Logger.Error(
-                        "[SaveTokenResponseAsync] The token from the token endpoint outlives its binding certificate. " +
+                    requestParams.RequestContext.Logger.Warning(
+                        "[SaveTokenResponseAsync] The token from the token endpoint outlives its binding certificate and will not be served from the cache. " +
                         $"Token expires on {msalAccessTokenCacheItem.ExpiresOn:O}, certificate expires on {binding.BindingCertificate.NotAfter.ToUniversalTime():O}, " +
                         $"required buffer {Constants.AccessTokenExpirationBuffer}.");
-                    throw new MsalClientException(MsalError.InvalidCertificate, MsalErrorMessage.MtlsPopBindingCertificateExpiresBeforeToken);
                 }
             }
 
